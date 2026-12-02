@@ -22,6 +22,7 @@ const TITLES = {
   memory: "Memory and CPU",
   sessions: "Sessions (checkpoints)",
   cookies: "Cookies",
+  recording: "Recording a GIF",
 };
 
 const cell = (s) => String(s).replace(/\|/g, "\\|");

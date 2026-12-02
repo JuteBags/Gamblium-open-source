@@ -510,8 +510,63 @@ pub fn no_console_window(cmd: &mut std::process::Command) -> &mut std::process::
 pub fn spawn_detached(exe: &Path, args: &[String]) -> io::Result<()> {
     use std::process::{Command, Stdio};
     keep_our_output_to_ourselves();
-    no_console_window(Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())).spawn()?;
+    let mut args = args.to_vec();
+    if exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(crate::sessions::BROWSER_EXE)) {
+        recover_after_crash(exe, &mut args);
+    }
+    no_console_window(Command::new(exe).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())).spawn()?;
     Ok(())
+}
+
+/// A file in the profile folder: when a start last brought the tabs back after an unclean exit.
+pub const CRASH_RECOVERED_FILE: &str = "gamblium-crash-recovered";
+
+/// After an unclean exit (a forced close, a power cut, a crash) Brave starts with its "Restore
+/// pages?" bubble, anchored on its menu button. The private copy hides that button (extra.py,
+/// hide_menu_button), and with it hidden the bubble fails a check and the browser crashes at once,
+/// leaving the profile marked "Crashed" again: every later start crashed (issue #2, Nov 28 2026;
+/// reproduced on a throwaway profile: one forced close, then a crash at every start; the same copy
+/// with only that patch undone started). So a start of a browser that is not running on a profile
+/// marked "Crashed" marks it clean and asks for the last session instead (--restore-last-session):
+/// the tabs come back as the bubble's Restore would bring them (checked: three forced closes in a
+/// row, every start came up with both tabs, no crash report). Should the browser go down again
+/// within 3 minutes of such a restore, the next start is only marked clean and not asked to
+/// restore; it then opens as the profile's own startup setting says (on Brave 1.100.58 with the
+/// setting untouched the tabs came back on that path too: relaunch.log, Nov 29 2026). That the
+/// bubble is what fails is inferred: the bisect shows the menu patch is needed for the crash.
+pub fn recover_after_crash(exe: &Path, args: &mut Vec<String>) {
+    let Some(dir) = args.iter().rev().find_map(|a| a.strip_prefix("--user-data-dir=")).map(|d| PathBuf::from(d.trim_matches('"'))) else { return };
+    if !crashed(&dir) {
+        return;
+    }
+    let name = exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    // A running browser takes the address and keeps its own state (its profile reads "Crashed" the
+    // whole time it runs). Its lockfile says so whatever the folder's spelling; the process list
+    // covers the moment before the lock is taken.
+    if crate::pack::locked(&dir) || crate::procs::browser_running(&name, Some(&dir)) {
+        return;
+    }
+    let _ = mark_clean_exit(&dir);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let mark = dir.join(CRASH_RECOVERED_FILE);
+    let last = fs::read_to_string(&mark).ok().and_then(|t| t.trim().parse::<u64>().ok()).unwrap_or(0);
+    if now.saturating_sub(last) < 180 {
+        relaunch_log(&format!("unclean exit again within 3 min of a restore: {} starts clean, nothing restored", dir.display()));
+        return;
+    }
+    let _ = fs::write(&mark, now.to_string());
+    if !args.iter().any(|a| a == "--restore-last-session") {
+        args.push("--restore-last-session".into());
+    }
+    relaunch_log(&format!("unclean exit: {} marked clean, last session restored", dir.display()));
+}
+
+/// Does the profile's last exit read as unclean ("Crashed")? A running browser keeps it so.
+pub fn crashed(user_data_dir: &Path) -> bool {
+    fs::read_to_string(user_data_dir.join("Default").join("Preferences"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .is_some_and(|v| v["profile"]["exit_type"] == "Crashed")
 }
 
 /// Like `spawn_detached`, but the new program also leaves the caller's job (the browser puts its
@@ -528,8 +583,12 @@ pub fn spawn_outliving(exe: &Path, args: &[String]) -> io::Result<()> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        let mut args = args.to_vec();
+        if exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(crate::sessions::BROWSER_EXE)) {
+            recover_after_crash(exe, &mut args);
+        }
         let mut cmd = Command::new(exe);
-        cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
         if cmd.spawn().is_ok() {
             return Ok(());
@@ -541,6 +600,9 @@ pub fn spawn_outliving(exe: &Path, args: &[String]) -> io::Result<()> {
 /// One line in `Gamblium\relaunch.log` (the last 200 lines are kept): what a restart did, so a
 /// failed one can be read afterwards instead of guessed.
 pub fn relaunch_log(line: &str) {
+    if cfg!(test) {
+        return; // unit tests must not write into the owner's log
+    }
     let Some(file) = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Gamblium").join("relaunch.log")) else { return };
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let mut lines: Vec<String> = fs::read_to_string(&file).unwrap_or_default().lines().map(str::to_owned).collect();
@@ -854,7 +916,7 @@ const GPU_VALUE: &str = "GpuPreference=1;";
 /// profile for brave.exe otherwise forces a GPU where D3D11 fails and Brave
 /// falls back to software rendering. Returns true if the registry was changed.
 pub fn ensure_gpu_preference(exe: &Path, dry_run: bool) -> io::Result<bool> {
-    let exe = exe.to_string_lossy().into_owned();
+    let exe = gpu_value_name(exe);
     let query = Command::new("reg").args(["query", GPU_KEY, "/v", &exe]).output()?;
     if query.status.success() && String::from_utf8_lossy(&query.stdout).contains(GPU_VALUE) {
         return Ok(false);
@@ -867,6 +929,15 @@ pub fn ensure_gpu_preference(exe: &Path, dry_run: bool) -> io::Result<bool> {
         return Err(io::Error::other(String::from_utf8_lossy(&add.stderr).into_owned()));
     }
     Ok(true)
+}
+
+/// The value name Windows looks the exe up by: its full path with backslashes. A path given with
+/// forward slashes (`--brave C:/x/brave.exe`, as test scripts pass it) was written as-is, matched
+/// nothing, and that browser ran on the NVIDIA GPU (Dec 2 2026: two blue screens, 0x113 on
+/// 10de:25a2, during PDF tests on such a copy).
+fn gpu_value_name(exe: &Path) -> String {
+    let full = std::path::absolute(exe).unwrap_or_else(|_| exe.to_path_buf());
+    full.to_string_lossy().replace('/', "\\")
 }
 
 /// Command line for Brave. `user_data_dir` is None for Brave's default location.
@@ -929,6 +1000,13 @@ pub fn build_args(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_gpu_choice_is_written_under_the_path_windows_looks_up() {
+        assert_eq!(gpu_value_name(Path::new("C:/a/b/brave.exe")), r"C:\a\b\brave.exe");
+        assert_eq!(gpu_value_name(Path::new(r"C:\a\b\brave.exe")), r"C:\a\b\brave.exe");
+        assert!(!gpu_value_name(Path::new("brave.exe")).contains('/'));
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("gamblium-test-{tag}-{}", std::process::id()));
@@ -1039,6 +1117,28 @@ mod tests {
         let none = temp_dir("exit-none");
         mark_clean_exit(&none).unwrap(); // no profile yet: nothing to do
         fs::remove_dir_all(&none).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_profile_left_crashed_starts_clean_with_its_tabs_and_cannot_loop() {
+        let dir = temp_dir("crashed");
+        fs::create_dir_all(dir.join("Default")).unwrap();
+        let crash = || fs::write(dir.join("Default").join("Preferences"), r#"{"profile":{"exit_type":"Crashed"}}"#).unwrap();
+        let exe = Path::new("no-such-dir").join("brave.exe");
+        let start = || {
+            let mut a = vec![format!("--user-data-dir={}", dir.display()), "https://example.com/".to_owned()];
+            recover_after_crash(&exe, &mut a);
+            a
+        };
+        crash();
+        assert!(crashed(&dir));
+        assert!(start().contains(&"--restore-last-session".to_owned()), "the first start after a crash restores the tabs");
+        assert!(!crashed(&dir), "and the profile is marked clean, so Brave shows no bubble");
+        assert!(!start().contains(&"--restore-last-session".to_owned()), "a clean profile starts as it is");
+        crash(); // the restored tabs crashed it again at once
+        assert!(!start().contains(&"--restore-last-session".to_owned()), "a second crash within 3 min restores nothing");
+        assert!(!crashed(&dir));
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -333,11 +333,13 @@ pub fn in_use(dir: &Path) -> bool {
     if fs::metadata(dir.join(LAUNCHING)).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs() < 120) {
         return true;
     }
+    locked(dir)
+}
+
+/// Does a running browser hold this profile's `lockfile`? Only the lock, not the launcher's mark.
+pub fn locked(dir: &Path) -> bool {
     let lock = dir.join("lockfile");
-    if !lock.exists() {
-        return false;
-    }
-    hold_existing(&lock).is_err()
+    lock.exists() && hold_existing(&lock).is_err()
 }
 #[cfg(windows)]
 fn hold_existing(p: &Path) -> io::Result<fs::File> {

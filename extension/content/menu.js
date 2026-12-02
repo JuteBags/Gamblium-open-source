@@ -1,5 +1,6 @@
-// Gamblium's own right-click menu for web pages. Put into pages by the background
-// (chrome.scripting.registerContentScripts) while "ownRightClick" is on.
+// Gamblium's own right-click menu for web pages. In every page from the manifest (owner, Nov 24
+// 2026: registered at run time it was lost by a reinstall and the browser's menu came back); the
+// "ownRightClick" setting is read here, and switched off the menu stays out of the way.
 //
 // - The everyday entries are at the top (open the link, copy, paste, ...); everything
 //   else is one step down in a sub-menu, so the first look stays short.
@@ -46,7 +47,7 @@
   /**
    * What the menu holds for a right-click.
    * ctx: { link, image, imageSize, video, text (the selection), editable, page (address),
-   *        state: { focused, pinned, muted, awakeTab, awakeSite, host, bookmarked, tools: [{ id, title }], sessions: [{ name, state }] } }
+   *        state: { focused, pinned, muted, awakeTab, awakeSite, host, scheme, schemeHost, bookmarked, tools: [{ id, title }], sessions: [{ name, state }] } }
    * -> [{ strip: [{ id, label, icon, on }] } | { head, detail } | { sep: true } | { id, label, icon, keys, check } | { label, icon, sub: [...] }]
    * The first level holds the everyday things for what was clicked; the rest is one step down.
    */
@@ -56,6 +57,9 @@
     const out = [{ strip: [
       { id: 'back', label: 'Back', icon: 'back', disabled: ctx.canBack === false }, { id: 'forward', label: 'Forward', icon: 'forward', disabled: ctx.canForward === false }, { id: 'reload', label: 'Reload', icon: 'reload' },
       { id: 'bookmark', label: st.bookmarked ? 'Remove the bookmark' : 'Bookmark this page', icon: 'bookmark', on: !!st.bookmarked },
+      // One icon for how this site shows (owner, Dec 1 2026): the moon while it is dark, the sun while
+      // light; a click turns it the other way and that is remembered for the site.
+      ...(st.scheme ? [{ id: 'site-scheme', label: st.scheme === 'dark' ? `Dark on ${short(st.schemeHost || 'this site', 24)}: show it light` : `Light on ${short(st.schemeHost || 'this site', 24)}: show it dark`, icon: st.scheme === 'dark' ? 'moon' : 'sun' }] : []),
     ] }];
     const group = (head, detail, items) => { if (items.length) out.push({ sep: true }, { head, detail }, ...items); };
     const more = [];
@@ -81,7 +85,7 @@
     if (ctx.image) {
       group('Picture', ctx.imageSize || '', [{ id: 'image-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'image-save', label: 'Save picture', icon: 'download' }, { id: 'image-copy', label: 'Copy picture', icon: 'copy' }, { id: 'image-address', label: 'Copy picture address', icon: 'link' }]);
     }
-    if (ctx.video) group('Video', '', [{ id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
+    if (ctx.video) group('Video', '', [{ id: 'video-pip', label: 'Pop out video', icon: 'tab' }, { id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
     if (ctx.editable) {
       // The usual edit commands in their usual places; Cut and Copy stay, greyed, when nothing is selected.
       // A password field first offers a strong password (owner, Nov 15 2026: the browser's own
@@ -130,6 +134,7 @@
       ...(st.inSpace ? [{ id: 'space-leave', label: 'Take out of this space', icon: 'window' }] : []),
     ] });
     out.push({ label: 'Tools', icon: 'tools', sub: [
+      { id: 'pentest', label: 'Pentest', icon: 'target' },
       ...(st.tools || []).map((x) => ({ id: 'tool:' + x.id, label: x.title, icon: 'shield' })),
       { sep: true },
       { id: 'open-dashboard', label: 'Tabs and memory', icon: 'grid' },
@@ -141,7 +146,7 @@
       { sep: true },
       { id: 'open-settings', label: 'Gamblium settings', icon: 'ours' },
     ] });
-    // Inspect on the first level, below everything (owner, Nov 13 2026), in every profile.
+    // Inspect on the first level, below everything (owner, Nov 13 2026). Pentest lives under Tools.
     out.push({ sep: true }, inspect);
     // No line of explanation at the foot (owner, Nov 12 2026: keep the text minimal). That Shift +
     // right-click gives the browser's own menu is said once, beside the switch in Settings.
@@ -240,6 +245,7 @@
     pin: 'M9.500 2.500 13.500 6.500 11 7.500 8.500 10 9 12.500 3.500 7 6 7.500 8.500 5zM6 10 3 13',
     mute: 'M3 6.500h2L8 4v8L5 9.500H3zM10.500 6.500l3 3M13.500 6.500l-3 3',
     moon: 'M12.500 9.500A5 5 0 0 1 6.500 3.500a5 5 0 1 0 6 6z',
+    sun: 'M8 10.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 1.500v1.500M8 13v1.500M1.500 8H3M13 8h1.500M3.400 3.400l1.100 1.100M11.500 11.500l1.100 1.100M3.400 12.600l1.100-1.100M11.500 4.500l1.100-1.100',
     layers: 'M2.500 5.500 8 2.500l5.500 3L8 8.500zM2.500 8.500 8 11.500l5.500-3M2.500 11 8 14l5.500-3',
     focus: 'M2.500 5.500v-3h3M10.500 2.500h3v3M13.500 10.500v3h-3M5.500 13.500h-3v-3M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
     tools: 'M9.500 3a3 3 0 0 0-2.700 4.300L3 11.100V13h1.900l3.800-3.800A3 3 0 0 0 13 6.500l-2 2-1.500-.500L9 6.500l2-2A3 3 0 0 0 9.500 3z',
@@ -255,6 +261,7 @@
     hide: 'M2.500 8s2-3.500 5.500-3.500S13.500 8 13.500 8 11.500 11.500 8 11.500 2.500 8 2.500 8zM3.500 3.500l9 9',
     ours: 'M8 2 12.500 6.500 8 14 3.500 6.500zM3.500 6.500h9',
     inspect: 'M7 12.500H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h7.500a1 1 0 0 1 1 1V7M8.500 8.500l1.800 5 .900-2.100 2.100-.900z',
+    target: 'M8 2.5v2M8 11.5v2M2.5 8h2M11.5 8h2M8 4.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM8 7.3a.7.7 0 1 0 0 1.4.7.7 0 0 0 0-1.4z',
     undo: 'M5.500 4 3 6.500 5.500 9M3 6.500h6.500a3.500 3.500 0 0 1 0 7H7',
     translate: 'M2.500 4h6M5.500 2.500V4M4 4c.300 2.300 1.900 4.200 4 5M7.500 4c-.400 2.500-2.200 4.600-5 5.500M8.500 13.500l2.500-6 2.500 6M9.300 11.500h3.400',
     box: 'M4 3.500h8a.500.500 0 0 1 .500.500v8a.500.500 0 0 1-.500.500H4a.500.500 0 0 1-.500-.500V4a.500.500 0 0 1 .500-.500z',
@@ -568,6 +575,7 @@
       case 'forward': return history.forward();
       case 'reload': try { return (c.ours ? top : window).location.reload(); } catch { return location.reload(); }
       case 'bookmark': return send('bookmark', { url: c.page, title: document.title });
+      case 'site-scheme': return send('site-scheme');
       case 'link-tab': return send('open', { url: c.link, where: 'tab' });
       case 'link-window': return send('open', { url: c.link, where: 'window' });
       case 'link-private': return send('open', { url: c.link, where: 'private' });
@@ -580,12 +588,15 @@
       case 'link-text': return copyText(c.linkText);
       case 'undo': c.target?.focus?.(); return document.execCommand('undo');
       case 'translate': return send('translate', { text: c.text });
-      case 'inspect': return tip(c.x, c.y, "Inspect needs the browser's own menu: Shift + right-click, or Ctrl+Shift+C.");
+      // The browser's element picker opens (the helper presses Ctrl+Shift+C): click the element.
+      case 'inspect': return send('browser-tool', { tool: 'inspect' }).then((r) => { if (!r?.ok) tip(c.x, c.y, "Inspect needs the browser's own menu: Shift + right-click, or Ctrl+Shift+C."); });
+      case 'pentest': return send('pentest', {});
       case 'highlight': return copyText(highlightLink(c.page, c.text));
       case 'image-tab': return send('open', { url: c.image, where: 'tab' });
       case 'image-save': return send('save', { url: c.image });
       case 'image-copy': return copyImage(c.image);
       case 'image-address': return copyText(c.image);
+      case 'video-pip': return send('pip');
       case 'video-tab': return send('open', { url: c.video, where: 'tab' });
       case 'video-copy': return copyText(c.video);
       case 'cut': c.target?.focus?.(); return document.execCommand('cut');
@@ -684,4 +695,21 @@
       if (hadAt >= 0) setAt(next.querySelectorAll('button')[hadAt] ?? null);
     }).catch(() => {});
   }, false);
+
+  // Alt+P: this page's video into Gamblium's pop-out window, or back (owner, Nov 23 2026). The
+  // extension's four keyboard shortcuts are taken, so the page listens; only where it has a video.
+  if (window === window.top) {
+    const altP = (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || e.code !== 'KeyP') return;
+      // While it is out, the video lives in the pop-out window's own page, not here.
+      const out = !!(window.documentPictureInPicture && window.documentPictureInPicture.window) || !!document.pictureInPictureElement;
+      if (!out && !document.querySelector('video')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      send('pip');
+    };
+    addEventListener('keydown', altP, true);
+    // Alt+P pressed in the pop-out window itself brings the video back too.
+    window.documentPictureInPicture?.addEventListener('enter', (e) => e.window?.addEventListener('keydown', altP, true));
+  }
 })();

@@ -1,6 +1,6 @@
 [package]
 name = "gamblium-lyrics"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 description = "Gamblium's floating lyrics window (issue #242): synced lyrics on top of every app"
 license = "MIT"

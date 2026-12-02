@@ -17,7 +17,7 @@
 //! The look lives in `%LOCALAPPDATA%\Gamblium\lyrics\style.json` (presets glass, neon, karaoke,
 //! minimal, sunset, gold, plus any key overridden) and is re-read while running. Right-click the
 //! strip for presets, script, lines, size, timing, click-through. Shortcuts: Ctrl+Alt+L
-//! click-through on/off, Ctrl+Alt+K hide/show, Ctrl+Alt+P next preset, Ctrl+Alt+Left/Right timing.
+//! click-through on/off, Ctrl+Alt+K hide/show, Ctrl+Alt+P next preset, Ctrl+Alt+Left/Right timing, Ctrl+Alt+S (or a double-click) "a new line starts now" for lyrics with no timings.
 
 mod hinglish;
 mod icons;
@@ -104,6 +104,9 @@ mod win {
         anchors: Vec<Line>,
         /// Looked-up lyrics as found, before any shift.
         found: Vec<Line>,
+        /// Untimed lyrics: lines the person marked as starting at a moment of the song (Ctrl+Alt+S
+        /// or a double-click), kept per song.
+        pins: Vec<(usize, i64)>,
         hover: bool,
         buttons: Vec<([f32; 4], &'static str)>,
         /// The mouse in window pixels while over it; the button held down.
@@ -193,6 +196,10 @@ mod win {
                         .and_then(|v| v.as_array().map(|a| a.iter().map(|l| Line { at_ms: (l["at"].as_f64().unwrap_or(0.0) * 1000.0) as i64, text: l["text"].as_str().unwrap_or("").to_owned() }).collect()))
                         .unwrap_or_default();
                     println!("shift onto the captions: {:?} ms ({} captions)", lrc::shift_to(&lines, &anchors), anchors.len());
+                    // The first lines as each "Hindi, Punjabi" choice shows them.
+                    for l in lines.iter().filter(|l| hinglish::is_indic(&l.text)).take(4) {
+                        println!("  {}\n    hindi:    {}\n    hinglish: {}", l.text, hinglish::to_devanagari(&l.text), hinglish::line(&l.text));
+                    }
                 }
                 Err(e) => println!("none: {e}"),
             }
@@ -248,7 +255,11 @@ mod win {
                     st.script = sc;
                 }
                 // The Hindi lines as most people read them.
-                let shown = |x: &str| if hinglish::is_devanagari(x) && st.script == "hinglish" { hinglish::line(x) } else { x.to_owned() };
+                let shown = |x: &str| match (hinglish::is_indic(x), st.script.as_str()) {
+                    (true, "hinglish") => hinglish::line(x),
+                    (true, "hindi") => hinglish::to_devanagari(x),
+                    _ => x.to_owned(),
+                };
                 let mut items = Vec::new();
                 for (i, (k, current)) in [(cur, true), (cur + 1, false)].iter().enumerate() {
                     if i as u8 >= st.lines.max(1) {
@@ -256,7 +267,7 @@ mod win {
                     }
                     if let Some(l) = lines.get(*k) {
                         items.push(Item { text: shown(&l.text), scale: if *current { 1.0 } else { 0.72 }, opacity: if *current { 1.0 } else { 0.46 }, current: *current, dy: 0.0 });
-                        if *current && st.script == "both" && hinglish::is_devanagari(&l.text) {
+                        if *current && st.script == "both" && hinglish::is_indic(&l.text) {
                             items.push(Item { text: hinglish::line(&l.text), scale: 0.62, opacity: 0.66, current: false, dy: 0.0 });
                         }
                     }
@@ -358,6 +369,7 @@ mod win {
             track: None,
             lines: Vec::new(),
             synced: false,
+            pins: Vec::new(),
             status: "Waiting for a song".into(),
             base_ms: 0.0,
             base_at: Instant::now(),
@@ -413,7 +425,7 @@ mod win {
                 use std::io::BufRead;
                 for line in std::io::stdin().lock().lines() {
                     let Ok(line) = line else { break };
-                    let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+                    let Ok(v) = serde_json::from_str::<Value>(line.trim_start_matches('\u{feff}')) else { continue };
                     let m = match v.get("type").and_then(|t| t.as_str()) {
                         Some("track") => Msg::Track(Track {
                             title: v["title"].as_str().unwrap_or("").into(),
@@ -447,11 +459,7 @@ mod win {
             });
         }
         unsafe {
-            RegisterHotKey(hwnd, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'L' as u32);
-            RegisterHotKey(hwnd, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'K' as u32);
-            RegisterHotKey(hwnd, 3, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'P' as u32);
-            RegisterHotKey(hwnd, 4, MOD_CONTROL | MOD_ALT, VK_LEFT as u32);
-            RegisterHotKey(hwnd, 5, MOD_CONTROL | MOD_ALT, VK_RIGHT as u32);
+            hotkeys(hwnd);
             PostMessageW(hwnd, WM_INPUT_READY, 0, 0);
             SetTimer(hwnd, TIMER, 250, None);
             let mut msg: MSG = std::mem::zeroed();
@@ -459,6 +467,61 @@ mod win {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+        }
+    }
+
+    /// Where a song's taps are kept: by its name and artist (its lyrics are found by them).
+    fn pins_file_of(t: Option<&Track>) -> Option<std::path::PathBuf> {
+        let t = t?;
+        let k = format!("{}|{}", t.title.to_lowercase(), t.artist.to_lowercase());
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in k.bytes() {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x100000001b3);
+        }
+        style::dir().map(|d| d.join("taps").join(format!("{h:016x}.json")))
+    }
+
+    /// Which of the five shortcuts this window holds (bit n-1 for id n), and when it last tried.
+    static HOTKEYS_HELD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    static HOTKEYS_TRIED: Mutex<Option<Instant>> = Mutex::new(None);
+
+    /// Ctrl+Alt+L / K / P / Left / Right, each taken if free. A shortcut belongs to one window in
+    /// the whole system: while another lyrics window holds it (the one before, still closing, or
+    /// another browser's), ours fails, and a single try at start left it without Ctrl+Alt+L for
+    /// good (owner, Nov 24 2026: "sometimes it works, sometimes it doesn't"). So the missing ones
+    /// are tried again every 2 s from the timer until they are ours.
+    unsafe fn hotkeys(hwnd: HWND) {
+        use std::sync::atomic::Ordering;
+        let held = HOTKEYS_HELD.load(Ordering::Relaxed);
+        if held == 0b11_1111 {
+            return;
+        }
+        let mut first = false;
+        if let Ok(mut t) = HOTKEYS_TRIED.lock() {
+            first = t.is_none();
+            if t.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)) {
+                return;
+            }
+            *t = Some(Instant::now());
+        }
+        let keys: [(u32, u32); 6] = [
+            (MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'L' as u32),
+            (MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'K' as u32),
+            (MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'P' as u32),
+            (MOD_CONTROL | MOD_ALT, VK_LEFT as u32),
+            (MOD_CONTROL | MOD_ALT, VK_RIGHT as u32),
+            (MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S' as u32),
+        ];
+        let mut now = held;
+        for (i, (mods, vk)) in keys.iter().enumerate() {
+            if now & (1 << i) == 0 && RegisterHotKey(hwnd, i as i32 + 1, *mods, *vk) != 0 {
+                now |= 1 << i;
+            }
+        }
+        if now != held || first {
+            HOTKEYS_HELD.store(now, Ordering::Relaxed);
+            eprintln!("lyrics: shortcuts held {:06b}{}", now, if now == 0b11_1111 { "" } else { " (the rest are another window's; trying again)" });
         }
     }
 
@@ -501,9 +564,11 @@ mod win {
         }
 
         fn shown(&self, text: &str) -> Vec<(String, f32)> {
-            let deva = hinglish::is_devanagari(text);
-            match (self.style.script.as_str(), deva) {
+            let indic = hinglish::is_indic(text);
+            match (self.style.script.as_str(), indic) {
                 ("original", _) | (_, false) => vec![(text.to_owned(), 1.0)],
+                // Hindi script: Punjabi lyrics (Gurmukhi) in Devanagari, Hindi as it is.
+                ("hindi", true) => vec![(hinglish::to_devanagari(text), 1.0)],
                 ("both", true) => vec![(text.to_owned(), 1.0), (hinglish::line(text), 0.62)],
                 _ => vec![(hinglish::line(text), 1.0)],
             }
@@ -764,6 +829,11 @@ mod win {
                         let same = self.track.as_ref().is_some_and(|o| o.title == t.title && o.artist == t.artist);
                         if !same {
                             self.from_page = false;
+                            self.pins = pins_file_of(Some(&t))
+                                .and_then(|f| std::fs::read_to_string(f).ok())
+                                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                                .and_then(|v| serde_json::from_value(v["pins"].clone()).ok())
+                                .unwrap_or_default();
                             self.chapters.clear();
                             self.chapter_now = None;
                             self.chapter_lyrics.clear();
@@ -791,8 +861,14 @@ mod win {
                             });
                         }
                         if let Some(old) = &mut self.track {
-                            if same && t.duration_s > 0.0 {
+                            if same && t.duration_s > 0.0 && (old.duration_s - t.duration_s).abs() > 0.5 {
                                 old.duration_s = t.duration_s;
+                                // Unsynced lyrics were spread over the length known then (none).
+                                if !self.synced && !self.found.is_empty() {
+                                    lrc::respread(&mut self.found, t.duration_s);
+                                    eprintln!("lyrics: unsynced lines spread over {:.0} s (first at {} ms)", t.duration_s, self.found[0].at_ms);
+                                    self.place_found();
+                                }
                             }
                         }
                         if !t.art.is_empty() && t.art != self.art_url {
@@ -823,6 +899,13 @@ mod win {
                                 eprintln!("lyrics: {} lines ({}), {source}", l.len(), if synced { "synced" } else { "not synced" });
                                 self.found = l;
                                 self.synced = synced;
+                                // Spread over the song's length as known now (the lookup started
+                                // with the length known then, often none for the next song).
+                                let dur = self.track.as_ref().map(|t| t.duration_s).unwrap_or(0.0);
+                                if !synced && !self.found.is_empty() {
+                                    lrc::respread(&mut self.found, dur);
+                                    eprintln!("lyrics: unsynced lines spread over {:.0} s (first at {} ms)", dur.max(60.0), self.found[0].at_ms);
+                                }
                                 self.place_found();
                             }
                             Err(e) => {
@@ -921,6 +1004,22 @@ mod win {
             if self.from_page || self.found.is_empty() {
                 return;
             }
+            if !self.synced {
+                // Untimed: the person's taps, else the video's automatic captions, else evenly.
+                let dur = self.track.as_ref().map(|t| (t.duration_s * 1000.0) as i64).unwrap_or(0);
+                let (pins, by) = if !self.pins.is_empty() {
+                    (self.pins.clone(), "your taps")
+                } else {
+                    (lrc::pins_from_captions(&self.found, &self.anchors), "the video's captions")
+                };
+                let at = lrc::pin_spread(self.found.len(), &pins, dur);
+                if !pins.is_empty() {
+                    eprintln!("lyrics: untimed lines placed by {by} ({} fixed points; first line at {} ms)", pins.len(), at.first().copied().unwrap_or(0));
+                }
+                self.lines = self.found.iter().zip(at).map(|(l, t)| Line { at_ms: t, text: l.text.clone() }).collect();
+                self.last_key.clear();
+                return;
+            }
             let shift = if self.synced { lrc::shift_to(&self.found, &self.anchors) } else { None };
             if let Some(ms) = shift {
                 eprintln!("lyrics: shifted {ms} ms onto the video's captions");
@@ -928,6 +1027,32 @@ mod win {
             let ms = shift.unwrap_or(0);
             self.lines = self.found.iter().map(|l| Line { at_ms: l.at_ms + ms, text: l.text.clone() }).collect();
             self.last_key.clear();
+        }
+
+        /// Ctrl+Alt+S / double-click: "a new line starts now" for untimed lyrics. The first tap is
+        /// the first line, each next tap the next line; taps after the current moment (the song was
+        /// played back) are dropped first, so tapping again from the start re-does them. Kept per
+        /// song, so the song is in time the next time it plays.
+        fn tap(&mut self) {
+            if self.from_page || self.found.is_empty() || self.synced || !self.chapters.is_empty() {
+                eprintln!("lyrics: a tap only times lyrics that have no timings");
+                return;
+            }
+            let now = self.now_ms().max(0.0) as i64;
+            self.pins.retain(|p| p.1 < now - 300);
+            let idx = self.pins.iter().map(|p| p.0 + 1).max().unwrap_or(0);
+            if idx >= self.found.len() {
+                return;
+            }
+            self.pins.push((idx, now));
+            eprintln!("lyrics: line {} starts at {} ms (tap)", idx + 1, now);
+            self.place_found();
+            self.line_at = Instant::now();
+            if let (Some(t), Some(f)) = (self.track.as_ref(), pins_file_of(self.track.as_ref())) {
+                let _ = std::fs::create_dir_all(f.parent().unwrap());
+                let _ = std::fs::write(&f, json!({ "title": t.title, "artist": t.artist, "pins": self.pins }).to_string());
+            }
+            self.paint(true);
         }
 
         /// A compilation's song: its looked-up lyrics, else (none found) the automatic captions
@@ -1495,6 +1620,7 @@ mod win {
                 0
             }
             WM_TIMER => {
+                hotkeys(hwnd);
                 with(|a| {
                     if a.dragging.is_none() {
                         a.check_hover();
@@ -1630,6 +1756,11 @@ mod win {
                 }
                 0
             }
+            WM_NCLBUTTONDBLCLK | WM_LBUTTONDBLCLK => {
+                // On the words: "this line starts now" (untimed lyrics).
+                with(|a| a.tap());
+                0
+            }
             WM_NCRBUTTONUP | WM_RBUTTONUP => {
                 open_sheet(hwnd, crate::sheet::Kind::Menu);
                 0
@@ -1663,6 +1794,9 @@ mod win {
                     }
                     4 => command(hwnd, CMD_EARLIER),
                     5 => command(hwnd, CMD_LATER),
+                    6 => {
+                        with(|a| a.tap());
+                    }
                     _ => {}
                 }
                 0

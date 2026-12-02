@@ -2,12 +2,14 @@ mod agentlog;
 mod audit;
 mod capture;
 mod codestamp;
+mod dialog;
 mod bring;
 mod dl;
 mod host;
 mod pack;
 mod update;
 mod install;
+mod keys;
 mod launch;
 mod logins;
 mod permit;
@@ -16,6 +18,8 @@ mod procs;
 mod rebrand;
 mod scan;
 mod sessions;
+mod skillsetup;
+mod tor;
 mod vault;
 
 use clap::{Parser, Subcommand};
@@ -67,16 +71,39 @@ enum Cmd {
         /// next start, even in a profile that has been through it before.
         #[arg(long)]
         new: bool,
+        /// Close every Gamblium browser first, the owner's own too (the installer passes this).
+        #[arg(long)]
+        close_browsers: bool,
         /// Show what would happen without doing it.
         #[arg(long)]
         dry_run: bool,
     },
+    /// Close every browser running from Gamblium's browser folder (your own Gamblium, sessions,
+    /// agent and test windows) and stop packing: what the installer does before it starts.
+    CloseAll,
     /// Start a magnet link or a .torrent file in Gamblium's downloader and
     /// show the Downloads page, or show a PDF file in Gamblium PDF. Windows
     /// runs this for clicked magnet links and PDFs opened with Gamblium.
     Open {
         /// A magnet link, the address or path of a .torrent file, or a PDF file.
         address: String,
+    },
+    /// Where a link from another program may open (JSON): your own Gamblium and the sessions
+    /// open in a window. Asked by gamblium-app.exe --link before it shows its question.
+    #[command(hide = true)]
+    LinkOptions,
+    /// Shows an agent's open permission question as a dialog and records the answer (dialog.rs;
+    /// started by the helper and gamblium-cli).
+    #[command(hide = true)]
+    PermitAsk {
+        what: String,
+    },
+    /// Opens a link from another program where the person chose: personal, session:<id>, new or
+    /// temp (gamblium-app.exe --link, after its question).
+    #[command(hide = true)]
+    OpenLink {
+        choice: String,
+        url: String,
     },
     /// Named browser sessions that work with no window. This is what the
     /// `gamblium-cli` program runs; `gamblium cli help` lists its commands.
@@ -333,6 +360,10 @@ struct LaunchArgs {
     /// Send this profile's traffic through a proxy, e.g. http://127.0.0.1:8080 (Burp, mitmproxy).
     #[arg(long)]
     proxy: Option<String>,
+    /// Route this pen-test profile through Tor instead of your own proxy (reuses Brave's bundled
+    /// Tor). Hides your source IP from the target; not perfect anonymity. Needs --pentest.
+    #[arg(long, conflicts_with = "proxy")]
+    tor: bool,
     /// Write TLS session keys to this file so Wireshark can decrypt a capture, QUIC included.
     /// Not allowed on the main profile.
     #[arg(long)]
@@ -505,13 +536,13 @@ fn main() {
                 _ => launch::spawn_detached(&me.with_file_name("gamblium-app.exe"), &["--".to_owned(), page]),
             };
         }
-        Cmd::Install { remove, new, dry_run } => {
+        Cmd::Install { remove, new, close_browsers, dry_run } => {
             let result = if remove {
                 install::remove(dry_run)
             } else {
                 launch::find_home()
                     .ok_or("cannot find the Gamblium folder (extension/, presets/). Set GAMBLIUM_HOME".to_string())
-                    .and_then(|home| install::install(&home, dry_run))
+                    .and_then(|home| install::install(&home, dry_run, close_browsers))
                     .map(|mut lines| {
                         if !dry_run {
                             // Windows keeps a program's name per path (MuiCache) and shows the
@@ -815,7 +846,9 @@ fn main() {
                     }));
                 }
                 // Checked before a browser is looked for, so a mistyped command says so.
-                host::parse_ctl_args(&op, &args)?;
+                if chain_steps(&op, &args)?.is_none() {
+                    host::parse_ctl_args(&op, &args)?;
+                }
                 let bridge = host::pick_bridge(host::live_bridges(), profile.as_deref())?;
                 ctl_with(&bridge, &op, &args, timeout)
             };
@@ -833,6 +866,22 @@ fn main() {
             }
         }
         Cmd::Cli { args } => std::process::exit(sessions::run(&args)),
+        Cmd::LinkOptions => println!("{}", sessions::link_options()),
+        Cmd::PermitAsk { what } => match dialog::permit_ask(&what) {
+            Ok(true) => {}
+            Ok(false) | Err(_) => std::process::exit(1),
+        },
+        Cmd::OpenLink { choice, url } => match sessions::open_link(&choice, &url) {
+            Ok(v) => println!("{v}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        },
+        Cmd::CloseAll => {
+            let n = update::close_every_browser();
+            println!("closed {n} Gamblium browser(s)");
+        }
         Cmd::Close { user_data_dir, agent, pentest, all_temp, exe } => {
             let mut wanted: Vec<String> = Vec::new();
             if let Some(d) = user_data_dir {
@@ -843,6 +892,8 @@ fn main() {
             }
             if pentest {
                 wanted.extend(launch::pentest_user_data_dir().map(|d| d.to_string_lossy().into_owned()));
+                // A pen-test session routed through Tor leaves its tor running; close stops it too.
+                tor::stop();
             }
             if wanted.is_empty() && !all_temp {
                 eprintln!("error: say which one: --user-data-dir, --agent, --pentest or --all-temp");
@@ -971,8 +1022,117 @@ thread_local! {
     static OWN_REQUEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// `click ref=ref_3 then wait ms=5000 then screenshot out=a.png`: commands chained in one call
+/// (owner, Nov 29 2026: Claude in Chrome's browser_batch). They go as one `run`; a step's out=
+/// is saved from that step's answer. A tab= in the first step is every step's tab unless a step
+/// names its own.
+pub fn chain_steps(op: &str, args: &[String]) -> Result<Option<Vec<serde_json::Value>>, String> {
+    if !args.iter().any(|a| a == "then") {
+        return Ok(None);
+    }
+    let mut steps = Vec::new();
+    let mut words: Vec<&String> = Vec::new();
+    let mut name = op.to_owned();
+    let mut iter = args.iter().peekable();
+    loop {
+        let next = iter.next();
+        if next.is_none() || next.is_some_and(|a| a == "then") {
+            if name == "run" {
+                return Err("a chain cannot hold a run".into());
+            }
+            let pass: Vec<String> = words.iter().map(|s| s.to_string()).collect();
+            steps.push(host::parse_ctl_args(&name, &pass)?);
+            words.clear();
+            match next {
+                None => break,
+                Some(_) => {
+                    name = iter.next().filter(|a| !a.contains('=') && a.as_str() != "then").ok_or("`then` must be followed by a command")?.to_owned();
+                }
+            }
+        } else if let Some(a) = next {
+            words.push(a);
+        }
+    }
+    Ok(Some(steps))
+}
+
+/// out=<path> on an answer: a picture (one or in slices) is written as the file; another answer
+/// as JSON. A file already there is replaced, and the answer says so (owner, Nov 29 2026).
+fn save_out(answer: &mut serde_json::Value, out: &str) -> Result<(), String> {
+    let existed = std::path::Path::new(out).is_file();
+    save_out_file(answer, out)?;
+    if existed && answer["saved"] == out {
+        answer["overwrote"] = serde_json::json!(true);
+        answer["note"] = serde_json::json!(format!("{out} was there already and has been replaced"));
+    }
+    Ok(())
+}
+
+fn save_out_file(answer: &mut serde_json::Value, out: &str) -> Result<(), String> {
+    if let Some(parts) = answer["parts"].as_array() {
+        // A long page comes in slices; they become one picture here.
+        let mut pngs = Vec::new();
+        for p in parts {
+            let data = p.as_str().unwrap_or_default();
+            pngs.push(host::decode_base64(data.split_once(',').map(|x| x.1).unwrap_or(data)).ok_or("the browser sent a broken image")?);
+        }
+        let file = std::fs::File::create(out).map_err(|e| format!("{out}: {e}"))?;
+        let (w, h) = capture::join_pngs(&pngs, std::io::BufWriter::new(file))?;
+        answer["parts"] = serde_json::Value::Null;
+        answer["slices"] = serde_json::json!(pngs.len());
+        answer["width"] = serde_json::json!(w);
+        answer["height"] = serde_json::json!(h);
+        answer["bytes"] = serde_json::json!(std::fs::metadata(out).map(|m| m.len()).unwrap_or(0));
+        answer["saved"] = serde_json::json!(out);
+    } else if let Some(data) = answer["dataUrl"].as_str() {
+        let b64 = data.split_once(',').map(|x| x.1).unwrap_or(data);
+        let bytes = host::decode_base64(b64).ok_or("the browser sent a broken image")?;
+        std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+        answer["dataUrl"] = serde_json::Value::Null;
+        answer["bytes"] = serde_json::json!(bytes.len());
+        answer["saved"] = serde_json::json!(out);
+    } else if answer["ok"] == true {
+        let body = if answer["session"].is_object() { answer["session"].clone() } else { answer.clone() };
+        std::fs::write(out, serde_json::to_string_pretty(&body).unwrap()).map_err(|e| format!("{out}: {e}"))?;
+        *answer = serde_json::json!({ "ok": true, "saved": out });
+    }
+    Ok(())
+}
+
 fn ctl_with(bridge: &host::BridgeInfo, op: &str, args: &[String], timeout: u64) -> Result<serde_json::Value, String> {
+    if let Some(mut steps) = chain_steps(op, args)? {
+        for st in steps.iter_mut() {
+            if st["op"] == "upload" {
+                if let Some(list) = st["files"].as_str().map(str::to_owned) {
+                    st["files"] = serde_json::json!(upload_paths(&list)?);
+                }
+            }
+        }
+        let outs: Vec<Option<String>> = steps.iter().map(|s| s["out"].as_str().map(str::to_owned)).collect();
+        let mut cmd = serde_json::json!({ "op": "run", "steps": steps });
+        if let Some(t) = cmd["steps"][0]["tab"].as_i64() {
+            cmd["tab"] = serde_json::json!(t);
+        }
+        let mut answer = host::ctl_as(bridge, &cmd, timeout * 1000, OWN_REQUEST.with(|o| o.get()))?;
+        if let Some(results) = answer["results"].as_array_mut() {
+            for r in results.iter_mut() {
+                let i = r["step"].as_u64().unwrap_or(u64::MAX) as usize;
+                if let Some(Some(out)) = outs.get(i) {
+                    if r["ok"] != false {
+                        save_out(r, out)?;
+                    }
+                }
+            }
+        }
+        return Ok(answer);
+    }
     let mut cmd = host::parse_ctl_args(op, args)?;
+    // upload files=<path,...>: whole paths of files that exist, so the browser can read them.
+    if op == "upload" {
+        if let Some(list) = cmd["files"].as_str().map(str::to_owned) {
+            cmd["files"] = serde_json::json!(upload_paths(&list)?);
+        }
+    }
     // file=<path>: read a checkpoint from disk and send its content.
     if let Some(file) = cmd["file"].as_str().map(str::to_owned) {
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
@@ -981,35 +1141,31 @@ fn ctl_with(bridge: &host::BridgeInfo, op: &str, args: &[String], timeout: u64) 
     let mut answer = host::ctl_as(bridge, &cmd, timeout * 1000, OWN_REQUEST.with(|o| o.get()))?;
     // out=<path>: save the result to a file instead of printing it all.
     if let Some(out) = cmd["out"].as_str() {
-        if let Some(parts) = answer["parts"].as_array() {
-            // A long page comes in slices; they become one picture here.
-            let mut pngs = Vec::new();
-            for p in parts {
-                let data = p.as_str().unwrap_or_default();
-                pngs.push(host::decode_base64(data.split_once(',').map(|x| x.1).unwrap_or(data)).ok_or("the browser sent a broken image")?);
-            }
-            let file = std::fs::File::create(out).map_err(|e| format!("{out}: {e}"))?;
-            let (w, h) = capture::join_pngs(&pngs, std::io::BufWriter::new(file))?;
-            answer["parts"] = serde_json::Value::Null;
-            answer["slices"] = serde_json::json!(pngs.len());
-            answer["width"] = serde_json::json!(w);
-            answer["height"] = serde_json::json!(h);
-            answer["bytes"] = serde_json::json!(std::fs::metadata(out).map(|m| m.len()).unwrap_or(0));
-            answer["saved"] = serde_json::json!(out);
-        } else if let Some(data) = answer["dataUrl"].as_str() {
-            let b64 = data.split_once(',').map(|x| x.1).unwrap_or(data);
-            let bytes = host::decode_base64(b64).ok_or("the browser sent a broken image")?;
-            std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
-            answer["dataUrl"] = serde_json::Value::Null;
-            answer["bytes"] = serde_json::json!(bytes.len());
-            answer["saved"] = serde_json::json!(out);
-        } else if answer["ok"] == true {
-            let body = if answer["session"].is_object() { &answer["session"] } else { &answer };
-            std::fs::write(out, serde_json::to_string_pretty(body).unwrap()).map_err(|e| format!("{out}: {e}"))?;
-            answer = serde_json::json!({ "ok": true, "saved": out });
-        }
+        save_out(&mut answer, out)?;
     }
     Ok(answer)
+}
+
+/// `upload files=a.pdf,C:\x\b.png` -> whole paths, each an existing file, 200 MB at most in all.
+fn upload_paths(list: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut total = 0u64;
+    for part in list.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let whole = std::path::absolute(part).map_err(|e| format!("{part}: {e}"))?;
+        let meta = std::fs::metadata(&whole).map_err(|e| format!("{}: {e}", whole.display()))?;
+        if !meta.is_file() {
+            return Err(format!("{} is not a file", whole.display()));
+        }
+        total += meta.len();
+        out.push(whole.to_string_lossy().into_owned());
+    }
+    if out.is_empty() {
+        return Err("files= names no file".into());
+    }
+    if total > 200 * 1024 * 1024 {
+        return Err("the files come to more than 200 MB".into());
+    }
+    Ok(out)
 }
 
 /// Asks Brave to close its windows; if it has not gone after a few seconds,
@@ -1101,10 +1257,63 @@ pub(crate) struct AuditReport {
     status: u16,
     findings: Vec<audit::Finding>,
     software: Vec<(String, String)>,
+    fronting: audit::Fronting,
     cves: BTreeMap<String, Vec<audit::Cve>>,
 }
 
 /// Audits one page. `scope` is what the user may test beyond their own machine and network.
+/// Send one request the tester composed in the Pentest window's Edit & resend (Repeater). Full
+/// header control — including Cookie and Authorization, which the browser's own fetch cannot set —
+/// so N-token BOLA works: the exact identity's cookie/token is sent, nothing is auto-attached.
+/// Scope-gated: only a host the tester is authorised to test. Redirects are not followed (a signed
+/// cookie must not travel to another host). No payloads, no automation.
+pub(crate) fn pentest_send(url: &str, method: &str, headers: &[(String, String)], body: &str, scope: &[scan::ScopeEntry]) -> Result<serde_json::Value, String> {
+    let parsed = url::Url::parse(url).map_err(|e| format!("bad URL: {e}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("only http and https".into());
+    }
+    let host = parsed.host_str().ok_or("the URL has no host")?.trim_matches(|c| c == '[' || c == ']');
+    authorised(host, scope)?; // refuses a host not in scope
+    let m = method.to_ascii_uppercase();
+    if !["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].contains(&m.as_str()) {
+        return Err(format!("method {m} is not allowed"));
+    }
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).redirects(0).build();
+    let mut req = agent.request(&m, url);
+    for (name, value) in headers {
+        // Let the tester set any header, Cookie and Authorization included. Drop only hop-by-hop
+        // and length headers ureq manages itself.
+        if name.is_empty() || name.starts_with(':') || matches!(name.to_ascii_lowercase().as_str(), "content-length" | "connection" | "host" | "accept-encoding") {
+            continue;
+        }
+        req = req.set(name, value);
+    }
+    let started = std::time::Instant::now();
+    let resp = match if body.is_empty() { req.call() } else { req.send_string(body) } {
+        Ok(r) => r,
+        Err(ureq::Error::Status(_, r)) => r,
+        Err(e) => return Err(format!("the request did not go through: {e}")),
+    };
+    let ms = started.elapsed().as_millis();
+    let status = resp.status();
+    let status_text = resp.status_text().to_owned();
+    let mut names = resp.headers_names();
+    names.sort();
+    names.dedup();
+    let mut out_headers = Vec::new();
+    for name in &names {
+        for v in resp.all(name) {
+            out_headers.push(serde_json::json!({ "name": name, "value": v }));
+        }
+    }
+    // Read the body with a cap (2 MB), so a huge response cannot exhaust memory.
+    use std::io::Read;
+    let mut buf = Vec::new();
+    resp.into_reader().take(2_000_000).read_to_end(&mut buf).map_err(|e| format!("reading the response: {e}"))?;
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    Ok(serde_json::json!({ "ok": true, "status": status, "statusText": status_text, "headers": out_headers, "body": text, "ms": ms, "host": host }))
+}
+
 pub(crate) fn audit_report(url: &str, scope: &[scan::ScopeEntry], cve: bool) -> Result<AuditReport, String> {
     let parsed = url::Url::parse(url).map_err(|e| format!("bad URL: {e}"))?;
     let https = match parsed.scheme() {
@@ -1134,7 +1343,8 @@ pub(crate) fn audit_report(url: &str, scope: &[scan::ScopeEntry], cve: bool) -> 
             }
         }
     }
-    Ok(AuditReport { url: url.to_owned(), ip: ip.to_string(), status, findings, software, cves })
+    let fronting = audit::fronting(&headers);
+    Ok(AuditReport { url: url.to_owned(), ip: ip.to_string(), status, findings, software, fronting, cves })
 }
 
 fn run_audit(url: &str, scope_file: Option<PathBuf>, cve: bool, json: bool) -> Result<(), String> {
@@ -1365,7 +1575,20 @@ fn run_launch(mut a: LaunchArgs) -> Result<(), String> {
         // Save-as dialog, so the agent profile saves to the download folder.
         preset.preferences.insert("download.prompt_for_download".into(), serde_json::json!(false));
     }
-    let home = launch::find_home();
+    // A person's own window (Personal, Work, any session shown in a window) always runs the
+    // installed Gamblium, whatever GAMBLIUM_HOME says (owner, Nov 24 2026: Personal and Work were
+    // started from a shell that pointed at a development checkout, and ran its unstamped copy).
+    let person_window = (guarded || folder.is_none()) && !a.agent && !a.pentest && !a.hidden && a.debug_port.is_none();
+    let installed = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Gamblium").join("app")).filter(|h| h.join("extension").join("manifest.json").is_file());
+    let home = match (person_window, installed) {
+        (true, Some(app)) => {
+            if std::env::var_os("GAMBLIUM_HOME").is_some_and(|h| std::path::PathBuf::from(h) != app) {
+                println!("note: GAMBLIUM_HOME is ignored for a person's own window; it runs the installed Gamblium");
+            }
+            Some(app)
+        }
+        _ => launch::find_home(),
+    };
     let mut extension_freezes = false;
     let overlay = |preset: &mut launch::Preset, f: &std::path::Path| {
         launch::overlay_preset_file(preset, f).map_err(|e| format!("preset file {}: {e}", f.display()))
@@ -1480,7 +1703,21 @@ fn run_launch(mut a: LaunchArgs) -> Result<(), String> {
         extra.push("--disable-background-networking".into());
         extra.push("--disable-component-update".into());
     }
-    if let Some(p) = &a.proxy {
+    // Tor as the proxy (owner, Nov 30 2026): only for a pen-test profile, and in place of --proxy.
+    let proxy = if a.tor {
+        if !a.pentest {
+            return Err("--tor is for a pen-test profile: add --pentest".into());
+        }
+        println!("Starting Tor (Brave's bundled client); this can take up to a minute on a cold start\u{2026}");
+        let port = tor::start()?;
+        println!("Tor is up. This session's traffic goes through 127.0.0.1:{port} (SOCKS).");
+        println!("Note: Tor hides your source IP from the target, but it is not perfect anonymity \u{2014} a login,");
+        println!("WebRTC, or the browser's fingerprint can still identify you, and exit nodes see plain http.");
+        Some(format!("socks5://127.0.0.1:{port}"))
+    } else {
+        a.proxy.clone()
+    };
+    if let Some(p) = &proxy {
         extra.push(format!("--proxy-server={p}"));
         if a.pentest {
             // Chromium skips the proxy for localhost; a local test target must go through it too.
@@ -1769,5 +2006,48 @@ fn print_table(r: &Report) {
     println!("busiest processes:");
     for t in &r.top {
         println!("  pid {:>6}  {:<26} {:>7.2} %core  {:>6.0} MB", t.pid, t.kind, t.cpu_pct, t.private_ws_mb);
+    }
+}
+
+#[cfg(test)]
+mod chain_tests {
+    use super::chain_steps;
+
+    fn args(s: &str) -> Vec<String> {
+        s.split(' ').map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn then_chains_commands_into_steps() {
+        let steps = chain_steps("click", &args("tab=4 ref=ref_3 then wait ms=5000 then screenshot out=a.png")).unwrap().unwrap();
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps[0]["op"], "click");
+        assert_eq!(steps[0]["tab"], 4);
+        assert_eq!(steps[1]["op"], "wait");
+        assert_eq!(steps[1]["ms"], 5000);
+        assert_eq!(steps[2]["out"], "a.png");
+        assert!(chain_steps("click", &args("ref=ref_3")).unwrap().is_none(), "no then: one command");
+        assert!(chain_steps("click", &args("ref=ref_3 then")).is_err(), "then needs a command");
+        assert!(chain_steps("click", &args("ref=ref_3 then x=1")).is_err());
+        assert!(chain_steps("click", &args("ref=ref_3 then run file=x.json")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod out_tests {
+    #[test]
+    fn out_replaces_a_file_and_says_so() {
+        let f = std::env::temp_dir().join(format!("gamblium-out-{}.png", std::process::id()));
+        let path = f.to_string_lossy().into_owned();
+        let _ = std::fs::remove_file(&f);
+        let pic = || serde_json::json!({ "ok": true, "dataUrl": "data:image/png;base64,iVBORw0KGgo=" });
+        let mut first = pic();
+        super::save_out(&mut first, &path).unwrap();
+        assert!(first["overwrote"].is_null());
+        let mut again = pic();
+        super::save_out(&mut again, &path).unwrap();
+        assert_eq!(again["overwrote"], true);
+        assert!(again["note"].as_str().unwrap().contains("replaced"));
+        std::fs::remove_file(&f).unwrap();
     }
 }

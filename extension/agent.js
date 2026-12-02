@@ -1,4 +1,5 @@
 import { partsForScroller } from "./shot.js";
+import { encodeGif, toBase64 } from "./gif.js";
 // Commands for AI agents and scripts, sent with `gamblium ctl <op> key=value ...`.
 // They arrive through the native host, so no debugger is attached and tabs
 // still freeze and sleep as usual. The full reference is docs/agent-cli.md;
@@ -8,6 +9,8 @@ import { partsForScroller } from "./shot.js";
 // the agent profile has it; elsewhere the user grants it in the popup.
 
 // name: [group, arguments, what it does]
+// This computer, for dev sites: localhost, *.localhost, 127.0.0.1, [::1].
+const isLocalHost = (h) => /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(h) || /\.localhost$/i.test(h);
 export const OPS = {
   help: ["browser", "", "this list"],
   info: ["browser", "", "versions, profile, what this profile lets an agent do"],
@@ -46,27 +49,32 @@ export const OPS = {
   links: ["read", "[tab=<id>] [max=<count>]", "links on the page"],
   elements: ["read", "[tab=<id>] selector=<css> [max=<count>]", "matching elements with text, attributes and a selector for each"],
   forms: ["read", "[tab=<id>]", "every form field with its label, type, value and a selector"],
-  find: ["read", "[tab=<id>] text=<text> [max=<count>]", "elements whose own text contains the text"],
+  find: ["read", "[tab=<id>] text=<text> | query=<what it is> [max=<count>]", "text=: elements whose own text contains the text; query=: elements by what they are for (\"search box\", \"add to cart button\"), best 20 first, each with a ref"],
+  tree: ["read", "[tab=<id>] [filter=interactive] [depth=<15>] [ref=<ref>] [max=<chars>]", "the page as a tree of roles and names, each element with a ref (ref_12) that every selector= command takes as ref=; filter=interactive lists only what can be clicked or filled; ref= reads one part"],
+  console: ["read", "[tab=<id>] [pattern=<regex>] [errors=true] [limit=<n>] [clear=true] [stop=true]", "the page's console messages and uncaught errors; the first call starts watching the tab (kept across its navigations), later calls read; stop=true ends it"],
   attr: ["read", "[tab=<id>] selector=<css> name=<attribute>", "one attribute of one element"],
   storage: ["read", "[tab=<id>] [kind=local|session]", "the page's localStorage or sessionStorage"],
-  screenshot: ["read", "[tab=<id>] [full=true | x= y= width= height= | selector=<css> | scroller=<css> [y=] [height=]] [scroll=<px>|bottom] [scrollx=<px>] [viewport=<w>x<h>] [mobile=true] [scale=<0.1..4>] [format=png|jpeg|webp] [quality=<1..100>] [delay=<ms>] [out=<file>]", "picture of the visible part, the whole page, an area, one element or a box that scrolls on its own; scroll, page size, picture scale and format chosen; in the agent profile the tab need not be showing"],
+  screenshot: ["read", "[tab=<id>] [full=true | x= y= width= height= | selector=<css> | scroller=<css> [y=] [height=]] [scroll=<px>|bottom] [scrollx=<px>] [viewport=<w>x<h>] [mobile=true] [scale=<0.1..4>] [format=png|jpeg|webp] [quality=<1..100>] [delay=<ms>] [until=<css> | untiltext=<text> [ms=<timeout>]] [out=<file>]", "until= / untiltext= take it once that is on the page; picture of the visible part, the whole page, an area, one element or a box that scrolls on its own; scroll, page size, picture scale and format chosen; in the agent profile the tab need not be showing"],
 
-  click: ["act", "[tab=<id>] selector=<css> | text=<visible text> | x=<px> y=<px> [real=true]", "click an element or a point of the page"],
-  mouse: ["act", "[tab=<id>] x=<px> y=<px> [action=click|double|right|move|down|up]", "real mouse input at a point of the page (agent profile)"],
-  type: ["act", "[tab=<id>] selector=<css> text=<what to type> [submit=true] [real=true]", "fill a field"],
-  press: ["act", "[tab=<id>] key=<Enter|Tab|Escape|ArrowDown|a...|Control+v|Shift+Tab...> [selector=<css>] [real=true]", "send a key or a chord to an element or the focused one (chords such as Control+v need real=true to reach canvas apps)"],
+  click: ["act", "[tab=<id>] selector=<css> | ref=<ref> | text=<visible text> | x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift]", "click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile"],
+  mouse: ["act", "[tab=<id>] x=<px> y=<px> | selector=<css> | ref=<ref> [action=click|double|triple|right|move|down|up] [modifiers=ctrl+shift]", "real mouse input at a point of the page or an element's centre; move hovers (agent profile)"],
+  drag: ["act", "[tab=<id>] from=<x,y> to=<x,y> [moves=<12>] [modifiers=shift]", "drag with the real mouse from one point of the page to another (agent profile)"],
+  fill: ["act", "[tab=<id>] selector=<css> | ref=<ref> value=<value>", "set a form field, whatever its kind: text, textarea, select (value or label), checkbox or radio (true/false)"],
+  upload: ["act", "[tab=<id>] selector=<css> | ref=<ref> files=<path,path,...> | shot=true [from=<tab id>] [selector= | x= y=] [filename=<name.png>]", "put files from this computer into a file field (agent's browser only, never a person's window), or a picture of a tab (shot=true) into a field or dropped at a point"],
+  type: ["act", "[tab=<id>] selector=<css> text=<what to type> [submit=true] [real=true] | text=<what> real=true", "fill a field; with real=true and no selector, type into whatever has the focus"],
+  press: ["act", "[tab=<id>] key=<Enter|Tab|Escape|ArrowDown|a...|Control+v|Shift+Tab...> [selector=<css>] [real=true] [repeat=<1..100>]", "send a key or a chord to an element or the focused one (chords such as Control+v need real=true to reach canvas apps); repeat= presses it again"],
   paste: ["act", "[tab=<id>] text=<what to paste> [selector=<css>]", "paste text into the focused field or the selected cell, as Ctrl+V would (Sheets and Docs take a whole tab-separated block)"],
-  login: ["act", "[tab=<id>] [username=<which one>] [submit=false]", "sign in on this https page with the owner's saved login for its site; the agent never sees it (the owner allows it once, and adds logins in Settings > Agents)"],
+  login: ["act", "[tab=<id>] [username=<which one>] [submit=false]", "sign in on this https page (or a dev site on this computer: localhost:<port>, *.localhost, 127.0.0.1) with the owner's saved login for its site; the agent never sees it (the owner allows it once, and adds logins in Settings > Agents)"],
   select: ["act", "[tab=<id>] selector=<css> value=<option value or label>", "choose an option in a select"],
   check: ["act", "[tab=<id>] selector=<css> [on=false]", "tick or untick a checkbox or radio"],
   hover: ["act", "[tab=<id>] selector=<css>", "move the pointer over an element"],
   focus: ["act", "[tab=<id>] selector=<css>", "focus an element"],
   submit: ["act", "[tab=<id>] selector=<css>", "submit the form the element belongs to"],
-  scroll: ["act", "[tab=<id>] y=<pixels> | by=<pixels> | selector=<css> | to=bottom|top", "scroll the page"],
-  wait: ["act", "[tab=<id>] selector=<css> | text=<text> [gone=true] [ms=<timeout>]", "wait until something appears (or is gone)"],
-  run: ["act", "file=<steps.json>|file=- [tab=<id>]", "several commands in one call, in order: a JSON list of steps such as {\"op\":\"click\",\"text\":\"Format\",\"real\":true}, {\"op\":\"wait\",\"text\":\"Wrapping\"}, {\"op\":\"pause\",\"ms\":300}; every step is checked first, it stops at the first that fails and says which, with the page's text"],
+  scroll: ["act", "[tab=<id>] y=<pixels> | by=<pixels> | selector=<css> | to=bottom|top | direction=up|down|left|right [amount=<ticks>] [x= y=] [real=true]", "scroll the page; direction= scrolls whatever is under x,y (a list, a map) by wheel ticks of 100 px, with the real wheel when real=true"],
+  wait: ["act", "[tab=<id>] selector=<css> | text=<text> [gone=true] [ms=<timeout>] | ms=<pause>", "wait until something appears (or is gone); ms= alone just waits (up to 30 s)"],
+  run: ["act", "file=<steps.json>|file=- [tab=<id>]", "several commands in one call, in order: a JSON list of steps such as {\"op\":\"click\",\"text\":\"Format\",\"real\":true}, {\"op\":\"wait\",\"text\":\"Wrapping\"}, {\"op\":\"pause\",\"ms\":300}; every step is checked first, it stops at the first that fails and says which, with the page's text. Or chained on the command line with then: click ref=ref_3 then wait ms=5000 then screenshot out=a.png"],
   "wait-load": ["act", "[tab=<id>] [ms=<timeout>]", "wait until the tab has finished loading"],
-  eval: ["act", "[tab=<id>] code=<javascript> [real=true]", "run code in the page and return its value; in the agent profile it also works on sites that forbid eval and waits for promises"],
+  eval: ["act", "[tab=<id>] code=<javascript> [json=true] [limit=<s>] [real=true]", "run code in the page and return its value, waiting for a promise it returns (10 s, or limit= up to 120 with a --timeout above it); its console.log lines come back as logs; json=true parses a JSON string it returns; in the agent profile it also works on sites that forbid eval"],
 
   downloads: ["downloads", "[limit=<n>] [state=downloading|paused|done|error]", "the download list: Gamblium's downloader's jobs (and the browser's, for blob:/data:)"],
   download: ["downloads", "url=<address> [filename=<relative path>] [wait=true]", "start a download in Gamblium's downloader (blob:/data: go to the browser)"],
@@ -112,6 +120,11 @@ export const OPS = {
   cookies: ["cookies", "url=<address> | domain=<domain>", "cookies for a site (agent profile only)"],
   "cookie-set": ["cookies", "url=<address> name=<name> value=<value> [path= secure=true httpOnly=true]", "set a cookie (agent profile only)"],
   "cookie-remove": ["cookies", "url=<address> name=<name>", "remove a cookie (agent profile only)"],
+
+  "record-start": ["recording", "[tab=<id>]", "start a GIF of a tab: a picture now and one after every command on it given with tab=; labelled with where it clicked and what it did (labels never show typed text; the pictures show the page as it is)"],
+  "record-stop": ["recording", "", "take the last picture and stop adding"],
+  "record-save": ["recording", "out=<file.gif> [width=<800>] [ms=<1000 per picture>] [labels=false] [clicks=false] [progress=false]", "draw the pictures into an animated GIF"],
+  "record-clear": ["recording", "", "forget the recorded pictures"],
 };
 
 // ---- Settings an agent may change ------------------------------------------------
@@ -214,10 +227,20 @@ function pageElements(mode, query, max) {
   } catch (e) {
     return { ok: false, error: "bad selector: " + e.message };
   }
+  const refOf = (el) => {
+    let r = el.getAttribute("data-gamblium-ref");
+    if (!r) {
+      const n = (Number(document.documentElement.getAttribute("data-gamblium-ref-next")) || 0) + 1;
+      document.documentElement.setAttribute("data-gamblium-ref-next", String(n));
+      r = "ref_" + n;
+      el.setAttribute("data-gamblium-ref", r);
+    }
+    return r;
+  };
   const rows = found.slice(0, max).map((el) => {
     const r = el.getBoundingClientRect();
     const row = {
-      tag: el.tagName.toLowerCase(), selector: cssPath(el), text: (el.innerText || "").trim().replace(/\s+/g, " ").slice(0, 120),
+      ref: refOf(el), tag: el.tagName.toLowerCase(), selector: cssPath(el), text: (el.innerText || "").trim().replace(/\s+/g, " ").slice(0, 120),
       visible: r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden",
     };
     for (const a of ["id", "name", "type", "href", "role", "placeholder", "aria-label"]) {
@@ -263,7 +286,8 @@ function pageStorage(kind) {
 
 // pointOnly: do not click, answer with the element's centre (for real input).
 // x, y: click whatever is at that point of the visible page.
-function pageClick(selector, text, pointOnly, x, y) {
+// nth: the nth match (1 = first) when several match the selector or text.
+function pageClick(selector, text, pointOnly, x, y, nth) {
   let el = null;
   if (typeof x === "number" && typeof y === "number") {
     el = document.elementFromPoint(x, y);
@@ -278,17 +302,28 @@ function pageClick(selector, text, pointOnly, x, y) {
     el.dispatchEvent(new MouseEvent("click", at));
     return { ok: true, clicked: el.tagName.toLowerCase(), text: (el.innerText || el.value || "").trim().slice(0, 80), x, y };
   }
-  if (selector) el = document.querySelector(selector);
-  else if (text) {
+  const n = Math.max(1, Math.floor(Number(nth) || 1));
+  let matches = 0;
+  if (selector) {
+    const all = document.querySelectorAll(selector);
+    matches = all.length;
+    el = all[n - 1] || null;
+  } else if (text) {
+    // Exact text first, else text that contains it; nth= picks among them in page order.
     const want = text.trim().toLowerCase();
     const candidates = document.querySelectorAll("a, button, [role=button], [role=link], [role=tab], [role=menuitem], input[type=submit], input[type=button], summary, label");
+    const exact = [];
+    const part = [];
     for (const c of candidates) {
       const t = (c.innerText || c.value || c.getAttribute("aria-label") || "").trim().toLowerCase();
-      if (t === want) { el = c; break; }
-      if (!el && t.includes(want)) el = c;
+      if (t === want) exact.push(c);
+      else if (t.includes(want)) part.push(c);
     }
+    const list = exact.length ? exact : part;
+    matches = list.length;
+    el = list[n - 1] || null;
   }
-  if (!el) return { ok: false, error: "nothing to click matches " + (selector || text) };
+  if (!el) return { ok: false, error: matches && n > matches ? `only ${matches} match ${selector || text}, not ${n}` : "nothing to click matches " + (selector || text) };
   el.scrollIntoView({ block: "center" });
   if (pointOnly) {
     const r = el.getBoundingClientRect();
@@ -403,13 +438,361 @@ function pageHas(selector, text) {
   return (document.body.innerText || "").toLowerCase().includes(String(text).toLowerCase());
 }
 
-function pageEval(code) {
+// ---- Element refs (owner, Nov 29 2026: what Claude in Chrome does, gamblium-cli does) ----------
+// `tree`, `find`, `elements` and `forms` give each element they list a ref ("ref_12"): an
+// attribute on the element (data-gamblium-ref), so it reads the same in every world (the real=true
+// path evaluates in the page's own) and in `run` steps. ref=<ref> is taken wherever selector= is.
+// A page that re-renders drops the attribute with the element: the command then says the ref is
+// gone and to read the page again. Password values are never listed.
+export const REF_ATTR = "data-gamblium-ref";
+export const refSelector = (ref) => (/^ref_\d+$/.test(String(ref)) ? `[${REF_ATTR}="${ref}"]` : null);
+
+// The page as a tree of roles and names (Claude in Chrome's read_page). filter: "all" | "interactive".
+function pageTree(filter, depth, rootRef, max) {
+  const ATTR = "data-gamblium-ref";
+  const html = document.documentElement;
+  const refOf = (el) => {
+    let r = el.getAttribute(ATTR);
+    if (!r) {
+      const n = (Number(html.getAttribute("data-gamblium-ref-next")) || 0) + 1;
+      html.setAttribute("data-gamblium-ref-next", String(n));
+      r = "ref_" + n;
+      el.setAttribute(ATTR, r);
+    }
+    return r;
+  };
+  const clip = (s, n) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  const inputRole = (el) => {
+    const t = (el.getAttribute("type") || "text").toLowerCase();
+    return { checkbox: "checkbox", radio: "radio", range: "slider", submit: "button", button: "button", reset: "button", image: "button", search: "searchbox", file: "button", hidden: null }[t] ?? "textbox";
+  };
+  const IMPLICIT = { BUTTON: "button", SELECT: "combobox", TEXTAREA: "textbox", IMG: "img", NAV: "navigation", MAIN: "main", HEADER: "banner", FOOTER: "contentinfo", FORM: "form", TABLE: "table", UL: "list", OL: "list", LI: "listitem", DIALOG: "dialog", SUMMARY: "button", OPTION: "option", IFRAME: "iframe", VIDEO: "video", AUDIO: "audio", ASIDE: "complementary", H1: "heading", H2: "heading", H3: "heading", H4: "heading", H5: "heading", H6: "heading", LABEL: "label", TR: "row", TD: "cell", TH: "columnheader", P: "paragraph" };
+  const roleOf = (el) => {
+    const explicit = el.getAttribute("role");
+    if (explicit) return explicit.split(" ")[0];
+    if (el.tagName === "A") return el.hasAttribute("href") ? "link" : null;
+    if (el.tagName === "INPUT") return inputRole(el);
+    if (el.isContentEditable && el.getAttribute("contenteditable") !== null) return "textbox";
+    return IMPLICIT[el.tagName] || null;
+  };
+  const INTERACTIVE = new Set(["link", "button", "textbox", "searchbox", "checkbox", "radio", "combobox", "slider", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "spinbutton", "listbox", "treeitem"]);
+  const interactive = (el, role) => INTERACTIVE.has(role) || el.hasAttribute("onclick") || (el.tabIndex >= 0 && el.hasAttribute("tabindex"));
+  const ownText = (el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ");
+  const nameOf = (el, role) => {
+    const by = el.getAttribute("aria-labelledby");
+    const labelled = by ? by.split(/\s+/).map((id) => document.getElementById(id)?.innerText || "").join(" ") : "";
+    const fromLabel = el.labels && el.labels[0] ? el.labels[0].innerText : "";
+    const direct = el.getAttribute("aria-label") || labelled || fromLabel || el.getAttribute("alt") || el.getAttribute("title") || el.getAttribute("placeholder") || "";
+    if (direct) return clip(direct, 100);
+    if (["link", "button", "heading", "tab", "menuitem", "option", "cell", "columnheader", "label", "listitem", "paragraph", "checkbox", "radio"].includes(role)) return clip(el.innerText || el.value || "", 100);
+    return clip(ownText(el), 100);
+  };
+  const lines = [];
+  let chars = 0;
+  let cut = false;
+  const say = (s) => {
+    if (cut) return;
+    if (chars + s.length + 1 > max) { cut = true; return; }
+    lines.push(s);
+    chars += s.length + 1;
+  };
+  let total = 0;
+  const walk = (el, level, indent) => {
+    if (level > depth || cut) return;
+    if (el.nodeType !== 1) return;
+    const tag = el.tagName;
+    if (["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "META", "LINK", "HEAD"].includes(tag)) return;
+    const role = roleOf(el);
+    const shown = typeof el.checkVisibility === "function" ? el.checkVisibility() : el.getClientRects().length > 0;
+    const isAct = interactive(el, role);
+    const name = role || isAct ? nameOf(el, role) : clip(ownText(el), 100);
+    let listed = false;
+    if (filter === "interactive" ? isAct && shown : role || isAct || name) {
+      total++;
+      const bits = [(role || tag.toLowerCase())];
+      if (name) bits.push(JSON.stringify(name));
+      bits.push("[" + refOf(el) + "]");
+      if (tag === "A" && el.getAttribute("href")) bits.push("href=" + clip(el.getAttribute("href"), 120));
+      if (role === "heading") bits.push("level=" + (Number(el.getAttribute("aria-level")) || Number(tag.slice(1)) || 2));
+      if ("value" in el && (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") && (el.getAttribute("type") || "").toLowerCase() !== "password" && !["checkbox", "radio"].includes(role) && el.value) bits.push("value=" + JSON.stringify(clip(el.value, 80)));
+      if ((el.getAttribute("type") || "").toLowerCase() === "password") bits.push("password");
+      if (role === "checkbox" || role === "radio" || role === "switch") bits.push(el.checked || el.getAttribute("aria-checked") === "true" ? "checked" : "unchecked");
+      if (el.disabled || el.getAttribute("aria-disabled") === "true") bits.push("disabled");
+      if (el.getAttribute("aria-expanded")) bits.push("expanded=" + el.getAttribute("aria-expanded"));
+      if (!shown) bits.push("hidden");
+      say(" ".repeat(indent * 2) + "- " + bits.join(" "));
+      listed = true;
+    }
+    const kids = el.shadowRoot ? [...el.shadowRoot.children, ...el.children] : [...el.children];
+    if (tag === "SELECT") return; // its options are the value
+    for (const k of kids) walk(k, level + 1, listed && filter !== "interactive" ? indent + 1 : indent);
+  };
+  let root = document.body || document.documentElement;
+  if (rootRef) {
+    root = document.querySelector("[" + ATTR + '="' + rootRef + '"]');
+    if (!root) return { ok: false, stale: true, error: rootRef + " is no longer on the page (it changed since it was read): read it again with tree or find" };
+  }
+  walk(root, 0, 0);
+  return { ok: true, url: location.href, title: document.title, nodes: total, viewport: { width: innerWidth, height: innerHeight, scrollY: Math.round(scrollY) }, tree: lines.join("\n"), ...(cut ? { truncated: true, note: "cut at " + max + " characters: pass max=<more>, depth=<less> or ref=<a ref> to read part of it" } : {}) };
+}
+
+// Elements by what they are for (Claude in Chrome's find): every word of the query is looked for in
+// an element's role, name, text, placeholder, type, id and name; the best 20 come back with refs.
+function pageFind(query, max) {
+  const ATTR = "data-gamblium-ref";
+  const html = document.documentElement;
+  const refOf = (el) => {
+    let r = el.getAttribute(ATTR);
+    if (!r) {
+      const n = (Number(html.getAttribute("data-gamblium-ref-next")) || 0) + 1;
+      html.setAttribute("data-gamblium-ref-next", String(n));
+      r = "ref_" + n;
+      el.setAttribute(ATTR, r);
+    }
+    return r;
+  };
+  const clip = (s, n) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+  const SYN = { field: ["input", "textbox", "textarea", "searchbox"], box: ["input", "textbox", "textarea", "searchbox", "checkbox"], input: ["input", "textbox", "textarea"], bar: ["input", "searchbox", "textbox", "navigation"], search: ["search", "searchbox"], button: ["button", "submit"], link: ["link", "a"], dropdown: ["select", "combobox", "listbox"], menu: ["menu", "menuitem", "select"], checkbox: ["checkbox"], tab: ["tab"], image: ["img"], picture: ["img"], heading: ["heading", "h1", "h2", "h3"], title: ["heading", "h1"] };
+  const words = String(query).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !["the", "a", "an", "of", "to", "for", "with", "on", "in", "and", "that", "this"].includes(w));
+  if (!words.length) return { ok: false, error: "find needs a query of a few words, e.g. query=\"search box\"" };
+  const sel = "a, button, input:not([type=hidden]), textarea, select, summary, label, img[alt], h1, h2, h3, h4, h5, h6, [role], [aria-label], [placeholder], [contenteditable=''], [contenteditable=true], [onclick], [tabindex], li, td, th, p, span, div";
+  const rows = [];
+  for (const el of document.querySelectorAll(sel)) {
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute("type") || "").toLowerCase();
+    const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "input" ? (["checkbox", "radio"].includes(type) ? type : ["submit", "button"].includes(type) ? "button" : "textbox") : tag === "textarea" ? "textbox" : tag === "select" ? "combobox" : /^h\d$/.test(tag) ? "heading" : tag === "img" ? "img" : tag);
+    const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(" ");
+    const isAct = /^(a|button|input|textarea|select|summary)$/.test(tag) || el.hasAttribute("onclick") || el.hasAttribute("role");
+    // Big containers match everything by their text: only their own text counts.
+    const text = isAct || /^h\d$|^label$|^li$|^td$|^th$/.test(tag) ? (el.innerText || "") : own;
+    const name = el.getAttribute("aria-label") || (el.labels && el.labels[0] ? el.labels[0].innerText : "") || el.getAttribute("alt") || el.getAttribute("title") || el.getAttribute("placeholder") || "";
+    const hay = [role, tag, type, name, text, el.id, el.getAttribute("name") || ""].join(" ").toLowerCase();
+    let score = 0;
+    for (const w of words) {
+      if (hay.includes(w)) score += 2;
+      else if ((SYN[w] || []).some((s) => (" " + role + " " + tag + " " + type + " ").includes(" " + s + " "))) score += 1.5;
+    }
+    if (!score) continue;
+    const r = el.getBoundingClientRect();
+    const visible = r.width > 0 && r.height > 0 && (typeof el.checkVisibility !== "function" || el.checkVisibility());
+    if (!visible) score -= 1;
+    if (isAct) score += 0.5;
+    rows.push({ el, score, role, name: clip(name || text, 100), visible, r });
+  }
+  rows.sort((a, b) => b.score - a.score);
+  const best = rows.slice(0, max).map(({ el, score, role, name, visible, r }) => {
+    const row = { ref: refOf(el), role, name, tag: el.tagName.toLowerCase(), visible, score: Math.round(score * 10) / 10 };
+    if (visible) row.box = { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) };
+    const href = el.getAttribute("href");
+    if (href) row.href = href.slice(0, 200);
+    return row;
+  });
+  return { ok: true, url: location.href, count: rows.length, elements: best, ...(rows.length > max ? { note: "more than " + max + " matched; say more precisely what it is" } : {}) };
+}
+
+// One form field set to a value, whatever its kind (Claude in Chrome's form_input).
+function pageFill(selector, value) {
+  const el = document.querySelector(selector);
+  if (!el) return { ok: false, error: "nothing matches " + selector };
+  el.scrollIntoView({ block: "center" });
+  const type = (el.getAttribute("type") || "").toLowerCase();
+  const on = value === true || value === 1 || /^(true|on|yes|1|checked)$/i.test(String(value));
+  if (el.tagName === "INPUT" && (type === "checkbox" || type === "radio")) {
+    if (el.checked !== on) el.click();
+    return { ok: true, filled: type, checked: el.checked };
+  }
+  if (el.getAttribute("role") === "checkbox" || el.getAttribute("role") === "switch") {
+    if ((el.getAttribute("aria-checked") === "true") !== on) el.click();
+    return { ok: true, filled: el.getAttribute("role"), checked: el.getAttribute("aria-checked") === "true" };
+  }
+  if (el.tagName === "INPUT" && type === "file") return { ok: false, error: "a file field takes files: upload selector=<css> files=<path,...>" };
+  if (el.tagName === "SELECT") {
+    const want = String(value).toLowerCase();
+    const opts = [...el.options];
+    const opt = opts.find((o) => o.value === String(value)) || opts.find((o) => o.label.trim().toLowerCase() === want) || opts.find((o) => o.label.trim().toLowerCase().includes(want));
+    if (!opt) return { ok: false, error: "no option '" + value + "'", options: opts.slice(0, 50).map((o) => o.label) };
+    el.value = opt.value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: true, filled: "select", selected: opt.label, value: opt.value };
+  }
+  el.focus();
+  if (el.isContentEditable) {
+    el.textContent = String(value);
+  } else {
+    const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value");
+    if (setter && setter.set) setter.set.call(el, String(value));
+    else el.value = String(value);
+  }
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return { ok: true, filled: el.isContentEditable ? "text" : el.tagName === "TEXTAREA" ? "textarea" : type || "text", length: String(value).length };
+}
+
+// Scrolls what is under a point (or the page) by dx, dy pixels: the nearest box that can scroll.
+function pageWheel(x, y, dx, dy) {
+  let el = typeof x === "number" && typeof y === "number" ? document.elementFromPoint(x, y) : null;
+  const can = (e) => {
+    if (!e || e === document.body || e === document.documentElement) return false;
+    const s = getComputedStyle(e);
+    const yOk = dy && /(auto|scroll|overlay)/.test(s.overflowY) && e.scrollHeight > e.clientHeight;
+    const xOk = dx && /(auto|scroll|overlay)/.test(s.overflowX) && e.scrollWidth > e.clientWidth;
+    return yOk || xOk;
+  };
+  while (el && !can(el)) el = el.parentElement;
+  const box = el || document.scrollingElement || document.documentElement;
+  const before = [box.scrollLeft, box.scrollTop];
+  box.scrollBy({ left: dx, top: dy, behavior: "instant" });
+  return { ok: true, scrolled: el ? el.tagName.toLowerCase() : "page", moved: { x: Math.round(box.scrollLeft - before[0]), y: Math.round(box.scrollTop - before[1]) }, scrollX: Math.round(box.scrollLeft), scrollY: Math.round(box.scrollTop) };
+}
+
+// The point at the centre of an element (scrolled into view), for real input aimed at it.
+function pagePoint(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return { ok: false, error: "nothing matches " + selector };
+  el.scrollIntoView({ block: "center", inline: "center" });
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return { ok: false, error: selector + " has no size on the page" };
+  return { ok: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: el.tagName.toLowerCase() };
+}
+
+// A picture given to a file field or dropped at a point (Claude in Chrome's upload_image).
+async function pagePutFile(selector, x, y, dataUrl, filename) {
+  const blob = await (await fetch(dataUrl)).blob();
+  const file = new File([blob], filename, { type: blob.type || "image/png" });
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  let el = selector ? document.querySelector(selector) : document.elementFromPoint(x, y);
+  if (!el) return { ok: false, error: selector ? "nothing matches " + selector : "nothing is at " + x + "," + y };
+  if (el.tagName === "INPUT" && (el.getAttribute("type") || "").toLowerCase() === "file") {
+    el.files = dt.files;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return { ok: true, uploaded: filename, bytes: blob.size, into: "file field" };
+  }
+  const r = el.getBoundingClientRect();
+  const at = { clientX: typeof x === "number" ? x : r.left + r.width / 2, clientY: typeof y === "number" ? y : r.top + r.height / 2, bubbles: true, cancelable: true, dataTransfer: dt };
+  for (const type of ["dragenter", "dragover", "drop"]) el.dispatchEvent(new DragEvent(type, at));
+  return { ok: true, uploaded: filename, bytes: blob.size, into: "dropped on " + el.tagName.toLowerCase() };
+}
+
+// ---- Console messages (Claude in Chrome's read_console_messages) --------------------------------
+// Watched only for the tabs an agent asked about (`console`), never in every page. The hook
+// (content/console-hook.js, the page's own world) is put into the tab at once, and while a tab is
+// watched it is registered at document start for that tab's site, so a page's first messages are
+// caught too; at each navigation of a watched tab it is also put in directly (another site).
+const CONSOLE_HOOK = "content/console-hook.js";
+const CONSOLE_SCRIPT_ID = "agent-console";
+function consoleRead(pattern, onlyErrors, limit, clear) {
+  const buf = window[Symbol.for("gamblium.console")];
+  if (!buf) return { ok: true, watching: false, count: 0, messages: [] };
+  let re = null;
+  if (pattern) {
+    try { re = new RegExp(pattern, "i"); } catch (e) { return { ok: false, error: "pattern is not a regular expression: " + e.message }; }
+  }
+  const all = buf.filter((m) => (!onlyErrors || m.level === "error" || m.level === "exception") && (!re || re.test(m.text)));
+  const messages = all.slice(-limit).map((m) => ({ ...m, at: new Date(m.at).toISOString() }));
+  if (clear) buf.length = 0;
+  return { ok: true, watching: true, url: location.href, count: all.length, messages };
+}
+
+const CONSOLE_KEY = "agentConsoleTabs";
+async function consoleTabs() {
+  try { return (await chrome.storage.session.get({ [CONSOLE_KEY]: [] }))[CONSOLE_KEY]; } catch { return []; }
+}
+async function setConsoleTabs(list) {
+  try { await chrome.storage.session.set({ [CONSOLE_KEY]: list.slice(-50) }); } catch { /* not kept */ }
+}
+/** "https://x.com/a" -> "https://x.com/*" (match patterns take no port), or null. */
+export function sitePattern(url) {
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? `${u.protocol}//${u.hostname}/*` : null;
+  } catch { return null; }
+}
+function consoleInject(tabId) {
+  return chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: "MAIN", injectImmediately: true, files: [CONSOLE_HOOK] }).catch(() => {});
+}
+// The document-start registration follows the sites of the watched tabs.
+async function consoleRegister(list) {
+  const sites = new Set();
+  for (const id of list) {
+    const t = await chrome.tabs.get(id).catch(() => null);
+    const p = t && sitePattern(t.pendingUrl || t.url);
+    if (p) sites.add(p);
+  }
+  const have = await chrome.scripting.getRegisteredContentScripts({ ids: [CONSOLE_SCRIPT_ID] }).catch(() => []);
+  if (!sites.size) {
+    if (have.length) await chrome.scripting.unregisterContentScripts({ ids: [CONSOLE_SCRIPT_ID] }).catch(() => {});
+    return;
+  }
+  const script = { id: CONSOLE_SCRIPT_ID, matches: [...sites], js: [CONSOLE_HOOK], runAt: "document_start", world: "MAIN", persistAcrossSessions: false };
+  await (have.length ? chrome.scripting.updateContentScripts([script]) : chrome.scripting.registerContentScripts([script])).catch(() => {});
+}
+/** Called once at the worker's top level: watched tabs get the hook again at each navigation. */
+export function consoleWatch() {
+  chrome.webNavigation.onCommitted.addListener(async (d) => {
+    if (d.frameId !== 0) return;
+    const list = await consoleTabs();
+    if (!list.includes(d.tabId)) return;
+    consoleInject(d.tabId);
+    consoleRegister(list);
+  });
+  chrome.tabs.onRemoved.addListener(async (id) => {
+    const list = await consoleTabs();
+    if (list.includes(id)) {
+      const left = list.filter((t) => t !== id);
+      await setConsoleTabs(left);
+      consoleRegister(left);
+    }
+  });
+}
+
+/** "ctrl+shift" -> the debugger's modifier bits (alt 1, ctrl 2, meta 4, shift 8); null if unknown. */
+export function modifierBits(raw) {
+  if (raw === undefined || raw === null || raw === "") return 0;
+  let bits = 0;
+  for (const part of String(raw).toLowerCase().split(/[+, ]+/).filter(Boolean)) {
+    const b = MODIFIERS[part];
+    if (b === undefined) return null;
+    bits |= b;
+  }
+  return bits;
+}
+
+/** "120,340" -> [120, 340], or null. */
+export function point(raw) {
+  const m = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(String(raw ?? ""));
+  return m ? [Math.round(Number(m[1])), Math.round(Number(m[2]))] : null;
+}
+
+/** direction + ticks -> [dx, dy] in pixels (one wheel tick = 100 px, as Chrome scrolls). */
+export function wheelDelta(direction, amount) {
+  const n = Math.max(1, Math.min(20, Number(amount) || 3)) * 100;
+  return { up: [0, -n], down: [0, n], left: [-n, 0], right: [n, 0] }[String(direction).toLowerCase()] || null;
+}
+
+// Async: a Promise the code returns is waited for (inside the command's time) instead of coming back
+// as {} (ih-pm session's report, Nov 24 2026). json=true parses a JSON string the code returns.
+// The page's console.log lines during the eval come back as `logs` (at most 200, 500 characters
+// each): a long fetch loop can say how far it got (ih-pm session, Nov 24 2026).
+export async function pageEval(code, json) {
+  const logs = [];
+  const was = console.log;
+  console.log = (...a) => {
+    if (logs.length < 200) logs.push(a.map((x) => (typeof x === "string" ? x : (() => { try { return JSON.stringify(x); } catch { return String(x); } })())).join(" ").slice(0, 500));
+    return was.apply(console, a);
+  };
   try {
     // eslint-disable-next-line no-eval
-    const value = (0, eval)(code);
-    return { ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)) };
+    let value = await (0, eval)(code);
+    if (json && typeof value === "string") value = JSON.parse(value);
+    return { ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)), ...(logs.length ? { logs } : {}) };
   } catch (e) {
-    return { ok: false, error: String(e && e.message ? e.message : e) };
+    return { ok: false, error: String(e && e.message ? e.message : e), ...(logs.length ? { logs } : {}) };
+  } finally {
+    console.log = was;
   }
 }
 
@@ -544,41 +927,42 @@ async function lendViewport(send) {
   return LENT.width + " x " + LENT.height + ", lent because the window is minimised";
 }
 
-async function mouseSequence(send, x, y, action) {
+async function mouseSequence(send, x, y, action, modifiers = 0) {
   const button = action === "right" ? "right" : "left";
   const buttons = button === "right" ? 2 : 1;
-  const mouse = (type, more) => send("Input.dispatchMouseEvent", { type, x, y, pointerType: "mouse", ...more });
+  const mouse = (type, more) => send("Input.dispatchMouseEvent", { type, x, y, pointerType: "mouse", modifiers, ...more });
   await mouse("mouseMoved", { button: "none" });
-  if (["down", "click", "right", "double"].includes(action)) await mouse("mousePressed", { button, buttons, clickCount: 1 });
-  if (["up", "click", "right", "double"].includes(action)) await mouse("mouseReleased", { button, clickCount: 1 });
-  if (action === "double") {
-    await mouse("mousePressed", { button, buttons, clickCount: 2 });
-    await mouse("mouseReleased", { button, clickCount: 2 });
+  if (["down", "click", "right", "double", "triple"].includes(action)) await mouse("mousePressed", { button, buttons, clickCount: 1 });
+  if (["up", "click", "right", "double", "triple"].includes(action)) await mouse("mouseReleased", { button, clickCount: 1 });
+  for (const n of action === "triple" ? [2, 3] : action === "double" ? [2] : []) {
+    await mouse("mousePressed", { button, buttons, clickCount: n });
+    await mouse("mouseReleased", { button, clickCount: n });
   }
 }
 
-// action: click | double | right | move | down | up
-function realMouse(tabId, x, y, action = "click") {
-  if (!["click", "double", "right", "move", "down", "up"].includes(action)) {
-    return Promise.resolve({ ok: false, error: "action must be click, double, right, move, down or up" });
+const MOUSE_ACTIONS = ["click", "double", "triple", "right", "move", "down", "up"];
+// action: click | double | triple | right | move | down | up
+function realMouse(tabId, x, y, action = "click", modifiers = 0) {
+  if (!MOUSE_ACTIONS.includes(action)) {
+    return Promise.resolve({ ok: false, error: "action must be click, double, triple, right, move, down or up" });
   }
   return withDebugger(tabId, async (send) => {
     const viewport = await lendViewport(send);
-    await mouseSequence(send, x, y, action);
-    return { ok: true, real: true, action, x, y, ...(viewport ? { viewport } : {}) };
+    await mouseSequence(send, x, y, action, modifiers);
+    return { ok: true, real: true, action, x, y, ...(modifiers ? { modifiers } : {}), ...(viewport ? { viewport } : {}) };
   });
 }
 
 // Finds the element, scrolls it into view and clicks its centre for real.
-function realClickElement(tabId, selector, text) {
+function realClickElement(tabId, selector, text, modifiers = 0, nth = 1) {
   return withDebugger(tabId, async (send) => {
     const viewport = await lendViewport(send);
-    const expression = "(" + pageClick.toString() + ")(" + JSON.stringify(selector) + "," + JSON.stringify(text) + ",true,null,null)";
+    const expression = "(" + pageClick.toString() + ")(" + JSON.stringify(selector) + "," + JSON.stringify(text) + ",true,null,null," + JSON.stringify(nth || 1) + ")";
     const r = await send("Runtime.evaluate", { expression, returnByValue: true });
     const found = r.result && r.result.value;
     if (!found) return { ok: false, error: "the page gave no answer" };
     if (found.ok === false) return found;
-    await mouseSequence(send, found.x, found.y, "click");
+    await mouseSequence(send, found.x, found.y, "click", modifiers);
     return { ok: true, real: true, action: "click", clicked: found.clicked, text: found.text, x: found.x, y: found.y, ...(viewport ? { viewport } : {}) };
   });
 }
@@ -613,6 +997,64 @@ function realEval(tabId, code) {
       return { ok: false, error: (ex && (ex.description || ex.value)) || r.exceptionDetails.text || "the code threw" };
     }
     return { ok: true, real: true, value: r.result.value === undefined ? null : r.result.value };
+  });
+}
+
+// A drag with the real mouse: pressed at one point, moved in steps, let go at the other.
+function realDrag(tabId, from, to, moves, mods) {
+  return withDebugger(tabId, async (send) => {
+    const viewport = await lendViewport(send);
+    const mouse = (type, x, y, more) => send("Input.dispatchMouseEvent", { type, x, y, pointerType: "mouse", modifiers: mods, ...more });
+    await mouse("mouseMoved", from[0], from[1], { button: "none" });
+    await mouse("mousePressed", from[0], from[1], { button: "left", buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= moves; i++) {
+      const x = Math.round(from[0] + ((to[0] - from[0]) * i) / moves);
+      const y = Math.round(from[1] + ((to[1] - from[1]) * i) / moves);
+      await mouse("mouseMoved", x, y, { button: "left", buttons: 1 });
+      await sleepMs(16);
+    }
+    await mouse("mouseReleased", to[0], to[1], { button: "left", buttons: 0, clickCount: 1 });
+    return { ok: true, real: true, dragged: { from, to }, ...(viewport ? { viewport } : {}) };
+  });
+}
+
+// The real mouse wheel at a point: whatever scrolls there scrolls, as under a person's hand.
+function realWheel(tabId, x, y, dx, dy) {
+  return withDebugger(tabId, async (send) => {
+    const viewport = await lendViewport(send);
+    await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, button: "none", pointerType: "mouse" });
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: dx, deltaY: dy, pointerType: "mouse" });
+    await sleepMs(150);
+    return { ok: true, real: true, wheel: { x, y, dx, dy }, ...(viewport ? { viewport } : {}) };
+  });
+}
+
+// A key pressed `times` times, all under one attach.
+function realKeyRepeat(tabId, key, times) {
+  const k = keyEvent(key);
+  if (!k.ok) return Promise.resolve(k);
+  return withDebugger(tabId, async (send) => {
+    for (let i = 0; i < times; i++) {
+      await send("Input.dispatchKeyEvent", { type: k.event.text ? "keyDown" : "rawKeyDown", ...k.event });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", ...k.event, text: undefined, commands: undefined });
+    }
+    return { ok: true, real: true, pressed: String(key), times };
+  });
+}
+
+// Files from this computer put into a file field (Claude in Chrome's file_upload). The browser
+// reads them itself (no size limit of a message); gamblium-cli makes the paths whole first.
+function realUploadFiles(tabId, selector, files) {
+  return withDebugger(tabId, async (send) => {
+    const r = await send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})` });
+    const objectId = r.result && r.result.objectId;
+    if (!objectId) return { ok: false, error: "nothing matches " + selector };
+    const kind = await send("Runtime.callFunctionOn", { objectId, functionDeclaration: "function () { return this.tagName === 'INPUT' && this.type === 'file' ? (this.multiple ? 'many' : 'one') : this.tagName.toLowerCase(); }", returnByValue: true });
+    const k = kind.result && kind.result.value;
+    if (k !== "one" && k !== "many") return { ok: false, error: `${selector} is a ${k}, not a file field: find the <input type=file> (tree filter=all, or elements selector="input[type=file]"); a drop zone takes a picture with shot=true x= y=` };
+    if (k === "one" && files.length > 1) return { ok: false, error: "that file field takes one file" };
+    await send("DOM.setFileInputFiles", { objectId, files });
+    return { ok: true, real: true, uploaded: files.map((f) => f.split(/[\\/]/).pop()) };
   });
 }
 
@@ -1057,10 +1499,10 @@ function pageLogin(user, pass, submit) {
   return { ok: true, step: pw ? "password" : "username" };
 }
 
-async function inPage(tab, func, args, world, again = false) {
+async function inPage(tab, func, args, world, again = false, limitMs = 10000) {
   tab = await wake(tab);
   const run = chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args, ...(world ? { world } : {}) });
-  const timeout = new Promise((r) => setTimeout(() => r("timeout"), 10000));
+  const timeout = new Promise((r) => setTimeout(() => r("timeout"), limitMs));
   let result;
   try {
     result = await Promise.race([run, timeout]);
@@ -1073,7 +1515,7 @@ async function inPage(tab, func, args, world, again = false) {
       const url = now ? now.pendingUrl || now.url || "" : "";
       if (now && (/^https?:/i.test(url) || !url || url === "about:blank" || now.status === "loading")) {
         const loaded = await waitLoaded(tab.id, 15000).catch(() => now);
-        return inPage(loaded || now, func, args, world, true);
+        return inPage(loaded || now, func, args, world, true, limitMs);
       }
       if (now) tab = now;
     }
@@ -1086,7 +1528,7 @@ async function inPage(tab, func, args, world, again = false) {
     }
     return { ok: false, error: msg };
   }
-  if (result === "timeout") return { ok: false, error: "the page did not answer; it may be frozen in the background. Use activate first." };
+  if (result === "timeout") return { ok: false, timedOut: true, error: "the page did not answer; it may be frozen in the background. Use activate first." };
   return result && result[0] ? result[0].result : { ok: false, error: "the page gave no answer" };
 }
 
@@ -1412,7 +1854,8 @@ export function makeCtl(deps) {
     },
     forms: async (c) => inPage(await resolveTab(c.tab), pageElements, ["forms", null, Number(c.max) || 200]),
     find: async (c) => {
-      need(c, "text");
+      if (c.query !== undefined) return inPage(await resolveTab(c.tab), pageFind, [String(c.query), Math.max(1, Math.min(50, Number(c.max) || 20))]);
+      if (c.text === undefined) return { ok: false, error: "find needs text=<text it shows> or query=<what it is, e.g. \"search box\">" };
       return inPage(await resolveTab(c.tab), pageElements, ["text", String(c.text), Number(c.max) || 30]);
     },
     attr: async (c) => {
@@ -1421,6 +1864,11 @@ export function makeCtl(deps) {
     },
     storage: async (c) => inPage(await resolveTab(c.tab), pageStorage, [c.kind === "session" ? "session" : "local"]),
     screenshot: async (c) => {
+      // until=<css> (or untiltext=<text>): a page drawn by its scripts is pictured once that is there.
+      if (c.until !== undefined || c.untiltext !== undefined) {
+        const w = await handlers.wait({ tab: c.tab, ...(c.until !== undefined ? { selector: String(c.until) } : { text: String(c.untiltext) }), ...(c.ms !== undefined ? { ms: c.ms } : {}) });
+        if (!w || w.ok === false) return { ...(w || {}), ok: false, error: "screenshot: " + ((w && w.error) || "the wait failed") };
+      }
       const t = await resolveTab(c.tab);
       let o;
       try {
@@ -1455,20 +1903,43 @@ export function makeCtl(deps) {
       if (!c.selector && c.text === undefined && !at) return { ok: false, error: "click needs selector=<css>, text=<visible text> or x=<px> y=<px>" };
       const t = await resolveTab(c.tab);
       const text = c.text === undefined ? null : String(c.text);
+      const mods = modifierBits(c.modifiers);
+      if (mods === null) return { ok: false, error: "modifiers are ctrl, shift, alt, meta (joined with +)" };
+      if (mods) {
+        // Ctrl+click and the like: only real input carries the keys to the page.
+        if (!chrome.debugger) return { ok: false, needsAgentProfile: true, error: "a click with modifiers needs real input: the agent profile or a named session" };
+        return at ? realMouse(t.id, c.x, c.y, "click", mods) : realClickElement(t.id, c.selector || null, text, mods, c.nth);
+      }
       if (c.real !== true) {
-        const r = await inPage(t, pageClick, [c.selector || null, text, false, at ? c.x : null, at ? c.y : null]);
+        const r = await inPage(t, pageClick, [c.selector || null, text, false, at ? c.x : null, at ? c.y : null, c.nth ?? 1]);
         // A point in a minimised window: only real input can reach it.
         if (at && r && r.ok === false && chrome.debugger && /window is minimised/.test(r.error || "")) return realMouse(t.id, c.x, c.y, "click");
         return r;
       }
       if (at) return realMouse(t.id, c.x, c.y, "click");
-      return realClickElement(t.id, c.selector || null, text);
+      return realClickElement(t.id, c.selector || null, text, 0, c.nth);
     },
     mouse: async (c) => {
-      if (typeof c.x !== "number" || typeof c.y !== "number") return { ok: false, error: "mouse needs x=<px> y=<px>, measured from the top left of the visible page" };
-      return realMouse((await resolveTab(c.tab)).id, c.x, c.y, c.action === undefined ? "click" : String(c.action));
+      const t = await resolveTab(c.tab);
+      const mods = modifierBits(c.modifiers);
+      if (mods === null) return { ok: false, error: "modifiers are ctrl, shift, alt, meta (joined with +)" };
+      let x = c.x;
+      let y = c.y;
+      if ((typeof x !== "number" || typeof y !== "number") && c.selector) {
+        const p = await inPage(t, pagePoint, [c.selector]);
+        if (!p || p.ok === false) return p;
+        x = p.x;
+        y = p.y;
+      }
+      if (typeof x !== "number" || typeof y !== "number") return { ok: false, error: "mouse needs x=<px> y=<px> (from the top left of the visible page), selector=<css> or ref=<ref>" };
+      return realMouse(t.id, x, y, c.action === undefined ? "click" : String(c.action), mods);
     },
     type: async (c) => {
+      // real=true with no selector types into whatever has the focus (Claude in Chrome's type).
+      if (c.real === true && !c.selector) {
+        need(c, "text");
+        return realText((await resolveTab(c.tab)).id, String(c.text), !!c.submit);
+      }
       need(c, "selector", "text");
       const t = await resolveTab(c.tab);
       if (c.real !== true) return inPage(t, pageType, [c.selector, String(c.text), !!c.submit]);
@@ -1479,20 +1950,32 @@ export function makeCtl(deps) {
     press: async (c) => {
       need(c, "key");
       const t = await resolveTab(c.tab);
-      if (c.real !== true) return inPage(t, pageAct, ["press", c.selector || null, String(c.key)]);
+      const times = Math.max(1, Math.min(100, Number(c.repeat) || 1));
+      if (c.real !== true) {
+        let r;
+        for (let i = 0; i < times; i++) {
+          r = await inPage(i ? await chrome.tabs.get(t.id) : t, pageAct, ["press", i ? null : c.selector || null, String(c.key)]);
+          if (!r || r.ok === false) return r;
+        }
+        return times > 1 ? { ...r, times } : r;
+      }
       if (c.selector) {
         const focused = await inPage(t, pageAct, ["focus", c.selector, null]);
         if (!focused || focused.ok === false) return focused;
       }
-      return realKey(t.id, String(c.key));
+      return times > 1 ? realKeyRepeat(t.id, String(c.key), times) : realKey(t.id, String(c.key));
     },
     // The owner's saved login, typed into this page without the agent seeing it (logins.rs).
     login: async (c) => {
       const t = await resolveTab(c.tab);
       let host = "";
-      try { host = new URL(t.url).hostname; } catch { /* not a web page */ }
-      // https only; plain http only on this computer (local test sites).
-      if (!host || !(/^https:/i.test(t.url || "") || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(host))) return { ok: false, error: "log in only on an https page: open the site's sign-in page first" };
+      try {
+        const u = new URL(t.url);
+        // A dev site on this computer is saved with its port (logins.rs site_of).
+        host = isLocalHost(u.hostname) ? u.host : u.hostname;
+      } catch { /* not a web page */ }
+      // https only; plain http only on this computer (local dev sites: localhost, *.localhost, 127.0.0.1).
+      if (!host || !(/^https:/i.test(t.url || "") || isLocalHost(host.replace(/:\d+$/, "")))) return { ok: false, error: "log in only on an https page (or a dev site on this computer): open the site's sign-in page first" };
       const r = await deps.native({ type: "login-fill", host, ...(c.username ? { username: String(c.username) } : {}) });
       if (!r || r.ok === false) return { ok: false, error: (r && r.error) || "the helper did not answer" };
       if (r.allowed === false) {
@@ -1535,10 +2018,29 @@ export function makeCtl(deps) {
       need(c, "selector");
       return inPage(await resolveTab(c.tab), pageAct, ["submit", c.selector, null]);
     },
-    scroll: async (c) =>
-      inPage(await resolveTab(c.tab), pageScroll, [typeof c.y === "number" ? c.y : null, typeof c.by === "number" ? c.by : null, c.selector || null, c.to || null]),
+    scroll: async (c) => {
+      const t = await resolveTab(c.tab);
+      if (c.direction !== undefined) {
+        const d = wheelDelta(c.direction, c.amount);
+        if (!d) return { ok: false, error: "direction must be up, down, left or right" };
+        const at = typeof c.x === "number" && typeof c.y === "number";
+        if (c.real === true) {
+          if (!chrome.debugger) return { ok: false, needsAgentProfile: true, error: "the real wheel needs the agent profile or a named session" };
+          const mid = at ? null : await inPage(t, () => ({ x: Math.round(innerWidth / 2) || 640, y: Math.round(innerHeight / 2) || 400 }), []);
+          return realWheel(t.id, at ? c.x : mid.x, at ? c.y : mid.y, d[0], d[1]);
+        }
+        return inPage(t, pageWheel, [at ? c.x : null, at ? c.y : null, d[0], d[1]]);
+      }
+      return inPage(t, pageScroll, [typeof c.y === "number" ? c.y : null, typeof c.by === "number" ? c.by : null, c.selector || null, c.to || null]);
+    },
     wait: async (c) => {
-      if (!c.selector && c.text === undefined) return { ok: false, error: "wait needs selector=<css> or text=<text>" };
+      if (!c.selector && c.text === undefined && c.ms !== undefined) {
+        // A plain pause (Claude in Chrome's wait): at most 30 s.
+        const ms = Math.max(0, Math.min(30000, Number(c.ms) || 0));
+        await sleepMs(ms);
+        return { ok: true, waitedMs: ms };
+      }
+      if (!c.selector && c.text === undefined) return { ok: false, error: "wait needs selector=<css>, text=<text>, or ms=<pause> alone" };
       const t = await resolveTab(c.tab);
       const end = Date.now() + (Number(c.ms) || 10000);
       const wantGone = c.gone === true;
@@ -1557,14 +2059,87 @@ export function makeCtl(deps) {
     eval: async (c) => {
       need(c, "code");
       const t = await resolveTab(c.tab);
-      if (c.real === true) return realEval(t.id, String(c.code));
-      const r = await inPage(t, pageEval, [String(c.code)], "MAIN");
+      const json = c.json === true || c.json === "true";
+      const parsed = (r) => {
+        if (!json || !r || r.ok === false || typeof r.value !== "string") return r;
+        try { return { ...r, value: JSON.parse(r.value) }; } catch (e) { return { ok: false, error: "json=true: the value is not JSON (" + String(e.message || e) + ")" }; }
+      };
+      if (c.real === true) return parsed(await realEval(t.id, String(c.code)));
+      // limit=<seconds>: longer than the page's usual 10 s, for this one eval (at most 120; give the
+      // command a --timeout above it). `wait` already means "wait for the page" elsewhere.
+      const limitS = Math.min(120, Math.max(10, Number(c.limit) || 10));
+      const r = await inPage(t, pageEval, [String(c.code), json], "MAIN", false, limitS * 1000);
+      if (r && r.timedOut) return { ok: false, error: `the code ran longer than ${limitS} s and was left running in the page; give it limit=<seconds> (up to 120) and a --timeout above that, or log progress with console.log` };
       // A site that forbids eval: in the agent profile, run it the other way.
       if (r && r.ok === false && chrome.debugger && /unsafe-eval|Content Security Policy|Trusted ?Type|EvalError/i.test(r.error || "")) {
-        return realEval(t.id, String(c.code));
+        return parsed(await realEval(t.id, String(c.code)));
       }
       return r;
     },
+
+    // ---- Claude in Chrome parity (owner, Nov 29 2026) -------------------------------------------
+    tree: async (c) => {
+      const filter = c.filter === "interactive" ? "interactive" : "all";
+      return inPage(await resolveTab(c.tab), pageTree, [filter, Math.max(1, Math.min(60, Number(c.depth) || 15)), c.ref ? String(c.ref) : null, Math.max(1000, Number(c.max) || 50000)]);
+    },
+    fill: async (c) => {
+      need(c, "selector", "value");
+      return inPage(await resolveTab(c.tab), pageFill, [c.selector, c.value]);
+    },
+    drag: async (c) => {
+      const from = point(c.from);
+      const to = point(c.to);
+      if (!from || !to) return { ok: false, error: "drag needs from=<x,y> to=<x,y>, points of the visible page" };
+      const mods = modifierBits(c.modifiers);
+      if (mods === null) return { ok: false, error: "modifiers are ctrl, shift, alt, meta (joined with +)" };
+      return realDrag((await resolveTab(c.tab)).id, from, to, Math.max(2, Math.min(60, Number(c.moves) || 12)), mods);
+    },
+    upload: async (c) => {
+      const t = await resolveTab(c.tab);
+      if (c.shot === true) {
+        // A picture of a tab (this one by default), given to a field or dropped at a point.
+        const at = typeof c.x === "number" && typeof c.y === "number";
+        if (!c.selector && !at) return { ok: false, error: "upload shot=true needs selector=<css>|ref=<ref> (a file field) or x= y= (a drop zone)" };
+        const shot = await handlers.screenshot({ tab: typeof c.from === "number" ? c.from : Number(c.from) || t.id });
+        if (!shot || !shot.ok || !shot.dataUrl) return shot && shot.ok === false ? shot : { ok: false, error: "no picture was taken" };
+        return inPage(await chrome.tabs.get(t.id), pagePutFile, [c.selector || null, at ? c.x : null, at ? c.y : null, shot.dataUrl, String(c.filename || "screenshot.png")]);
+      }
+      need(c, "selector");
+      const files = Array.isArray(c.files) ? c.files.map(String) : [];
+      if (!files.length) return { ok: false, error: "upload needs files=<path,path,...> (files on this computer) or shot=true" };
+      // Files from this computer only into an agent's browser, never into a person's window
+      // (their signed-in sites), whatever else they allowed.
+      if (!chrome.debugger || !agentProfileOnly()) return { ok: false, needsAgentProfile: true, error: "uploading files from this computer works only in an agent's browser (a named session or gamblium launch --agent), not in a person's window" };
+      await wake(t);
+      return realUploadFiles(t.id, c.selector, files);
+    },
+    console: async (c) => {
+      const t = await resolveTab(c.tab);
+      const list = await consoleTabs();
+      if (c.stop === true) {
+        const left = list.filter((id) => id !== t.id);
+        await setConsoleTabs(left);
+        await consoleRegister(left);
+        return { ok: true, tab: t.id, watching: false };
+      }
+      let started = false;
+      if (!list.includes(t.id)) {
+        await setConsoleTabs([...list, t.id]);
+        started = true;
+      }
+      await consoleRegister(await consoleTabs());
+      // Into the page now as well.
+      await consoleInject(t.id);
+      const r = await inPage(await chrome.tabs.get(t.id), consoleRead, [c.pattern ? String(c.pattern) : null, c.errors === true, Math.max(1, Math.min(1000, Number(c.limit) || 100)), c.clear === true], "MAIN");
+      return started && r && r.ok ? { ...r, tab: t.id, note: "this tab is watched from now on (also after it navigates); earlier messages are not known: run console again to read new ones" } : r && r.ok ? { ...r, tab: t.id } : r;
+    },
+    "record-start": async (c) => recordStart(await resolveTab(c.tab)),
+    "record-stop": async () => recordStop(),
+    "record-save": async (c) => {
+      if (!c.out) return { ok: false, error: "record-save needs out=<file.gif>" };
+      return recordSave({ labels: c.labels !== false, clicks: c.clicks !== false, progress: c.progress !== false, width: Number(c.width) || 800, delayMs: Number(c.ms) || 1000 });
+    },
+    "record-clear": async () => recordClear(),
 
     // ---- downloads
     // Every download goes through Gamblium's downloader (owner, Nov 14 2026); only what the
@@ -1737,6 +2312,94 @@ export function makeCtl(deps) {
     },
   };
 
+  // ---- GIF recording (Claude in Chrome's gif_creator) -----------------------------------------
+  // record-start takes a first picture of the tab; then every command that acts on that tab adds
+  // one (with where it clicked and what it did, never what was typed); record-stop takes the last;
+  // record-save out=<file.gif> draws them into an animated GIF. Pictures are kept in the
+  // extension's storage, not in the worker, so a worker restart in between loses nothing.
+  const REC = "agentRecording";
+  const REC_MAX = 300;
+  const recState = async () => (await chrome.storage.local.get({ [REC]: null }))[REC];
+  const frameKey = (i) => `agentRecFrame:${i}`;
+  async function recordFrame(tabId, label, at) {
+    const st = await recState();
+    if (!st || !st.on || st.tab !== tabId || st.frames >= REC_MAX) return;
+    const shot = await handlers.screenshot(chrome.debugger ? { tab: tabId, format: "jpeg", quality: 60 } : { tab: tabId }).catch(() => null);
+    if (!shot || !shot.ok || !shot.dataUrl) return;
+    await chrome.storage.local.set({ [frameKey(st.frames)]: { dataUrl: shot.dataUrl, label: String(label || "").slice(0, 80), at: at || null }, [REC]: { ...st, frames: st.frames + 1 } });
+  }
+  async function recordClear() {
+    const st = await recState();
+    if (st) await chrome.storage.local.remove([REC, ...Array.from({ length: st.frames }, (_, i) => frameKey(i))]);
+    return { ok: true, cleared: st ? st.frames : 0 };
+  }
+  async function recordStart(t) {
+    await recordClear();
+    await chrome.storage.local.set({ [REC]: { on: true, tab: t.id, frames: 0, started: Date.now() } });
+    await recordFrame(t.id, "start");
+    return { ok: true, recording: true, tab: t.id, frames: (await recState()).frames, note: "every command on this tab adds a picture; record-stop, then record-save out=<file.gif>" };
+  }
+  async function recordStop() {
+    const st = await recState();
+    if (!st) return { ok: false, error: "nothing is being recorded: record-start first" };
+    if (st.on) await recordFrame(st.tab, "end");
+    const now = await recState();
+    await chrome.storage.local.set({ [REC]: { ...now, on: false } });
+    return { ok: true, recording: false, frames: now.frames };
+  }
+  // A command on the recorded tab: one picture, labelled with what it did.
+  function recordLabel(cmd, answer) {
+    const target = cmd.ref || cmd.selector || (cmd.op === "click" && cmd.text !== undefined ? JSON.stringify(String(cmd.text).slice(0, 40)) : "");
+    if (cmd.op === "navigate" || cmd.op === "open") return `${cmd.op} ${String(cmd.url || "").slice(0, 60)}`;
+    if (cmd.op === "press") return `press ${cmd.key}`;
+    if (cmd.op === "type" || cmd.op === "fill" || cmd.op === "paste") return `${cmd.op} ${target}`.trim(); // never the text
+    if (typeof answer.x === "number" && !target) return `${cmd.op} at ${answer.x},${answer.y}`;
+    return `${cmd.op} ${target}`.trim();
+  }
+  async function recordSave(o) {
+    const st = await recState();
+    if (!st || !st.frames) return { ok: false, error: "no pictures recorded: record-start, act on the tab, record-stop" };
+    if (typeof OffscreenCanvas === "undefined") return { ok: false, error: "this browser cannot draw the GIF here" };
+    const keys = Array.from({ length: st.frames }, (_, i) => frameKey(i));
+    const stored = await chrome.storage.local.get(keys);
+    const frames = keys.map((k) => stored[k]).filter(Boolean);
+    const first = await createImageBitmap(await (await fetch(frames[0].dataUrl)).blob());
+    const scale = Math.min(1, o.width / first.width);
+    const W = Math.max(2, Math.round(first.width * scale));
+    const H = Math.max(2, Math.round(first.height * scale));
+    const canvas = new OffscreenCanvas(W, H);
+    const g = canvas.getContext("2d", { willReadFrequently: true });
+    const out = [];
+    for (const [i, f] of frames.entries()) {
+      const img = await createImageBitmap(await (await fetch(f.dataUrl)).blob());
+      g.fillStyle = "#000";
+      g.fillRect(0, 0, W, H);
+      g.drawImage(img, 0, 0, W, Math.round(img.height * (W / img.width)));
+      if (o.clicks && f.at) {
+        g.strokeStyle = "#ff7a1a";
+        g.lineWidth = 3;
+        g.beginPath();
+        g.arc(f.at[0] * scale, f.at[1] * scale, 14, 0, Math.PI * 2);
+        g.stroke();
+      }
+      if (o.labels && f.label) {
+        g.font = "bold 14px sans-serif";
+        const w = Math.min(W - 16, g.measureText(f.label).width + 16);
+        g.fillStyle = "rgba(0,0,0,0.75)";
+        g.fillRect(8, H - 38, w, 24);
+        g.fillStyle = "#fff";
+        g.fillText(f.label, 16, H - 21, W - 32);
+      }
+      if (o.progress) {
+        g.fillStyle = "#ff7a1a";
+        g.fillRect(0, H - 4, Math.round((W * (i + 1)) / frames.length), 4);
+      }
+      out.push({ rgba: g.getImageData(0, 0, W, H).data, delayCs: (i === frames.length - 1 ? 2 : 1) * Math.round(o.delayMs / 10) });
+    }
+    const gif = encodeGif(out, W, H);
+    return { ok: true, frames: frames.length, width: W, height: H, dataUrl: "data:image/gif;base64," + toBase64(gif) };
+  }
+
   // ---- run: a list of commands in one call (agents: one round trip instead of forty; Nov 16 2026)
   // Each step goes through ctl like a single command (permission, wake, ids). tab= given to run
   // is every step's tab unless the step names its own. {"op":"pause","ms":n} waits n ms.
@@ -1795,10 +2458,17 @@ export function makeCtl(deps) {
         return {
           ok: false, needsPermission: true, asked,
           error: asked
-            ? "Changing settings needs the user's permission. They have been asked in Gamblium; run the command again once they have answered."
+            ? "Changing settings needs the user's permission. They have been asked (a question on their screen); run the command again once they have answered."
             : "Changing settings needs the user's permission, and their Gamblium is not open to ask. Ask them to open Gamblium, then run the command again.",
         };
       }
+    }
+    // ref=<ref> (from tree, find, elements, forms) wherever selector= is taken; tree reads from it.
+    const asked = cmd.ref;
+    if (asked !== undefined && cmd.op !== "tree") {
+      const sel = refSelector(asked);
+      if (!sel) return { ok: false, error: `ref=${asked} is not a ref: refs look like ref_12 and come from tree, find, elements or forms` };
+      if (cmd.selector === undefined) cmd = { ...cmd, selector: sel };
     }
     try {
       // Any id the tab ever had means the tab it is now.
@@ -1811,7 +2481,15 @@ export function makeCtl(deps) {
       // counts as in use from now.
       const group = OPS[cmd.op] ? OPS[cmd.op][0] : "";
       const touched = deps.touch ? await deps.touch(typeof cmd.tab === "number" ? cmd.tab : null, group, cmd.op) : null;
-      const answer = await handler(cmd);
+      let answer = await handler(cmd);
+      if (asked !== undefined && answer && answer.ok === false && String(answer.error || "").includes(REF_ATTR)) {
+        answer = { ...answer, stale: true, error: `${asked} is no longer on the page (it changed since it was read): read it again with tree or find` };
+      }
+      // A GIF being recorded of this tab: a picture after each command that acts on it.
+      if (answer && answer.ok && ["act", "tabs"].includes(group) && !["tabs", "tab-ids-adopt", "sleep", "sleep-others", "close", "run"].includes(cmd.op)) {
+        const recTab = answer.tab && typeof answer.tab === "object" ? answer.tab.id : typeof cmd.tab === "number" ? cmd.tab : touched;
+        if (typeof recTab === "number") await recordFrame(recTab, recordLabel(cmd, answer), typeof answer.x === "number" && typeof answer.y === "number" ? [answer.x, answer.y] : null).catch(() => {});
+      }
       if (answer && answer.ok && deps.park) {
         const tab = answer.tab && typeof answer.tab === "object" ? answer.tab : null;
         const wall = tab ? wallOf(tab.title, tab.url) : wallOf(answer.title, answer.url);

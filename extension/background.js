@@ -9,6 +9,7 @@ import { lyricsControl, lyricsWatch, ytCaptionLines, ytChapters } from "./lyrics
 import { bangRules, bangTarget, coveredByRules } from "./bangs.js";
 import { linkColours, beforeDarkening } from "./darklinks.js";
 import { CODE_STAMP } from "./code-stamp.js";
+import { siteScheme, flipSiteScheme, schemeHost } from "./ui/pages-logic.js";
 
 // The browser keeps this extension's background code from a profile's first start and runs that
 // copy ever after: new files, a new version and restarts do not replace it (measured Nov 14 2026;
@@ -48,7 +49,7 @@ import {
   findInSessions, sessionsByUrl, matchSession,
 } from "./sessions.js";
 import { attribute, proxyConfig, proxySummary, groupTotals, groupLimitPlan, withGroupIcon, splitGroupIcon } from "./tabstats.js";
-import { adoptIds, emptyIdMaps, firstId, makeCtl, noteReplaced } from "./agent.js";
+import { adoptIds, consoleWatch, emptyIdMaps, firstId, makeCtl, noteReplaced } from "./agent.js";
 import { pack, unpack } from "./pack.js";
 import { freeColour, listSpaces, nextSpace, switchPlan } from "./spaces.js";
 import { saveShot, screenshot } from "./shot.js";
@@ -61,7 +62,9 @@ async function settings() {
 
 async function sleep(tabs) {
   let n = 0;
+  const calls = await callTabIds();
   for (const t of tabs) {
+    if (calls.has(t.id)) continue; // in a call or sharing: never put to sleep by a rule
     try {
       await chrome.tabs.discard(t.id);
       n++;
@@ -92,7 +95,7 @@ async function check(timed = false) {
   const s = await settings();
   const tabs = await allTabs();
   const now = Date.now();
-  const ctx = { pipTabs: await videoOutTabs(tabs), awakeTabs: await awakeTabs(), busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])], domReady: Object.fromEntries(domReady) };
+  const ctx = { pipTabs: await videoOutTabs(tabs), callTabs: await callTabsNow(tabs), awakeTabs: await awakeTabs(), busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])], domReady: Object.fromEntries(domReady) };
   // In an agent's browser "hidden" means: the agent has left the tab alone.
   if (IS_AGENT_BUILD) {
     const { agentTouched } = await chrome.storage.session.get({ agentTouched: {} });
@@ -348,6 +351,8 @@ async function freezeAllowed(s) {
 // state: "frozen" or "active". True if the tab took it.
 let lastFreezeError = null; // why the last attempt failed, for the log
 async function setLifecycle(tabId, state) {
+  // A tab in a call or sharing is never frozen, whichever rule asked (owner, Nov 24 2026).
+  if (state === "frozen" && (await inCall(tabId))) return false;
   const target = { tabId };
   try {
     await chrome.debugger.attach(target, "1.3");
@@ -663,7 +668,7 @@ async function sleepNow(scope, windowId) {
     // A whole other window sleeps, including the tab it was showing.
     tabs = tabs.filter((t) => t.windowId !== windowId).map((t) => ({ ...t, active: false }));
   }
-  return sleep(tabsToSleep(tabs, s, Date.now()));
+  return sleep(tabsToSleep(tabs, s, Date.now(), null, { pipTabs: await videoOutTabs(tabs), callTabs: await callTabsNow(tabs) }));
 }
 
 async function status() {
@@ -929,6 +934,7 @@ async function sleepRestored() {
     if (t.active || t.audible || t.discarded) continue;
     if (!/^https?:/.test(t.url || t.pendingUrl || "")) continue;
     if (tempOf(t, s) >= MAX_TEMP) continue;
+    if (await inCall(t.id)) continue;
     chrome.tabs.discard(t.id).catch(() => {});
   }
 }
@@ -981,6 +987,15 @@ chrome.runtime.onInstalled.addListener(() => {
   createMenus();
 });
 chrome.runtime.onStartup.addListener(arm);
+// Install and start events do not reach every start (owner, Nov 24 2026: an install's reload lost
+// what they set up). So at every worker start: the timer is made if it is missing, and the
+// right-click items once per browser run or extension load (session storage is empty then).
+chrome.alarms.get(ALARM).then((a) => { if (!a) arm(); }).catch(() => arm());
+chrome.storage.session.get({ menusMade: false }).then(({ menusMade }) => {
+  if (menusMade) return;
+  createMenus();
+  return chrome.storage.session.set({ menusMade: true });
+}).catch(() => {});
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name !== ALARM) return;
   check();
@@ -1066,14 +1081,16 @@ async function peekRegister() {
   }
 }
 chrome.runtime.onInstalled.addListener(() => peekRegister());
-// A slept video tab comes back where it was (content/resume.js; owner, Nov 23 2026).
-const RESUME_SCRIPT = "gamblium-resume";
-async function resumeRegister() {
-  const have = await chrome.scripting.getRegisteredContentScripts({ ids: [RESUME_SCRIPT] }).catch(() => []);
-  if (!have.length) await chrome.scripting.registerContentScripts([{ id: RESUME_SCRIPT, js: ["content/resume.js"], matches: ["http://*/*", "https://*/*"], runAt: "document_idle", allFrames: false, persistAcrossSessions: true }]).catch(() => {});
-}
-chrome.runtime.onInstalled.addListener(() => resumeRegister());
-chrome.runtime.onStartup.addListener(() => resumeRegister());
+// The right-click menu and the slept video's place (content/menu.js, content/resume.js) are in the
+// manifest: registered at run time they were lost when the extension was reloaded by an install
+// (owner, Nov 24 2026). An older build's registrations are taken out, or they would run twice
+// (both scripts also guard against that).
+chrome.scripting.unregisterContentScripts({ ids: ["own-menu", "gamblium-resume"] }).catch(() => {});
+// Console messages of the tabs an agent watches (`console`): the hook again at each navigation.
+consoleWatch();
+// The scripts that stay optional are put right every time the worker starts, not only on an
+// install or a browser start: a reload between the two left them out.
+peekRegister().catch(() => {});
 chrome.runtime.onStartup.addListener(() => peekRegister());
 chrome.storage.onChanged.addListener((c, area) => {
   if (area === "local" && c.peekOn) peekRegister();
@@ -1132,6 +1149,43 @@ async function pipTabs(tabs) {
   if (still.length !== pipOut.length) await chrome.storage.session.set({ pipOut: still }).catch(() => {});
   return still;
 }
+// ---- Calls and screen sharing (content/media-watch.js, content/media-mark.js) -------
+// A frame with a live camera, microphone, screen share or call connection says so; its tab is
+// never frozen or put to sleep while any of its frames does. Kept in session storage (the worker
+// comes and goes): { tabId: [frameIds] }.
+let callWrites = Promise.resolve();
+function callMark(tabId, frameId, live) {
+  callWrites = callWrites.then(async () => {
+    const { callTabs = {} } = await chrome.storage.session.get({ callTabs: {} }).catch(() => ({ callTabs: {} }));
+    const had = new Set(callTabs[tabId] || []);
+    if (live) had.add(frameId);
+    else if (frameId === null) had.clear();
+    else had.delete(frameId);
+    if (had.size) callTabs[tabId] = [...had];
+    else delete callTabs[tabId];
+    await chrome.storage.session.set({ callTabs }).catch(() => {});
+    // Joined while hidden and already frozen: woken at once.
+    if (live && (await frozenByUs())[tabId]) await thaw(tabId).catch(() => {});
+  }).catch(() => {});
+  return callWrites;
+}
+async function callTabIds() {
+  const { callTabs = {} } = await chrome.storage.session.get({ callTabs: {} }).catch(() => ({ callTabs: {} }));
+  return new Set(Object.keys(callTabs).map(Number));
+}
+const inCall = async (tabId) => (await callTabIds()).has(tabId);
+async function callTabsNow(tabs) {
+  const { callTabs = {} } = await chrome.storage.session.get({ callTabs: {} }).catch(() => ({ callTabs: {} }));
+  return Object.keys(callTabs).map(Number).filter((id) => tabs.some((t) => t.id === id));
+}
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type !== "media-live" || !sender.tab) return;
+  void callMark(sender.tab.id, sender.frameId ?? 0, !!msg.live);
+});
+// A frame that goes to another page, or a closed tab, takes its mark with it.
+chrome.webNavigation.onCommitted.addListener((d) => { void callMark(d.tabId, d.frameId === 0 ? null : d.frameId, false); });
+chrome.tabs.onRemoved.addListener((tabId) => { void callMark(tabId, null, false); });
+
 // Tabs whose video is out of the tab: our pop-out window, or the floating lyrics window, which
 // plays from the tab, paused too (owner, Nov 23 2026: a paused song under the lyrics was put to
 // sleep and came back at 0:00). Neither is frozen or put to sleep.
@@ -1164,7 +1218,10 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
   if (lyricsNow && lyricsNow.tabId === tabId) stopLyrics();
   if (!prev || prev === tabId || launchFreeze !== true || !chrome.debugger) return;
   const p = await chrome.tabs.get(prev).catch(() => null);
-  if (!p || !p.audible || p.windowId !== windowId) return;
+  if (!p || p.windowId !== windowId) return;
+  // A video playing, with sound or without: a muted player (or volume at 0) left the tab silent and
+  // nothing popped out (owner, Nov 23 2026: a friend saw no pop-out on 1.1.0).
+  if (!p.audible && !(await videoPlaying(prev))) return;
   // Lyrics-only mode (chosen from the pop-out's Lyrics button, kept until Video is chosen).
   const { popOutMode = "video" } = await chrome.storage.local.get({ popOutMode: "video" });
   if (popOutMode === "lyrics") {
@@ -1173,6 +1230,37 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
   }
   await popOutVideoOf(prev);
 });
+
+// On demand (owner, Nov 23 2026: a friend on 1.1.0 found no way to start Gamblium's pop-out; it
+// only came by itself when leaving a tab with sound playing): Alt+P on the page, "Pop out video" in
+// the Gamblium menu, the command bar and the right-click menu. Out, or back in when already out.
+async function popOutToggle(tabId) {
+  if (typeof tabId !== "number") {
+    const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    tabId = t && t.id;
+  }
+  if (typeof tabId !== "number") return { ok: false, error: "no tab" };
+  // Out only if its window is really open (pipTabs asks the page): one closed with its own button,
+  // or by Alt+P in it, is not out any more.
+  const out = await pipTabs(await chrome.tabs.query({}));
+  if (out.includes(tabId)) {
+    await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: pipCloseMain }).catch(() => {});
+    await pipOutSet(tabId, false);
+    return { ok: true, out: false };
+  }
+  const { launchFreeze = null } = await chrome.storage.local.get({ launchFreeze: null });
+  if (launchFreeze !== true || !chrome.debugger) return { ok: false, error: "Start Gamblium from its own icon to pop videos out." };
+  if (lyricsNow && lyricsNow.tabId === tabId) stopLyrics();
+  await chrome.storage.local.set({ popOutMode: "video" });
+  return (await popOutVideoOf(tabId)) ? { ok: true, out: true } : { ok: false, error: "No video to pop out in this tab." };
+}
+
+/** Is a video playing in this tab (sound or not)? Asked for at most half a second. */
+async function videoPlaying(tabId) {
+  const asked = chrome.scripting.executeScript({ target: { tabId }, func: () => [...document.querySelectorAll('video')].some((v) => !v.paused && !v.ended && v.readyState > 2) }).catch(() => [null]);
+  const [r] = await Promise.race([asked, new Promise((ok) => setTimeout(() => ok([null]), 500))]);
+  return !!(r && r.result === true);
+}
 
 /** Gamblium's own pop-out window for this tab's playing video (pipwin.js). */
 async function popOutVideoOf(tabId) {
@@ -1661,33 +1749,99 @@ async function captureClear() {
   return { ok: true };
 }
 
+// ---- Pentest panel: resend one request (owner, Nov 30 2026) ------------------
+// The DevTools Pentest panel sends an edited request here to fire again (Burp Repeater, but in
+// our own network). Only a host in the tester's scope (the helper's scope.txt) is sent to: the
+// same gate as scan/cve. The reply carries the new response so the panel shows old vs new. This
+// sends a request the tester composed to a target they are authorised to test; it runs no payload
+// list and nothing automatic.
+async function pentestResend(req) {
+  // Sent by the helper (raw HTTP, full header control), not the browser's fetch: fetch silently
+  // drops a custom Cookie header, which would break N-token BOLA. The helper is the single scope
+  // authority. An out-of-scope host is refused there.
+  const r = await native({ type: "pentest-send", url: String(req?.url || ""), method: req?.method, headers: req?.headers || [], body: req?.body || "" });
+  if (r && r.ok === false && r.helperMissing) return { ok: false, error: r.error };
+  return r || { ok: false, error: "no answer from the helper" };
+}
+
+// Open the standalone Pentest window for a tab (owner, Nov 30 2026: "its own window, not the
+// dev-tools menu"). A right-click entry and More tools call this. Size is remembered between runs.
+async function pentestOpen(tabId) {
+  const want = Number(tabId) || 0;
+  const { pentestWin } = await chrome.storage.local.get({ pentestWin: { width: 1180, height: 780 } });
+  const url = chrome.runtime.getURL("ui/pentest.html") + (want ? "#tab=" + want : "");
+  const win = await chrome.windows.create({ url, type: "popup", focused: true, width: pentestWin.width, height: pentestWin.height });
+  return { ok: true, windowId: win.id };
+}
+// Remember the Pentest window's size so it opens the same next time.
+chrome.windows.onBoundsChanged?.addListener(async (win) => {
+  try {
+    const tabs = await chrome.tabs.query({ windowId: win.id });
+    if (tabs[0] && String(tabs[0].url || "").startsWith(chrome.runtime.getURL("ui/pentest.html"))) {
+      await chrome.storage.local.set({ pentestWin: { width: win.width, height: win.height } });
+    }
+  } catch { /* ignore */ }
+});
+
 // ---- Keep these sites light -------------------------------------------------
 // With forced dark mode on, a site on this list gets one static stylesheet
 // (ui/keep-light.css, "color-scheme: only light") and so stays as designed.
 // No script runs in any page, and no other site is touched.
 
 const KEEP_LIGHT_ID = "keep-light";
+// The other way round (owner, Dec 1 2026: the right-click moon/sun "depending on the theme"): with
+// forced dark off, a site on the darken list gets ui/dark-site.css (the page turned over, pictures
+// turned back). Never while forced dark is on: that would darken it twice, back to light.
+const DARK_SITE_ID = "dark-site";
 
-async function syncLightSites() {
-  const { lightSites } = await chrome.storage.local.get({ lightSites: [] });
-  const matches = lightSiteMatches(lightSites);
+// One registered stylesheet per list, changed in place (update, never unregister-then-register), so
+// a page loading meanwhile, or two syncs at once, never see it missing.
+async function syncSiteCss(id, css, matches) {
   try {
-    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [KEEP_LIGHT_ID] });
-    if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [KEEP_LIGHT_ID] });
-    if (matches.length) {
-      await chrome.scripting.registerContentScripts([
-        { id: KEEP_LIGHT_ID, css: ["ui/keep-light.css"], matches, runAt: "document_start", allFrames: true },
-      ]);
-    }
+    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [id] });
+    if (existing.length && matches.length) await chrome.scripting.updateContentScripts([{ id, matches }]);
+    else if (matches.length) await chrome.scripting.registerContentScripts([{ id, css: [css], matches, runAt: "document_start", allFrames: true }]);
+    else if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [id] });
     return { ok: true, sites: matches.length / 2 };
   } catch (e) {
     return { ok: false, error: String(e && e.message ? e.message : e) };
   }
 }
+async function syncLightSites() {
+  const { lightSites } = await chrome.storage.local.get({ lightSites: [] });
+  return syncSiteCss(KEEP_LIGHT_ID, "ui/keep-light.css", lightSiteMatches(lightSites));
+}
+async function syncDarkSites() {
+  const { darkSites, forceDarkPages } = await chrome.storage.local.get({ darkSites: [], forceDarkPages: false });
+  return syncSiteCss(DARK_SITE_ID, "ui/dark-site.css", forceDarkPages ? [] : lightSiteMatches(darkSites));
+}
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.lightSites) syncLightSites();
+  if (area !== "local") return;
+  if (changes.lightSites) syncLightSites();
+  if (changes.darkSites || changes.forceDarkPages) syncDarkSites();
 });
+// Registered without persistAcrossSessions, so a browser start dropped the list: set again at
+// every worker start.
+syncLightSites();
+syncDarkSites();
+
+// The right-click moon/sun: which way this site shows now, and flipping it (remembered per host).
+async function schemeState() {
+  const { forceDarkPages, lightSites, darkSites } = await chrome.storage.local.get({ forceDarkPages: false, lightSites: [], darkSites: [] });
+  return { forceDark: forceDarkPages === true, lightSites, darkSites };
+}
+async function schemeFlip(tab) {
+  const host = schemeHost(tab.url);
+  if (!host) return { ok: false };
+  const st = await schemeState();
+  const change = flipSiteScheme(host, st);
+  await chrome.storage.local.set(change);
+  await (change.lightSites ? syncLightSites() : syncDarkSites());
+  // A stylesheet registered for a site reaches it on its next load.
+  await chrome.tabs.reload(tab.id).catch(() => {});
+  return { ok: true, host, scheme: siteScheme(host, { ...st, ...change }) };
+}
 
 // ---- Named sessions (checkpoints) -------------------------------------------
 // Save everything about the open windows under a name, optionally close them
@@ -1697,7 +1851,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // On reopening only the tab that was showing is loaded; the others come back
 // asleep and get their scroll position and form text when first opened.
 
-const SETTINGS_KEYS = ["enabled", "delaySec", "lowMemoryDelaySec", "lowMemoryMb", "allowlist", "lightSites", "routingEnabled", "rules", "ui"];
+const SETTINGS_KEYS = ["enabled", "delaySec", "lowMemoryDelaySec", "lowMemoryMb", "allowlist", "lightSites", "darkSites", "routingEnabled", "rules", "ui"];
 
 // Saved sessions are stored packed (gzip, about a tenth of the size) and
 // sealed by the helper with the sessions key, which Windows keeps for this
@@ -2170,7 +2324,7 @@ const NATIVE_HOST = "com.gamblium.host";
 const NATIVE_TYPES = new Set([
   "closed-all", "open-in-main", "lyrics-style-get", "lyrics-style-set", "lyrics-knob-upload",
   "session-fork", "fork-cookies", "fork-done", "fork-ask", "fork-ask-done", "cli-view",
-  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "audit", "scan", "cve",
+  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "audit", "scan", "cve",
 ]);
 
 async function native(request) {
@@ -2398,7 +2552,7 @@ async function enforceGroupLimits() {
   if (!stats.ok) return;
   const tabGroups = await chrome.tabGroups.query({}).catch(() => []);
   const plan = groupLimitPlan(stats.tabs, tabGroups, groupLimits, new Set(await awakeTabs()));
-  for (const id of plan.sleep) await chrome.tabs.discard(id).catch(() => null);
+  for (const id of plan.sleep) if (!(await inCall(id))) await chrome.tabs.discard(id).catch(() => null);
   for (const id of plan.freeze) await setLifecycle(id, "frozen");
   if (plan.sleep.length || plan.freeze.length) await chrome.storage.local.set({ groupLimitLog: { at: new Date().toISOString(), ...plan } });
 }
@@ -2649,21 +2803,9 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 });
 
 // ---- Our own right-click menu in web pages (content/menu.js) ----------------------
-// The script is put into pages only while the setting is on, so switched off it costs
-// nothing. Pages opened before a change keep what they had until they are reloaded.
 
-const OWN_MENU = { id: "own-menu", js: ["content/menu.js"], matches: ["*://*/*"], allFrames: false, runAt: "document_start", persistAcrossSessions: true };
-async function syncOwnMenu() {
-  const { ownRightClick } = await chrome.storage.local.get({ ownRightClick: true });
-  const have = (await chrome.scripting.getRegisteredContentScripts({ ids: [OWN_MENU.id] }).catch(() => [])).length > 0;
-  if (ownRightClick && !have) await chrome.scripting.registerContentScripts([OWN_MENU]).catch(() => {});
-  if (!ownRightClick && have) await chrome.scripting.unregisterContentScripts({ ids: [OWN_MENU.id] }).catch(() => {});
-}
-chrome.runtime.onInstalled.addListener(syncOwnMenu);
-chrome.runtime.onStartup.addListener(syncOwnMenu);
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.ownRightClick) syncOwnMenu();
-});
+// In every page from the manifest; it reads the ownRightClick setting itself (switched off, the
+// browser's own menu shows).
 
 // Focus: a tab alone in a bare window (no tab strip, no toolbar), and back to where it was.
 // Where it came from is kept for the session, so "Leave focus" can put it back.
@@ -2703,7 +2845,7 @@ async function quietWindow(windowId) {
   const s = await settings();
   const tabs = await allTabs();
   for (const t of tabs) if (t.windowId === windowId) t.lastAccessed = 0; // as if hidden long ago
-  const ctx = { pipTabs: await videoOutTabs(tabs), awakeTabs: await awakeTabs(), busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])], domReady: Object.fromEntries(domReady) };
+  const ctx = { pipTabs: await videoOutTabs(tabs), callTabs: await callTabsNow(tabs), awakeTabs: await awakeTabs(), busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])], domReady: Object.fromEntries(domReady) };
   return freezeCheck(tabs, s, Date.now(), ctx);
 }
 
@@ -2730,7 +2872,10 @@ async function menuOpen(sender, msg) {
   const spaces = sp?.ok ? sp.spaces.map((s) => ({ id: s.id, title: s.title || "Untitled space", here: s.id === tab.groupId })) : [];
   // A pen-test profile (the helper says so at start, #143): Inspect moves up in the menu. Missing means no.
   const { pentestProfile } = await chrome.storage.local.get({ pentestProfile: false }).catch(() => ({}));
+  const sHost = schemeHost(tab.url);
+  const scheme = sHost ? siteScheme(sHost, await schemeState()) : "";
   return {
+    scheme, schemeHost: sHost,
     ok: true, focused, pinned: !!tab.pinned, muted: !!tab.mutedInfo?.muted, awakeTab: !!a.tab, awakeSite: !!a.site, host: a.host || "",
     bookmarked: marks.length > 0, tools: MENU.map((m) => ({ id: m.id, title: m.title })), sessions, spaces, inSpace: tab.groupId !== -1,
     groupAwake: tab.groupId !== -1 && await groupAwake(tab.groupId),
@@ -2748,6 +2893,15 @@ async function menuDo(msg, sender) {
   if (!tab) return { ok: false };
   const next = { index: tab.index + 1, openerTabId: tab.id, windowId: tab.windowId };
   switch (msg.what) {
+    case "pip": return popOutToggle(tab.id);
+    case "pentest": return pentestOpen(tab.id);
+    case "site-scheme": return schemeFlip(tab);
+    case "browser-tool": {
+      // Inspect from our right-click menu: the helper presses the browser's own shortcut (keys.rs).
+      if (!["inspect", "devtools", "console"].includes(msg.tool)) return { ok: false };
+      const r = await native({ type: "browser-tool", tool: msg.tool, after: 80 });
+      return r && r.ok === false ? r : { ok: true };
+    }
     case "open":
       // Our own pages may also open their own addresses (a link to Settings), in a tab only.
       if (msg.where === "tab" && isOurs(sender) && isOwnPage(msg.url)) {
@@ -2843,7 +2997,7 @@ async function menuDo(msg, sender) {
       if (tab.groupId === -1) return { ok: false, error: "this tab is in no group" };
       let slept = 0;
       for (const t of await allTabs()) {
-        if (t.groupId !== tab.groupId || t.active || t.discarded || t.audible) continue;
+        if (t.groupId !== tab.groupId || t.active || t.discarded || t.audible || (await inCall(t.id))) continue;
         if (await chrome.tabs.discard(t.id).catch(() => null)) slept++;
       }
       return { ok: true, slept };
@@ -3084,6 +3238,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "group-icon-set" ? groupIconSet(Number(msg.groupId), String(msg.icon || "").slice(0, 16))
     : msg.type === "sleep-now" ? sleepNow(msg.scope, msg.windowId).then((slept) => ({ slept }))
     : msg.type === "sleep-tabs" ? sleepTabs(msg.tabIds)
+    : msg.type === "pip-toggle" ? popOutToggle(msg.tabId)
     : msg.type === "peek-frame" ? peekFrame(_sender)
     : msg.type === "peek-done" ? peekDone(_sender)
     : msg.type === "peek-esc" ? (_sender?.tab ? chrome.tabs.sendMessage(_sender.tab.id, { type: "peek-close" }, { frameId: 0 }).then(() => ({ ok: true }), () => ({ ok: false })) : Promise.resolve({ ok: false }))
@@ -3099,6 +3254,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "capture-list" ? captureList(msg.filter, msg.limit)
     : msg.type === "capture-get" ? captureGet(msg.id)
     : msg.type === "capture-clear" ? captureClear()
+    : msg.type === "pentest-open" ? pentestOpen(msg.tabId)
+    : msg.type === "pentest-resend" ? pentestResend(msg.request)
     : msg.type === "native" ? native(msg.request)
     : msg.type === "learn-icon" ? learnIcon(msg.url).then((icon) => ({ icon }))
     : msg.type === "tab-stats" ? tabStats()
@@ -3324,7 +3481,7 @@ async function freezeTheseNow(tabIds) {
   const tabs = await allTabs();
   const now = new Set(tabIds);
   for (const t of tabs) if (now.has(t.id)) t.lastAccessed = 0; // as if hidden long ago
-  const ctx = { pipTabs: await videoOutTabs(tabs), awakeTabs: await awakeTabs(), busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])], domReady: Object.fromEntries(domReady) };
+  const ctx = { pipTabs: await videoOutTabs(tabs), callTabs: await callTabsNow(tabs), awakeTabs: await awakeTabs(), busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])], domReady: Object.fromEntries(domReady) };
   return freezeCheck(tabs, s, Date.now(), ctx);
 }
 
@@ -3446,3 +3603,21 @@ async function foldOtherGroups(tabId) {
   }
 }
 chrome.tabs.onActivated.addListener(({ tabId }) => { foldOtherGroups(tabId); });
+
+// ---- Every window of a person's Gamblium opens full size (owner, Nov 24 2026) --------------
+// The browser brings each window back at the size it was last left in, so one window left
+// un-maximized (a restore, a restart, a session opened from the terminal) stayed small at every
+// start after. The owner's rule: always full window. Normal windows only (pop-ups, Peek, the
+// pop-out video and the download card are other types); an agent's browser is left alone.
+function maximizeIfNormal(w) {
+  if (IS_AGENT_BUILD || !w || w.type !== "normal" || w.state !== "normal") return;
+  chrome.windows.update(w.id, { state: "maximized" }).catch(() => {});
+}
+chrome.windows.onCreated.addListener((w) => maximizeIfNormal(w));
+// At each browser start: the windows it brought back (once per start: session storage starts empty).
+(async () => {
+  const { maximizedAtStart } = await chrome.storage.session.get({ maximizedAtStart: false }).catch(() => ({ maximizedAtStart: true }));
+  if (maximizedAtStart) return;
+  await chrome.storage.session.set({ maximizedAtStart: true }).catch(() => {});
+  for (const w of await chrome.windows.getAll({ windowTypes: ["normal"] }).catch(() => [])) maximizeIfNormal(w);
+})();

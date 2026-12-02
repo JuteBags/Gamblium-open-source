@@ -149,8 +149,32 @@ fn shortcut_script(lnk: &Path, target: &Path, icon: &Path, workdir: &Path) -> St
     )
 }
 
-pub fn install(home: &Path, dry_run: bool) -> Result<Vec<String>, String> {
+pub fn install(home: &Path, dry_run: bool, close_browsers: bool) -> Result<Vec<String>, String> {
     let mut log = Vec::new();
+    // Nothing is copied while a Gamblium browser runs: an install that failed half-way left the new
+    // extension on the old browser (owner, Nov 23 2026). The installer asks for every browser to be
+    // closed first (--close-browsers); packing stays off until the copy is done.
+    struct Hold;
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            crate::pack::set_updating(false);
+        }
+    }
+    let _hold = (!dry_run).then(|| {
+        crate::pack::set_updating(true);
+        Hold
+    });
+    if !dry_run {
+        if close_browsers {
+            let n = crate::update::close_every_browser();
+            if n > 0 {
+                log.push(format!("closed {n} Gamblium browser(s) first"));
+            }
+        }
+        if crate::update::any_gamblium_browser() {
+            return Err("a Gamblium browser is still running: close every Gamblium window, then install again (nothing was changed)".into());
+        }
+    }
     let base = base_dir().ok_or("LOCALAPPDATA is not set")?;
     let app = base.join("app");
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -180,7 +204,8 @@ pub fn install(home: &Path, dry_run: bool) -> Result<Vec<String>, String> {
         }
     }
     // tools/rebrand and branding are what `gamblium rebrand` needs.
-    for dir in ["extension", "presets", "theme", "branding", "tools/rebrand"] {
+    // skills: the gamblium-cli skill, which Settings > Agents copies into an AI agent's folder.
+    for dir in ["extension", "presets", "theme", "branding", "tools/rebrand", "skills"] {
         let from = home.join(dir);
         if !from.is_dir() {
             continue;
@@ -463,8 +488,48 @@ pub fn pdf_entries(starter: &Path, icon: &Path) -> Vec<(String, String, String)>
     ]
 }
 
+// Web links (owner, Nov 24 2026: Settings > Default apps > Gamblium offered only .pdf). Gamblium
+// is offered as a web browser for this Windows user: http and https links go to the starter with
+// --link, which asks where to open them (a session, a new one, a temporary window); .htm and
+// .html files open in the owner's own Gamblium. As with PDFs it is never made the default by
+// itself: the person picks it in Settings > Default apps.
+const URL_PROGID: &str = r"HKCU\Software\Classes\Gamblium.URL";
+const HTML_PROGID: &str = r"HKCU\Software\Classes\Gamblium.HTML";
+const START_MENU_INTERNET: &str = r"HKCU\Software\Clients\StartMenuInternet\Gamblium";
+const HTML_TYPES: [&str; 2] = [".htm", ".html"];
+
+/// The registry writes that offer Gamblium as a web browser (key, value name or "" for the default, data).
+pub fn browser_entries(starter: &Path, icon: &Path) -> Vec<(String, String, String)> {
+    let link = format!("\"{}\" --link \"%1\"", starter.display());
+    let file = format!("\"{}\" \"%1\"", starter.display());
+    let plain = format!("\"{}\"", starter.display());
+    let icon = format!("{},0", icon.display());
+    let e = |k: &str, v: &str, d: &str| (k.to_owned(), v.to_owned(), d.to_owned());
+    let mut out = vec![
+        e(URL_PROGID, "", "Gamblium web link"),
+        e(&format!(r"{URL_PROGID}\DefaultIcon"), "", &icon),
+        e(&format!(r"{URL_PROGID}\Application"), "ApplicationName", "Gamblium"),
+        e(&format!(r"{URL_PROGID}\shell\open\command"), "", &link),
+        e(HTML_PROGID, "", "Gamblium web page"),
+        e(&format!(r"{HTML_PROGID}\DefaultIcon"), "", &icon),
+        e(&format!(r"{HTML_PROGID}\Application"), "ApplicationName", "Gamblium"),
+        e(&format!(r"{HTML_PROGID}\shell\open\command"), "", &file),
+        e(START_MENU_INTERNET, "", "Gamblium"),
+        e(&format!(r"{START_MENU_INTERNET}\DefaultIcon"), "", &icon),
+        e(&format!(r"{START_MENU_INTERNET}\shell\open\command"), "", &plain),
+        e(&format!(r"{CAPABILITIES}\URLAssociations"), "http", "Gamblium.URL"),
+        e(&format!(r"{CAPABILITIES}\URLAssociations"), "https", "Gamblium.URL"),
+        e(&format!(r"{CAPABILITIES}\StartMenu"), "StartMenuInternet", "Gamblium"),
+    ];
+    for t in HTML_TYPES {
+        out.push(e(&format!(r"{CAPABILITIES}\FileAssociations"), t, "Gamblium.HTML"));
+        out.push(e(&format!(r"HKCU\Software\Classes\{t}\OpenWithProgids"), "Gamblium.HTML", ""));
+    }
+    out
+}
+
 fn offer_for_pdfs(starter: &Path, icon: &Path) -> String {
-    for (key, value, data) in pdf_entries(starter, icon) {
+    for (key, value, data) in pdf_entries(starter, icon).into_iter().chain(browser_entries(starter, icon)) {
         let mut args = vec!["add", key.as_str()];
         if value.is_empty() {
             args.push("/ve");
@@ -477,10 +542,16 @@ fn offer_for_pdfs(starter: &Path, icon: &Path) -> String {
         }
     }
     shell_changed();
-    "PDF files: Gamblium is offered in Open with, and can be made the default in Settings > Default apps".into()
+    "PDF files and web links: Gamblium is offered in Open with, and can be made the default browser in Settings > Default apps".into()
 }
 
 fn withdraw_from_pdfs() -> String {
+    for k in [URL_PROGID, HTML_PROGID, START_MENU_INTERNET] {
+        let _ = reg(&["delete", k, "/f"]);
+    }
+    for t in HTML_TYPES {
+        let _ = reg(&["delete", &format!(r"HKCU\Software\Classes\{t}\OpenWithProgids"), "/v", "Gamblium.HTML", "/f"]);
+    }
     let _ = reg(&["delete", PDF_PROGID, "/f"]);
     let _ = reg(&["delete", PDF_OPEN_WITH, "/v", "Gamblium.PDF", "/f"]);
     let _ = reg(&["delete", PDF_APP, "/f"]);
@@ -654,6 +725,14 @@ mod tests {
         assert!(pdf.iter().any(|(k, v, _)| k.ends_with(r".pdf\OpenWithProgids") && v == "Gamblium.PDF"));
         // Offered only: nothing touches the .pdf key's own default or the user's choice.
         assert!(pdf.iter().all(|(k, v, _)| !(k.ends_with(r"Classes\.pdf") && v.is_empty()) && !k.contains("UserChoice")));
+        // Web links: offered as a browser; a clicked link asks where (--link), nothing set as the default.
+        let web = browser_entries(Path::new(r"C:\gamblium-app.exe"), Path::new(r"C:\gamblium.ico"));
+        assert!(web.iter().any(|(k, v, d)| k.ends_with(r"Gamblium.URL\shell\open\command") && v.is_empty() && d == r#""C:\gamblium-app.exe" --link "%1""#));
+        for scheme in ["http", "https"] {
+            assert!(web.iter().any(|(k, v, d)| k.ends_with("URLAssociations") && v == scheme && d == "Gamblium.URL"));
+        }
+        assert!(web.iter().any(|(k, v, d)| k.ends_with("FileAssociations") && v == ".html" && d == "Gamblium.HTML"));
+        assert!(web.iter().all(|(k, _, _)| !k.contains("UserChoice") && !k.ends_with(r"Classes\http") && !k.ends_with(r"Classes\https")));
         let out = "\r\nHKEY_CURRENT_USER\\Software\\Classes\\magnet\\shell\\open\\command\r\n    (Default)    REG_SZ    \"C:\\x\\fdm.exe\" \"%1\"\r\n\r\n";
         assert_eq!(reg_default_value(out).as_deref(), Some(r#""C:\x\fdm.exe" "%1""#));
         assert_eq!(reg_default_value("ERROR: The system was unable to find the specified registry key or value."), None);

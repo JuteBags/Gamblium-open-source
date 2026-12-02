@@ -229,8 +229,8 @@
             <div class="inline"><button type="button" id="lyrKnobUpload" class="quiet">Use your own picture…</button> <input type="file" id="lyrKnobFile" accept="image/png,image/jpeg,image/webp" hidden> <span class="hint" id="lyrKnobHint">PNG, JPEG or WebP, up to 1 MB. Shown while the mouse is over the bar.</span></div>
           </div>
           <div class="field">
-            <label class="name" for="lyrScript">Hindi songs</label>
-            <select id="lyrScript"><option value="hinglish">Hinglish (Tum hi ho)</option><option value="original">Original script</option><option value="both">Both</option></select>
+            <label class="name" for="lyrScript">Hindi and Punjabi songs</label>
+            <select id="lyrScript"><option value="hinglish">Hinglish (Tum hi ho)</option><option value="hindi">Hindi script (तुम ही हो), Punjabi too</option><option value="original">As written (Punjabi in Gurmukhi)</option><option value="both">Both: as written and Hinglish</option></select>
           </div>
           <div class="field">
             <label class="name" for="lyrLines">Lines</label>
@@ -278,6 +278,9 @@
           </div>
           <div class="field">
             <label class="check"><input type="checkbox" id="lyrThrough"> Clicks pass through it to the app behind (Ctrl+Alt+L switches)</label>
+          </div>
+          <div class="field">
+            <p class="name">Some songs' lyrics have no timings, so they are spread over the song. Press Ctrl+Alt+S (or double-click the words) each time a new line starts: from the first press on they follow you, and the song keeps your timing the next time it plays.</p>
           </div>
           <div class="field">
             <button type="button" id="lyrReset" class="quiet">Back to the look's own settings</button>
@@ -398,6 +401,21 @@
             <p class="hint" id="personNow" role="status"></p>
             <p class="hint">Your own windows (Work, and your own Gamblium) hold your sign-ins: an agent reads or acts on their pages only while this allows it.</p>
           </div>
+        </div>
+      </section>
+
+      <section class="panel" data-area="agents" aria-labelledby="skill-title">
+        <header><h2 id="skill-title">Add Gamblium to your AI agent</h2></header>
+        <p class="lead">Teaches an AI agent (Claude Code, Codex and others) to use Gamblium from the command line: the <span class="mono cmd">gamblium-cli</span> skill, with every command and what it is for. The agent finds it by itself from its next session.</p>
+        <div class="fields">
+          <div class="field">
+            <label class="name" for="skillAgent">Agent</label>
+            <select id="skillAgent"><option value="">Looking for agents on this computer…</option></select>
+            <p class="hint" id="skillWhere"></p>
+          </div>
+          <p><button type="button" id="skillAdd" class="primary" disabled>Add the skill</button>
+            <button type="button" id="skillDownload" class="quiet">Download it as one .md file</button></p>
+          <p id="skillSaid" class="hint" role="status"></p>
         </div>
       </section>
 

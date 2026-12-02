@@ -1,0 +1,824 @@
+// The Pentest workbench view (owner, Nov 30 2026: "give it its own window, our own interface, not
+// the dev-tools menu"). One view, fed by a capture ADAPTER so the same UI serves any source:
+//   - the standalone Pentest window (ui/pentest.js) captures with the debugger's Network domain;
+//   - a preview/test can feed requests by hand.
+// Every detector's output flows into one session Issue store; each screen (Requests, a request's
+// Findings, the session Issues list, the exported report) is a projection of it (Fable's review).
+// All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
+
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey } from "./lib.js";
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, kids = []) => {
+  const n = Object.assign(document.createElement(tag), props);
+  for (const k of [].concat(kids)) if (k != null) n.append(k);
+  return n;
+};
+
+function midTruncate(s, n = 52) {
+  s = String(s);
+  if (s.length <= n) return s;
+  const head = Math.ceil((n - 1) / 2);
+  return s.slice(0, head) + "…" + s.slice(s.length - (n - 1 - head));
+}
+function hostPathCell(url) {
+  const span = el("span");
+  try {
+    const u = new URL(url);
+    const path = (u.pathname === "/" ? "/" : u.pathname) + (u.search ? "?" + u.search.slice(1) : "");
+    span.append(el("span", { className: "u-host", textContent: u.hostname }), el("span", { className: "u-path", textContent: midTruncate(path, 46) }));
+  } catch {
+    span.textContent = midTruncate(url, 52);
+  }
+  return span;
+}
+const statusClass = (s) => (!s ? "st-0" : "st-" + String(s)[0]);
+const fmtSize = (n) => (n == null ? "" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB");
+const scopeLabel = { in: "In scope", out: "Out", "?": "Unknown" };
+
+let adapter = null; // the capture source: { onRequest, onNavigated?, getBody(har,cb), origin() }
+let entries = [];
+let selected = null;
+let recording = true;
+let nextId = 1;
+let view = "requests";
+let endpointFilter = null; // when set (from the Endpoints view), the list shows only this endpoint
+const scopeCache = new Map();
+const issueStore = {};
+let identities = []; // [{ label, fields: { user, pass, cookie, auth } }] — $1, $2, … for resend
+
+async function loadIdentities() {
+  try {
+    const { pentestIdentities } = await chrome.storage.local.get({ pentestIdentities: [] });
+    identities = Array.isArray(pentestIdentities) ? pentestIdentities : [];
+  } catch { identities = []; }
+}
+async function saveIdentities() {
+  try { await chrome.storage.local.set({ pentestIdentities: identities }); } catch { /* ignore */ }
+}
+
+// A request/response body via the adapter, decoded to text.
+function harBody(har) {
+  return new Promise((resolve) => {
+    try { adapter.getBody(har, (text) => resolve(text || "")); } catch { resolve(""); }
+  });
+}
+async function harvest(rec) {
+  const body = await harBody(rec.har);
+  mergeIssues(issueStore, collectIssues(rec.har, body, rec.id));
+  updateIssuesCount();
+  if (view === "issues") renderIssues();
+}
+function updateIssuesCount() {
+  const n = Object.keys(issueStore).length;
+  const chip = $("issuesCount");
+  if (n) { chip.style.display = "inline-block"; chip.textContent = n; }
+  else { chip.style.display = "none"; }
+}
+
+const send = (msg) => new Promise((res) => chrome.runtime.sendMessage(msg, (r) => res(r || { ok: false, error: chrome.runtime.lastError?.message || "no reply" })));
+
+async function scopeOf(host) {
+  if (!host) return "?";
+  if (scopeCache.has(host)) return scopeCache.get(host);
+  scopeCache.set(host, "?");
+  const r = await send({ type: "native", request: { type: "scope-check", host } });
+  const v = r && r.ok !== false ? (r.inScope ? "in" : "out") : "?";
+  scopeCache.set(host, v);
+  return v;
+}
+
+async function addRequest(har) {
+  if (!recording) return;
+  const rec = { id: nextId++, har, scope: "?", hints: idHints(requestPairs(har)) };
+  entries.push(rec);
+  if (entries.length > 3000) entries.shift();
+  renderList();
+  rec.scope = await scopeOf(hostOf(har.request?.url || ""));
+  renderList();
+  harvest(rec).catch(() => {});
+  if (view === "endpoints") renderEndpoints();
+  else updateEndpointsCount();
+}
+function updateEndpointsCount() {
+  const keys = new Set();
+  for (const rec of entries) if (!rec.nav) keys.add(endpointKey(rec.har.request?.method, rec.har.request?.url || ""));
+  const chip = $("endpointsCount");
+  if (keys.size) { chip.style.display = "inline-block"; chip.textContent = keys.size; } else { chip.style.display = "none"; }
+}
+function onNavigated() {
+  if (entries.length && entries[entries.length - 1].nav !== true) entries.push({ id: nextId++, nav: true, url: "" });
+  renderList();
+}
+
+// ---- the list -------------------------------------------------------------
+function passesFilter(rec) {
+  if (rec.nav) return true;
+  const f = $("filter").value.trim().toLowerCase();
+  const url = (rec.har.request?.url || "").toLowerCase();
+  if (f && !url.includes(f)) return false;
+  const sc = $("scope").value;
+  if (sc === "in" && rec.scope !== "in") return false;
+  if (sc === "out" && rec.scope !== "out") return false;
+  const m = $("method").value;
+  if (m && (rec.har.request?.method || "") !== m) return false;
+  if (endpointFilter && endpointKey(rec.har.request?.method, rec.har.request?.url || "") !== endpointFilter) return false;
+  return true;
+}
+function renderList() {
+  const rows = $("rows");
+  rows.replaceChildren();
+  let shown = 0;
+  for (const rec of entries) {
+    if (!passesFilter(rec)) continue;
+    if (rec.nav) {
+      const tr = el("tr");
+      tr.append(el("td", { colSpan: 4, className: "muted m", textContent: "— navigated —", style: "text-align:center;cursor:default" }));
+      rows.append(tr);
+      continue;
+    }
+    shown++;
+    const req = rec.har.request || {};
+    const res = rec.har.response || {};
+    const method = req.method || "";
+    const status = res.status || 0;
+    const tr = el("tr");
+    if (selected === rec.id) tr.className = "sel";
+    tr.tabIndex = 0;
+    tr.append(el("td", {}, el("span", { className: "method " + method, textContent: method })));
+    tr.append(el("td", { className: "m num " + statusClass(status), textContent: status || "…" }));
+    const urlTd = el("td", { className: "m", title: req.url || "" });
+    urlTd.append(hostPathCell(req.url || ""));
+    if (rec.hints.length) urlTd.append(el("span", { className: "flag", textContent: "⚠", title: "params that look swappable: " + rec.hints.map((h) => h.name).join(", ") }));
+    tr.append(urlTd);
+    const cls = rec.scope === "in" ? "badge in" : rec.scope === "out" ? "badge out" : "badge unknown";
+    tr.append(el("td", {}, el("span", { className: cls, textContent: scopeLabel[rec.scope] || "Unknown" })));
+    const open = () => select(rec.id);
+    tr.addEventListener("click", open);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    rows.append(tr);
+  }
+  $("listEmpty").style.display = shown ? "none" : "block";
+}
+
+// ---- the detail -----------------------------------------------------------
+function select(id) {
+  selected = id;
+  if (view !== "requests") setView("requests");
+  renderList();
+  const rec = entries.find((e) => e.id === id);
+  if (!rec || rec.nav) return;
+  $("detailEmpty").style.display = "none";
+  $("detailBody").style.display = "block";
+  const req = rec.har.request || {};
+  const res = rec.har.response || {};
+  $("dMethod").textContent = req.method || "";
+  $("dMethod").className = "chip " + (req.method || "");
+  $("dUrl").replaceChildren(hostPathCell(req.url || ""));
+  $("dUrl").onclick = () => navigator.clipboard.writeText(req.url || "").catch(() => {});
+  const size = (res.content && res.content.size) || 0;
+  const ms = rec.har.time != null ? Math.round(rec.har.time) : null;
+  $("dMeta").replaceChildren(
+    el("span", { className: "code " + statusClass(res.status), textContent: res.status ? `${res.status}` : "" }),
+    document.createTextNode(size ? `  ·  ${fmtSize(size)}` : ""),
+    document.createTextNode(ms != null ? `  ·  ${ms} ms` : "")
+  );
+  const state = $("scopeState");
+  const host = hostOf(req.url || "");
+  if (rec.scope === "in") {
+    state.className = "muted";
+    state.textContent = "in scope";
+    $("resend").disabled = false;
+    $("resend").title = "Edit and send this request again";
+  } else if (rec.scope === "out") {
+    state.className = "";
+    state.replaceChildren(el("span", { className: "oos-banner" }, [el("span", { textContent: `⚠ ${host} is out of scope — resend blocked` }), addToScopeBtn(host)]));
+    $("resend").disabled = true;
+    $("resend").title = `${host} is not in your test scope`;
+  } else {
+    state.className = "muted";
+    state.textContent = "checking scope…";
+    $("resend").disabled = true;
+  }
+  showPane("req");
+  renderReq(rec);
+  renderRes(rec);
+  renderFindings(rec);
+  renderDecode(rec);
+}
+
+function addToScopeBtn(host) {
+  const b = el("button", { textContent: "Add to scope" });
+  let armed = false;
+  b.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true;
+      b.className = "danger";
+      b.textContent = `Confirm: I may test ${host}`;
+      setTimeout(() => { if (armed) { armed = false; b.className = ""; b.textContent = "Add to scope"; } }, 6000);
+      return;
+    }
+    b.disabled = true;
+    b.textContent = "Adding…";
+    const r = await send({ type: "native", request: { type: "scope-add", entry: host } });
+    if (r && r.ok !== false) {
+      scopeCache.set(host, "in");
+      for (const e of entries) if (!e.nav && hostOf(e.har.request?.url || "") === host) e.scope = "in";
+      renderList();
+      if (selected) select(selected);
+      refreshScopeChip();
+    } else {
+      b.disabled = false;
+      armed = false;
+      b.className = "";
+      b.textContent = r?.error ? "Couldn't add" : "Add to scope";
+    }
+  });
+  return b;
+}
+
+// A readable "initiated by" from the CDP initiator: the script call stack (top frames), a parser
+// location, or the type. Answers where in the page this request came from.
+function initiatorLines(init) {
+  if (!init) return [];
+  const frame = (f) => `${f.functionName || "(anonymous)"}  ${f.url || ""}${f.lineNumber != null ? ":" + (f.lineNumber + 1) : ""}`;
+  if (init.type === "script" && init.stack && init.stack.callFrames && init.stack.callFrames.length) {
+    return init.stack.callFrames.slice(0, 6).map(frame);
+  }
+  if (init.type === "parser" && init.url) return [`parser  ${init.url}${init.lineNumber != null ? ":" + (init.lineNumber + 1) : ""}`];
+  if (init.type) return [init.type];
+  return [];
+}
+
+function kvTable(pairs, hintNames) {
+  const t = el("table", { className: "kv" });
+  for (const p of pairs) {
+    const tr = el("tr");
+    const hinted = hintNames && hintNames.has(p.name);
+    if (hinted) tr.className = "hinted";
+    const k = el("td", { className: "k" });
+    if (hinted) k.append(el("span", { className: "flag", textContent: "⚠ ", title: "looks like a swappable id" }));
+    k.append(document.createTextNode(p.name));
+    tr.append(k);
+    tr.append(el("td", { className: "v", textContent: String(p.value ?? "") }));
+    t.append(tr);
+  }
+  return t;
+}
+
+function renderReq(rec) {
+  const req = rec.har.request || {};
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  const hintNames = new Set(rec.hints.map((h) => h.name));
+  const pairs = requestPairs(rec.har);
+  if (pairs.length) {
+    if (rec.hints.length) {
+      const c = el("div", { className: "callout" });
+      c.append(el("b", { textContent: "IDOR/BOLA · " }), document.createTextNode("swappable-looking id(s): " + rec.hints.map((h) => `${h.name} (by ${h.why})`).join(", ") + ". Try another value on a target you may test. "));
+      const link = el("a", { href: "#", textContent: "See Findings", style: "color:var(--accent)" });
+      link.addEventListener("click", (e) => { e.preventDefault(); showPane("find"); });
+      c.append(link);
+      pane.append(c);
+    }
+    pane.append(el("h4", { textContent: "Parameters" }), kvTable(pairs, hintNames));
+  }
+  // Where this request came from (owner, Nov 30 2026: "where this API initiated from").
+  const init = initiatorLines(rec.har.initiator);
+  if (init.length) {
+    pane.append(el("h4", { textContent: "Initiated by" }));
+    const box = el("div", { className: "init" });
+    for (const line of init) box.append(el("div", { className: "m", textContent: line }));
+    pane.append(box);
+  }
+  pane.append(el("h4", { textContent: "Request headers" }), kvTable((req.headers || []).filter((h) => !String(h.name).startsWith(":")).map((h) => ({ name: h.name, value: h.value }))));
+  if (req.postData && req.postData.text && !(req.postData.params || []).length) {
+    pane.append(el("h4", { textContent: "Request body" }), el("pre", { textContent: req.postData.text.slice(0, 20000) }));
+  }
+}
+
+function renderRes(rec) {
+  const res = rec.har.response || {};
+  const pane = $("pane-res");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: `Status ${res.status || "?"} ${res.statusText || ""}` }));
+  pane.append(el("h4", { textContent: "Response headers" }), kvTable((res.headers || []).filter((h) => !String(h.name).startsWith(":")).map((h) => ({ name: h.name, value: h.value }))));
+  const body = el("pre", { textContent: "Loading…" });
+  pane.append(el("h4", { textContent: "Response body" }), body);
+  harBody(rec.har).then((text) => { body.textContent = text ? text.slice(0, 200000) : "(empty)"; });
+}
+
+function renderFindings(rec) {
+  const res = rec.har.response || {};
+  const pane = $("pane-find");
+  pane.replaceChildren();
+  const mime = (res.content && res.content.mimeType) || "";
+  const hdr = headerFindings(res.headers || [], mime);
+  const setCookies = (res.headers || []).filter((h) => String(h.name).toLowerCase() === "set-cookie").map((h) => h.value);
+  const cookies = cookieFindings(setCookies);
+  let any = false;
+  if (hdr.length) {
+    any = true;
+    pane.append(el("h4", { textContent: "Missing security headers" }));
+    for (const f of hdr) pane.append(el("div", { className: "finding", textContent: f }));
+  }
+  if (cookies.length) {
+    any = true;
+    pane.append(el("h4", { textContent: "Weak cookie flags" }));
+    for (const c of cookies) pane.append(el("div", { className: "finding cookie", textContent: `${c.name}: missing ${c.missing.join(", ")}` }));
+  }
+  if (rec.hints.length) {
+    any = true;
+    pane.append(el("h4", { textContent: "Swappable identifiers" }));
+    for (const h of rec.hints) pane.append(el("div", { className: "finding", textContent: `${h.name} = ${h.value} (in the ${h.where}) — looks like an id; try another value on a target you may test (IDOR/BOLA).` }));
+  }
+  const emptyMsg = el("div", { className: "empty", textContent: "Scanning the response for secrets and leaks…" });
+  pane.append(emptyMsg);
+  const setCount = (n) => {
+    const chip = $("findCount");
+    if (n) { chip.style.display = "inline-block"; chip.textContent = n; chip.className = "count warn"; }
+    else { chip.style.display = "none"; }
+  };
+  setCount(hdr.length + cookies.length + rec.hints.length);
+  harBody(rec.har).then((text) => {
+    if (selected !== rec.id) return;
+    const secrets = secretFindings(text);
+    const leaks = leakFindings(text);
+    const extra = secrets.length + leaks.length;
+    if (extra) {
+      emptyMsg.remove();
+      const head = document.createElement("div");
+      if (secrets.length) {
+        head.append(el("h4", { textContent: "Exposed secrets" }));
+        for (const s of secrets) head.append(el("div", { className: "finding cookie" }, el("span", {}, [el("b", { textContent: s.kind + ": " }), document.createTextNode(s.sample)])));
+      }
+      if (leaks.length) {
+        head.append(el("h4", { textContent: "Server leaks" }));
+        for (const l of leaks) head.append(el("div", { className: "finding", textContent: `${l.kind}: ${l.note}` }));
+      }
+      pane.prepend(head);
+    } else if (!any) {
+      emptyMsg.textContent = "No secrets, server leaks, missing headers, weak cookies or obvious id params on this request.";
+    } else {
+      emptyMsg.remove();
+    }
+    setCount(hdr.length + cookies.length + rec.hints.length + extra);
+  });
+}
+
+function renderDecode(rec) {
+  const pane = $("pane-decode");
+  pane.replaceChildren();
+  const req = rec.har.request || {};
+  const found = [];
+  for (const h of req.headers || []) {
+    for (const tok of String(h.value || "").split(/[\s;,]+/)) if (looksLikeJwt(tok)) found.push(tok);
+  }
+  if (found.length) {
+    pane.append(el("h4", { textContent: "JWTs in this request" }));
+    for (const tok of [...new Set(found)]) pane.append(jwtBox(tok));
+  }
+  pane.append(el("h4", { textContent: "Decode anything" }));
+  const input = el("textarea", { rows: 3, placeholder: "Paste a token, Base64, URL-encoded text…" });
+  const out = el("pre", { textContent: "" });
+  const go = () => {
+    const v = input.value.trim();
+    if (!v) { out.textContent = ""; return; }
+    const jwt = parseJwt(v);
+    if (jwt) { out.textContent = "JWT header:\n" + JSON.stringify(jwt.header, null, 2) + "\n\nJWT payload:\n" + JSON.stringify(jwt.payload, null, 2) + (jwt.warnings.length ? "\n\n! " + jwt.warnings.join("\n! ") : ""); return; }
+    const tries = [["Base64", b64urlDecode(v)], ["URL-decoded", safeDecodeUri(v)]];
+    out.textContent = tries.filter(([, r]) => r && r !== v).map(([k, r]) => `${k}:\n${r}`).join("\n\n") || "Not Base64, URL-encoded or a JWT.";
+  };
+  input.addEventListener("input", go);
+  pane.append(input, out);
+}
+function safeDecodeUri(s) {
+  try { return decodeURIComponent(s); } catch { return null; }
+}
+function jwtBox(tok) {
+  const p = parseJwt(tok);
+  const box = el("div", { className: "jwt" });
+  box.append(el("div", { className: "m", textContent: tok.slice(0, 48) + "…" }));
+  box.append(el("pre", { textContent: JSON.stringify(p.payload, null, 2) }));
+  for (const w of p.warnings) box.append(el("div", { className: "warn", textContent: "! " + w }));
+  return box;
+}
+
+// ---- identities (N-token BOLA) --------------------------------------------
+// Define N accounts/sessions; a resend can then reference $1.user, $2.cookie, etc., and "Replay
+// across identities" fires the request once per identity to compare access (BOLA/IDOR).
+const ID_FIELDS = ["user", "pass", "cookie", "auth"];
+function openIdentities() {
+  const rows = el("div");
+  const draw = () => {
+    rows.replaceChildren();
+    identities.forEach((id, i) => {
+      const row = el("div", { className: "idrow" });
+      row.append(el("div", { className: "idlabel" }, [el("span", { className: "idn", textContent: "$" + (i + 1) }), el("input", { type: "text", value: id.label || "", placeholder: "label", oninput: (e) => (id.label = e.target.value) })]));
+      for (const f of ID_FIELDS) {
+        row.append(el("input", { type: f === "pass" ? "password" : "text", value: id.fields[f] || "", placeholder: f, oninput: (e) => (id.fields[f] = e.target.value) }));
+      }
+      const grab = el("button", { className: "ghost", textContent: "Cookies from page", title: "Fill cookie from the target tab's current cookies for its host" });
+      grab.addEventListener("click", async () => { id.fields.cookie = await cookiesForTarget(); draw(); });
+      const rm = el("button", { className: "danger", textContent: "Remove" });
+      rm.addEventListener("click", () => { identities.splice(i, 1); draw(); });
+      row.append(grab, rm);
+      rows.append(row);
+    });
+  };
+  draw();
+  const add = el("button", { textContent: "Add identity" });
+  add.addEventListener("click", () => { identities.push({ label: "", fields: {} }); draw(); });
+  const save = el("button", { className: "primary", textContent: "Save" });
+  save.addEventListener("click", async () => { await saveIdentities(); $("overlay").hidden = true; });
+  const help = el("div", { className: "muted", style: "margin-bottom:10px", textContent: "In Edit & resend, reference these with $1.user, $1.cookie, $2.auth, and so on. “Replay across identities” fires the request as each one and compares access." });
+  showOverlay("Identities", [help, rows, el("div", { className: "row", style: "margin-top:10px" }, [add, save])]);
+}
+
+async function cookiesForTarget() {
+  try {
+    const origin = await adapter.origin();
+    const host = hostOf(origin);
+    if (!host || !chrome.cookies) return "";
+    const list = await chrome.cookies.getAll({ domain: host });
+    return list.map((c) => `${c.name}=${c.value}`).join("; ");
+  } catch { return ""; }
+}
+
+// Build a per-identity request from the edited base: apply $N vars, then override Cookie/Authorization
+// with that identity's own values where given.
+function requestAs(base, id, index) {
+  const applied = applyVars(base, identities);
+  const headers = applied.headers.map((h) => ({ ...h }));
+  const setHeader = (name, value) => {
+    if (!value) return;
+    const h = headers.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (h) h.value = value; else headers.push({ name, value });
+  };
+  if (id) {
+    setHeader("Cookie", id.fields.cookie);
+    setHeader("Authorization", id.fields.auth);
+  }
+  return { url: applied.url, method: applied.method, headers, body: applied.body, missing: applied.missing, label: id ? (id.label || "$" + index) : "edited" };
+}
+
+// ---- resend ---------------------------------------------------------------
+function openResend(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "Edit & resend (in-scope target)" }));
+  const method = el("select", {}, ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].map((m) => el("option", { textContent: m, selected: m === req.method })));
+  const url = el("input", { type: "text", value: req.url || "", style: "width:100%" });
+  pane.append(el("div", { className: "row" }, [method, el("span", { className: "muted", textContent: "method" })]));
+  pane.append(el("h4", { textContent: "URL" }), url);
+  const hdrText = (req.headers || []).filter((h) => !String(h.name).startsWith(":") && !/^(host|content-length)$/i.test(h.name)).map((h) => `${h.name}: ${h.value}`).join("\n");
+  const headers = el("textarea", { rows: 7, value: hdrText });
+  pane.append(el("h4", { textContent: "Headers (one per line)" }), headers);
+  const body = el("textarea", { rows: 5, value: (req.postData && req.postData.text) || "" });
+  pane.append(el("h4", { textContent: "Body" }), body);
+  const sendBtn = el("button", { className: "primary", textContent: "Send again" });
+  const replayBtn = el("button", { textContent: "Replay across identities", title: "Fire this request as each identity and compare access (BOLA/IDOR)" });
+  const back = el("button", { textContent: "Back" });
+  const result = el("div", {});
+  if (identities.length) pane.append(el("div", { className: "muted", style: "margin-top:6px", textContent: "Variables: " + identities.map((id, i) => `$${i + 1}=${id.label || "(unnamed)"}`).join(", ") + " — use $1.user, $2.cookie, $1.auth…" }));
+  pane.append(el("div", { className: "row" }, [sendBtn, identities.length ? replayBtn : null, back]), result);
+  back.addEventListener("click", () => select(rec.id));
+  const baseReq = () => ({
+    url: url.value.trim(),
+    method: method.value,
+    headers: headers.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf(":"); return i < 0 ? null : { name: l.slice(0, i).trim(), value: l.slice(i + 1).trim() }; }).filter(Boolean),
+    body: body.value,
+  });
+  replayBtn.addEventListener("click", () => replayAcrossIdentities(rec, baseReq(), result));
+  sendBtn.addEventListener("click", async () => {
+    sendBtn.disabled = true;
+    result.replaceChildren(el("div", { className: "muted", textContent: "Sending…" }));
+    const applied = applyVars(baseReq(), identities);
+    if (applied.missing.length) result.replaceChildren(el("div", { className: "finding", textContent: "Unresolved variables (left as-is): " + applied.missing.join(", ") }));
+    const r = await send({ type: "pentest-resend", request: { url: applied.url, method: applied.method, headers: applied.headers, body: applied.body } });
+    sendBtn.disabled = false;
+    if (!r.ok) { result.replaceChildren(el("div", { className: "finding cookie", textContent: r.error || "failed" })); return; }
+    const orig = await harBody(rec.har);
+    const origStatus = rec.har.response?.status ?? null;
+    const same = orig && r.body === orig;
+    const delta = orig ? r.body.length - orig.length : null;
+    let verdict = null;
+    if (r.status === 200 && origStatus === 200 && orig) {
+      if (same) verdict = { cls: "muted", text: "Identical body to the original — no access-control difference on this change." };
+      else verdict = { cls: "finding", text: `Different body for a changed value, both 200 OK (${delta > 0 ? "+" : ""}${delta} bytes). If this is another record's data with your session, that is IDOR/BOLA.` };
+    } else if (r.status === 200 && origStatus && origStatus >= 400) {
+      verdict = { cls: "finding cookie", text: "The original was refused but the resent one returned 200 — a possible authorisation bypass." };
+    }
+    result.replaceChildren(
+      el("div", { className: "resent" }, [
+        el("div", {}, [el("span", { className: "code " + statusClass(r.status), textContent: `${r.status} ${r.statusText || ""}` }), el("span", { className: "muted", textContent: `  ·  ${r.ms} ms  ·  ${fmtSize(r.body.length)}  ·  original was ${origStatus ?? "?"}${orig ? " / " + fmtSize(orig.length) : ""}` })]),
+        verdict ? el("div", { className: verdict.cls, textContent: verdict.text, style: "margin-top:8px" }) : null,
+        el("h4", { textContent: "Response headers" }),
+        kvTable(r.headers.map((h) => ({ name: h.name, value: h.value }))),
+        el("h4", { textContent: "Response body" }),
+        el("pre", { textContent: (r.body || "(empty)").slice(0, 200000) }),
+      ])
+    );
+  });
+}
+
+// Fire the request as each identity, then compare: a matrix of status/size, and a BOLA/IDOR verdict
+// (an identity that gets 200 with content for a resource that isn't theirs). Scope-gated per send.
+async function replayAcrossIdentities(rec, base, result) {
+  result.replaceChildren(el("div", { className: "muted", textContent: "Replaying as each identity…" }));
+  const runs = [];
+  for (let i = 0; i < identities.length; i++) {
+    const built = requestAs(base, identities[i], i + 1);
+    const r = await send({ type: "pentest-resend", request: { url: built.url, method: built.method, headers: built.headers, body: built.body } });
+    runs.push({ label: built.label, missing: built.missing, r });
+  }
+  const box = el("div", { className: "resent" });
+  box.append(el("h4", { textContent: "Replay across identities" }));
+  const t = el("table", { className: "kv" });
+  const head = el("tr");
+  for (const h of ["Identity", "Status", "Size", "Note"]) head.append(el("td", { className: "k", textContent: h, style: "font-weight:600" }));
+  t.append(head);
+  const ok = runs.filter((x) => x.r && x.r.ok);
+  const sizes = new Map();
+  for (const run of runs) {
+    const tr = el("tr");
+    tr.append(el("td", { className: "k", textContent: run.label }));
+    if (!run.r || run.r.ok === false) {
+      tr.append(el("td", { className: "v", textContent: "—" }), el("td", { className: "v", textContent: "—" }), el("td", { className: "v", textContent: run.r?.error || "failed" }));
+    } else {
+      const size = run.r.body.length;
+      const key = run.r.status + ":" + size;
+      sizes.set(key, (sizes.get(key) || 0) + 1);
+      let note = "";
+      if (run.r.status === 200 && size > 0) note = "got data";
+      tr.append(
+        el("td", { className: "v " + statusClass(run.r.status), textContent: String(run.r.status) }),
+        el("td", { className: "v", textContent: fmtSize(size) }),
+        el("td", { className: "v", textContent: (run.missing.length ? "vars missing: " + run.missing.join(",") + "; " : "") + note })
+      );
+    }
+    t.append(tr);
+  }
+  box.append(t);
+  // Verdict: if two or more identities each get a 200 with content, and the bodies differ, each is
+  // likely seeing their own record — expected. If every identity gets the SAME 200 body, the
+  // resource ignores who asks (possible BOLA: one record served to all). Tester confirms.
+  const twoHundreds = ok.filter((x) => x.r.status === 200 && x.r.body.length > 0);
+  let verdict = null;
+  if (twoHundreds.length >= 2) {
+    const allSame = twoHundreds.every((x) => x.r.body === twoHundreds[0].r.body);
+    verdict = allSame
+      ? { cls: "finding cookie", text: `Every identity received the SAME 200 response — the resource does not vary by who asks. If it should be private per account, that is BOLA/IDOR.` }
+      : { cls: "muted", text: `Identities received different 200 responses — each may be seeing its own record (expected). Inspect the bodies to confirm none is another account's data.` };
+  }
+  if (verdict) box.append(el("div", { className: verdict.cls, textContent: verdict.text, style: "margin-top:8px" }));
+  result.replaceChildren(box);
+}
+
+// ---- panes & toolbar ------------------------------------------------------
+function showPane(name) {
+  for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.pane === name);
+  for (const p of document.querySelectorAll(".pane")) p.classList.toggle("on", p.id === "pane-" + name);
+}
+
+function setView(v) {
+  view = v;
+  $("viewReq").classList.toggle("on", v === "requests");
+  $("viewEndpoints").classList.toggle("on", v === "endpoints");
+  $("viewIssues").classList.toggle("on", v === "issues");
+  $("issuesView").hidden = v !== "issues";
+  $("endpointsView").hidden = v !== "endpoints";
+  document.querySelector(".split").style.display = v === "requests" ? "flex" : "none";
+  if (v === "issues") renderIssues();
+  if (v === "endpoints") renderEndpoints();
+}
+
+// The API inventory: requests folded to endpoints (ids -> :id), each with its method, count, scope
+// and whether it carries leads. Clicking one filters the Requests list to it.
+function renderEndpoints() {
+  const list = $("endpointsList");
+  list.replaceChildren();
+  const groups = new Map();
+  for (const rec of entries) {
+    if (rec.nav) continue;
+    const key = endpointKey(rec.har.request?.method, rec.har.request?.url || "");
+    let g = groups.get(key);
+    if (!g) { g = { key, method: rec.har.request?.method || "", count: 0, scope: rec.scope, leads: 0, statuses: new Set() }; groups.set(key, g); }
+    g.count++;
+    g.leads += rec.hints.length;
+    if (rec.har.response?.status) g.statuses.add(rec.har.response.status);
+    if (rec.scope === "in") g.scope = "in";
+  }
+  const chip = $("endpointsCount");
+  const n = groups.size;
+  if (n) { chip.style.display = "inline-block"; chip.textContent = n; } else { chip.style.display = "none"; }
+  $("endpointsEmpty").style.display = n ? "none" : "block";
+  const rows = [...groups.values()].sort((a, b) => b.count - a.count);
+  for (const g of rows) {
+    const [method, ...rest] = g.key.split(" ");
+    const path = rest.join(" ");
+    const row = el("div", { className: "issue" });
+    row.append(
+      el("div", { className: "sev", style: "width:52px" }, el("span", { className: "method " + method, textContent: method })),
+      el("div", { className: "body" }, [
+        el("div", { className: "t m", textContent: path }),
+        el("div", { className: "meta", textContent: `${g.count} request(s) · statuses ${[...g.statuses].join(", ") || "—"}${g.leads ? " · has id leads" : ""}` }),
+      ]),
+      el("div", {}, el("span", { className: g.scope === "in" ? "badge in" : g.scope === "out" ? "badge out" : "badge unknown", textContent: g.scope === "in" ? "In scope" : g.scope === "out" ? "Out" : "Unknown" }))
+    );
+    row.style.cursor = "pointer";
+    row.addEventListener("click", () => { endpointFilter = g.key; setView("requests"); renderList(); });
+    list.append(row);
+  }
+}
+
+function renderIssues() {
+  const list = $("issuesList");
+  list.replaceChildren();
+  const items = rankedIssues(issueStore);
+  $("issuesEmpty").style.display = items.length ? "none" : "block";
+  const groups = { high: [], medium: [], low: [], info: [] };
+  for (const i of items) (groups[i.severity] || groups.info).push(i);
+  for (const sev of ["high", "medium", "low", "info"]) {
+    if (!groups[sev].length) continue;
+    list.append(el("h3", { textContent: `${sev} (${groups[sev].length})` }));
+    for (const iss of groups[sev]) {
+      const row = el("div", { className: "issue " + sev });
+      const title = el("div", { className: "t" }, [document.createTextNode(iss.title)]);
+      if (iss.tier === "lead") title.append(el("span", { className: "tier-lead", textContent: "lead" }));
+      if (iss.tier === "confirmed") title.append(el("span", { className: "tier-confirmed", textContent: "confirmed" }));
+      row.append(
+        el("div", { className: "sev", textContent: sev }),
+        el("div", { className: "body" }, [
+          title,
+          el("div", { className: "d", textContent: iss.detail || "" }),
+          el("div", { className: "meta", textContent: `${iss.level} · ${iss.host}${iss.path || ""}${iss.evidence?.length ? ` · ${iss.evidence.length} request(s)` : ""} · ${iss.source}` }),
+        ])
+      );
+      if (iss.evidence && iss.evidence.length) row.addEventListener("click", () => select(iss.evidence[0]));
+      list.append(row);
+    }
+  }
+}
+
+async function exportReport() {
+  const items = rankedIssues(issueStore);
+  if (!items.length) { showOverlay("Export report", el("div", { className: "empty", textContent: "No issues to report yet." })); return; }
+  const scopeHosts = [...new Set(items.map((i) => i.host).filter(Boolean))].join(", ");
+  const md = reportMarkdown(issueStore, { scope: scopeHosts });
+  const name = `gamblium-pentest-report-${new Date().toISOString().slice(0, 10)}.md`;
+  const url = "data:text/markdown;charset=utf-8," + encodeURIComponent(md);
+  const a = el("a", { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  $("exportReport").textContent = "Exported";
+  setTimeout(() => ($("exportReport").textContent = "Export report"), 1400);
+}
+
+// ---- Site audit -----------------------------------------------------------
+function showOverlay(title, nodes) {
+  $("overlayTitle").textContent = title;
+  $("overlayBody").replaceChildren(...[].concat(nodes));
+  $("overlay").hidden = false;
+}
+
+async function auditSite(withCve) {
+  const origin = await adapter.origin();
+  if (!origin || !/^https?:/.test(origin)) { showOverlay("Site audit", el("div", { className: "empty", textContent: "This page has no web address to audit." })); return; }
+  const host = hostOf(origin);
+  showOverlay("Site audit — " + host, el("div", { className: "muted", textContent: withCve ? "Auditing and looking up CVEs…" : "Auditing… (two ordinary GETs, no payloads)" }));
+  const r = await send({ type: "native", request: { type: "audit", url: origin, cve: !!withCve } });
+  if (!r || r.ok === false) {
+    const msg = r?.error || "the audit failed";
+    const scopeIssue = /scope|authoris|authoriz/i.test(msg);
+    const body = scopeIssue
+      ? [el("div", { className: "aud-finding" }, el("div", {}, [el("div", { className: "t", textContent: `${host} is not in your test scope` }), el("div", { className: "muted", textContent: "Audit, resend and scan only run against hosts you own or are authorised to test." })])), el("div", { className: "row" }, addToScopeBtn(host))]
+      : [el("div", { className: "aud-finding high", textContent: msg })];
+    showOverlay("Site audit — " + host, body);
+    return;
+  }
+  const auditIssues = [];
+  const fp = (key) => `audit|host|${host}|${key}`;
+  const fr0 = r.fronting || {};
+  if (!fr0.service) auditIssues.push({ fingerprint: fp("no-cdn"), level: "host", severity: "low", tier: "finding", confidence: "firm", host, path: "", title: "No CDN/WAF in front", detail: fr0.note || "The resolved IP is likely the origin (little DDoS buffer, IP not masked).", source: "site-audit" });
+  for (const f of r.findings || []) auditIssues.push({ fingerprint: fp("hdr:" + f.title), level: "host", severity: f.severity === "high" ? "high" : f.severity === "medium" ? "medium" : f.severity === "low" ? "low" : "info", tier: "finding", confidence: "firm", host, path: "", title: f.title, detail: f.detail || "", source: "site-audit" });
+  for (const [prod, list] of Object.entries(r.cves || {})) for (const c of list) auditIssues.push({ fingerprint: fp("cve:" + c.id), level: "host", severity: "high", tier: "finding", confidence: "tentative", host, path: "", title: `${c.id} (${prod})`, detail: c.summary || c.description || "", source: "cve" });
+  mergeIssues(issueStore, auditIssues.map((i) => ({ ...i, reqId: null })));
+  updateIssuesCount();
+  if (view === "issues") renderIssues();
+
+  const body = [];
+  const fr = r.fronting || {};
+  body.push(el("h4", { textContent: "Infrastructure" }));
+  body.push(el("div", {}, [
+    el("span", { className: "kpi " + (fr.service ? "ok" : "warn"), textContent: fr.service ? `Behind ${fr.service}` : "No CDN/WAF detected" }),
+    el("span", { className: "kpi", textContent: "Resolved IP " + (r.ip || "?") }),
+    r.status ? el("span", { className: "kpi", textContent: "HTTP " + r.status }) : null,
+    fr.server ? el("span", { className: "kpi", textContent: "server: " + fr.server }) : null,
+  ]));
+  if (fr.note) body.push(el("div", { className: "aud-finding", textContent: fr.note }));
+  // Traceroute: the network path to the host (where the API is reached through).
+  const traceWrap = el("div", { style: "margin-top:8px" });
+  const traceBtn = el("button", { textContent: "Trace route" });
+  traceBtn.addEventListener("click", async () => {
+    traceBtn.disabled = true;
+    traceBtn.textContent = "Tracing… (up to ~20 s)";
+    const tr = await send({ type: "native", request: { type: "trace", host } });
+    traceWrap.replaceChildren();
+    if (!tr || tr.ok === false) { traceWrap.append(el("div", { className: "aud-finding", textContent: tr?.error || "trace failed" })); return; }
+    traceWrap.append(el("h4", { textContent: `Route to ${tr.ip} (${(tr.hops || []).length} hops)` }));
+    const t = el("table", { className: "kv" });
+    for (const h of tr.hops || []) {
+      const tr2 = el("tr");
+      tr2.append(el("td", { className: "k", textContent: "hop " + h.hop }));
+      tr2.append(el("td", { className: "v", textContent: `${h.addr}${h.rtt_ms && h.rtt_ms.length ? "  (" + h.rtt_ms.join(", ") + " ms)" : "  *"}` }));
+      t.append(tr2);
+    }
+    traceWrap.append(t);
+  });
+  traceWrap.append(traceBtn);
+  body.push(traceWrap);
+  if ((r.software || []).length) {
+    body.push(el("h4", { textContent: "Detected software" }));
+    for (const [name, ver] of r.software) body.push(el("div", { className: "aud-finding" }, el("span", {}, [el("span", { className: "t", textContent: name }), document.createTextNode(ver ? " " + ver : " (version not disclosed)")])));
+  }
+  const finds = r.findings || [];
+  body.push(el("h4", { textContent: `Findings (${finds.length})` }));
+  if (!finds.length) body.push(el("div", { className: "muted", textContent: "No weak or missing protections found in the headers." }));
+  for (const f of finds) body.push(el("div", { className: "aud-finding " + (f.severity || "info") }, el("div", {}, [el("div", { className: "t", textContent: `${(f.severity || "").toUpperCase()} · ${f.title}` }), el("div", { className: "muted", textContent: f.detail || "" })])));
+  const cveMap = r.cves || {};
+  const cveKeys = Object.keys(cveMap);
+  if (withCve && cveKeys.length) {
+    body.push(el("h4", { textContent: "Known CVEs (by disclosed version)" }));
+    for (const k of cveKeys) {
+      body.push(el("div", { className: "t", textContent: k, style: "margin:6px 0 2px" }));
+      for (const c of cveMap[k]) body.push(el("div", { className: "aud-finding medium" }, el("div", {}, [el("span", { className: "t", textContent: c.id }), document.createTextNode(" " + (c.summary || c.description || ""))])));
+    }
+  } else if (!withCve && (r.software || []).some((s) => s[1])) {
+    const b = el("button", { textContent: "Look up CVEs for the disclosed versions" });
+    b.addEventListener("click", () => auditSite(true));
+    body.push(el("div", { className: "row", style: "margin-top:10px" }, b));
+  }
+  showOverlay("Site audit — " + host, body);
+}
+
+async function refreshScopeChip() {
+  const r = await send({ type: "native", request: { type: "scope-list" } });
+  const n = r && r.ok !== false ? (r.entries?.length || 0) : 0;
+  const chip = $("scopeChip");
+  chip.replaceChildren();
+  if (n === 0) {
+    chip.className = "scope-chip empty";
+    chip.append(el("span", { textContent: "⚠ No test scope set" }));
+  } else {
+    chip.className = "scope-chip";
+    chip.append(el("span", { textContent: `${n} host${n === 1 ? "" : "s"} in your test scope` }));
+  }
+}
+
+// ---- wire up (called once by the host page with its capture adapter) -------
+export function initView(a) {
+  adapter = a;
+  for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => showPane(b.dataset.pane));
+  $("filter").addEventListener("input", renderList);
+  $("scope").addEventListener("change", renderList);
+  $("method").addEventListener("change", renderList);
+  $("clear").addEventListener("click", () => { entries = []; selected = null; for (const k of Object.keys(issueStore)) delete issueStore[k]; updateIssuesCount(); renderIssues(); $("detailBody").style.display = "none"; $("detailEmpty").style.display = "block"; renderList(); });
+  $("rec").addEventListener("click", () => {
+    recording = !recording;
+    $("rec").classList.toggle("rec-on", recording);
+    $("rec").childNodes[1].textContent = recording ? "Recording" : "Paused";
+  });
+  $("copyCurl").addEventListener("click", async () => {
+    const rec = entries.find((e) => e.id === selected);
+    if (!rec) return;
+    await navigator.clipboard.writeText(toCurl(rec.har)).catch(() => {});
+    $("copyCurl").textContent = "Copied";
+    setTimeout(() => ($("copyCurl").textContent = "Copy as curl"), 1200);
+  });
+  $("resend").addEventListener("click", () => {
+    const rec = entries.find((e) => e.id === selected);
+    if (rec) openResend(rec);
+  });
+  $("viewReq").addEventListener("click", () => { endpointFilter = null; setView("requests"); renderList(); });
+  $("viewEndpoints").addEventListener("click", () => setView("endpoints"));
+  $("viewIssues").addEventListener("click", () => setView("issues"));
+  $("exportReport").addEventListener("click", () => exportReport());
+  $("identities")?.addEventListener("click", () => openIdentities());
+  $("auditSite").addEventListener("click", () => auditSite(false));
+  $("overlayClose").addEventListener("click", () => ($("overlay").hidden = true));
+  $("overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") $("overlay").hidden = true; });
+
+  a.onRequest(addRequest);
+  if (a.onNavigated) a.onNavigated(onNavigated);
+  loadIdentities();
+  refreshScopeChip();
+  renderList();
+}
+
+// For previews/tests without a live source.
+export const __test = { addRequest, setView };

@@ -11,6 +11,11 @@
 //!
 //! The profile's saved tabs are copied aside first and put back after, so the hidden start can
 //! never change what the window brings back.
+//!
+//! Code older than 1.0.7 cannot reload itself (it has no code-stamp.js): a session made on 1.0.5
+//! kept running 1.0.5's background code after every update, so it never got Gamblium's own pop-out
+//! window (owner, Nov 23 2026: a friend's old session). When the old code does not reload within a
+//! few seconds, the hidden browser's own extensions page reloads it, as its Reload button does.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,6 +65,32 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The hidden browser's extensions page reloads our extension (its Reload button's call), so the
+/// browser reads the code on disk; the new code then says so (RUNNING).
+fn reload_from_outside(profile: &Path, child: &mut std::process::Child) -> Result<(), String> {
+    use crate::private::call;
+    let (port, path) = crate::private::read_port(profile, Duration::from_secs(2), child)?;
+    let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}{path}")).map_err(|e| e.to_string())?;
+    let target = call(&mut ws, 1, "Target.createTarget", serde_json::json!({ "url": "chrome://extensions/" }), None)?;
+    let target_id = target["targetId"].as_str().ok_or("no page")?.to_owned();
+    let attached = call(&mut ws, 2, "Target.attachToTarget", serde_json::json!({ "targetId": target_id, "flatten": true }), None)?;
+    let session = attached["sessionId"].as_str().ok_or("no session")?.to_owned();
+    let script = format!(
+        "new Promise((done) => chrome.developerPrivate.reload('{id}', {{ failQuietly: true, populateErrorForUnpacked: false }}, () => done(chrome.runtime.lastError ? chrome.runtime.lastError.message : 'ok')))",
+        id = crate::host::EXTENSION_ID
+    );
+    let mut last = String::new();
+    for attempt in 0..6u64 {
+        std::thread::sleep(Duration::from_millis(500));
+        match call(&mut ws, 10 + attempt, "Runtime.evaluate", serde_json::json!({ "expression": script, "awaitPromise": true, "returnByValue": true }), Some(&session)) {
+            Ok(v) if v["result"]["value"].as_str() == Some("ok") => return Ok(()),
+            Ok(v) => last = v["result"]["value"].as_str().unwrap_or("").to_owned(),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 /// The hidden start. `args` are the real start's switches (extension, profile folder). Returns
 /// what happened, for the launcher's output; never an error that stops the real start.
 pub fn refresh(browser: &Path, profile: &Path, args: &[String], stamp: &str) -> String {
@@ -86,8 +117,11 @@ pub fn refresh(browser: &Path, profile: &Path, args: &[String], stamp: &str) -> 
     }
     let _ = fs::write(profile.join(PRESTART), stamp);
     let _ = fs::remove_file(profile.join(RELOADED));
+    let _ = fs::remove_file(profile.join("DevToolsActivePort"));
     let mut all: Vec<String> = args.iter().filter(|a| a.starts_with("--") && !a.starts_with("--remote-debugging-port") && !a.starts_with("--start-maximized")).cloned().collect();
-    all.extend(["--headless=new".into(), "--no-first-run".into(), "about:blank".into()]);
+    // Port 0: the browser picks a free one and writes it into the profile folder (used only if the
+    // old code does not reload itself).
+    all.extend(["--headless=new".into(), "--remote-debugging-port=0".into(), "--no-first-run".into(), "about:blank".into()]);
     let started = Instant::now();
     let child = std::process::Command::new(browser)
         .args(&all)
@@ -98,10 +132,28 @@ pub fn refresh(browser: &Path, profile: &Path, args: &[String], stamp: &str) -> 
     let outcome = match child {
         Err(e) => format!("new extension code: the hidden start failed ({e}); the extension restarts the window itself"),
         Ok(mut child) => {
-            // The extension asks for its restart (old code) or says it runs the new code.
+            // The extension asks for its restart (old code) or says it runs the new code. Code from
+            // before 1.0.7 does neither: after 6 s the extensions page reloads it.
             let until = Instant::now() + Duration::from_secs(15);
+            // A profile that never noted its code ran code from before 1.0.7, which cannot reload
+            // itself: no point waiting for it.
+            let pre_107 = read(&profile.join(RUNNING)).is_none();
+            let nudge_at = Instant::now() + Duration::from_millis(if pre_107 { 1500 } else { 6000 });
+            let mut nudged = false;
             let mut how = "timed out";
             while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
+                if !nudged && Instant::now() >= nudge_at {
+                    nudged = true;
+                    match reload_from_outside(profile, &mut child) {
+                        Ok(()) => {
+                            // The browser has read the code on disk; a moment for it to settle.
+                            how = "reloaded by the extensions page";
+                            std::thread::sleep(Duration::from_millis(2500));
+                            break;
+                        }
+                        Err(e) => how = if e.is_empty() { "timed out" } else { "timed out (the extensions page could not reload it)" },
+                    }
+                }
                 if profile.join(RELOADED).is_file() {
                     how = "reloaded";
                     // runtime.reload() follows the restart request at once; let it land.
@@ -109,7 +161,7 @@ pub fn refresh(browser: &Path, profile: &Path, args: &[String], stamp: &str) -> 
                     break;
                 }
                 if read(&profile.join(RUNNING)).as_deref() == Some(stamp) {
-                    how = "already new";
+                    how = if nudged { "reloaded by the extensions page" } else { "already new" };
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(200));

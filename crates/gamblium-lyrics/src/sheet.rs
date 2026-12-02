@@ -343,7 +343,10 @@ impl Renderer {
         let bkey = bg_key(st);
         let size_v = value(st, skey).as_f64().unwrap_or(24.0);
         let bg_v = value(st, bkey).as_f64().unwrap_or(50.0);
-        let hindi = [(json!("hinglish"), "Hinglish", false), (json!("original"), "हिंदी", false), (json!("both"), "Both", false)];
+        // हिंदी is the Hindi script: Punjabi lyrics (Gurmukhi) are shown in it too. It was "original"
+        // until Nov 24 2026, which left Gurmukhi as it was; Settings still offers the original script.
+        let hindi = [(json!("hinglish"), "Hinglish", false), (json!("hindi"), "हिंदी", false), (json!("both"), "Both", false)];
+        let script_now = json!(if st.script == "original" { "hindi" } else { st.script.as_str() });
         let lines = [(json!(1), "1", false), (json!(2), "2", false), (json!(3), "3", false)];
         let timing = format!("{:+.1} s", st.offset_ms as f64 / 1000.0).replace("+0.0", "0.0");
 
@@ -351,8 +354,8 @@ impl Renderer {
             Kind::Menu => {
                 let cy = row(&mut pm, &mut texts, &mut y, "card", "Shape");
                 seg(&mut pm, &mut texts, &mut hits, cy, "layout", &[(json!("card"), "card", true), (json!("words"), "lyrics", true), (json!("strip"), "box", true)], &json!(st.layout));
-                let cy = row(&mut pm, &mut texts, &mut y, "translate", "Hindi songs");
-                seg(&mut pm, &mut texts, &mut hits, cy, "script", &hindi, &json!(st.script));
+                let cy = row(&mut pm, &mut texts, &mut y, "translate", "Hindi, Punjabi");
+                seg(&mut pm, &mut texts, &mut hits, cy, "script", &hindi, &script_now);
                 let cy = row(&mut pm, &mut texts, &mut y, "lines", "Lines");
                 seg(&mut pm, &mut texts, &mut hits, cy, "lines", &lines, &json!(st.lines));
                 let cy = row(&mut pm, &mut texts, &mut y, "seekbar", "Seek bar under the words");
@@ -420,8 +423,8 @@ impl Renderer {
                 seg(&mut pm, &mut texts, &mut hits, cy, "lines", &lines, &json!(st.lines));
                 y += row_h;
                 cy = y + row_h / 2.0;
-                label(&mut texts, cy, "Hindi songs");
-                seg(&mut pm, &mut texts, &mut hits, cy, "script", &hindi, &json!(st.script));
+                label(&mut texts, cy, "Hindi, Punjabi");
+                seg(&mut pm, &mut texts, &mut hits, cy, "script", &hindi, &script_now);
                 y += row_h;
                 cy = y + row_h / 2.0;
                 label(&mut texts, cy, "Timing");

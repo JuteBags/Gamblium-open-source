@@ -43,6 +43,8 @@ CloseApplications=no
 [Files]
 ; Unpacked only for the setup step, removed afterwards.
 Source: "{#Package}\*"; DestDir: "{tmp}\package"; Flags: recursesubdirs createallsubdirs ignoreversion deleteafterinstall
+; Taken out on its own before anything is installed, to close every Gamblium window first.
+Source: "{#Package}\gamblium.exe"; Flags: dontcopy
 
 [Run]
 Filename: "{localappdata}\Gamblium\app\gamblium-app.exe"; Description: "Start Gamblium"; Flags: postinstall nowait skipifsilent
@@ -73,7 +75,10 @@ end;
 
 procedure InitializeWizard();
 begin
-  WasInstalled := RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8C3F2B6A-4E1D-4B7A-9F0C-6A2D5E9B1C47}_is1');
+  // An update whenever Gamblium is here, with or without this installer's entry in Apps (installed
+  // another way, or an earlier install stopped): no welcome page then (owner, Nov 23 2026).
+  WasInstalled := RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8C3F2B6A-4E1D-4B7A-9F0C-6A2D5E9B1C47}_is1')
+    or FileExists(DataDir() + '\app\gamblium.exe');
   // Always shown (owner): the choice is visible on every install. With nothing old here, both
   // options end the same and the page says so.
   if HasOldData() then
@@ -98,6 +103,27 @@ end;
 function StartFresh(): Boolean;
 begin
   Result := HasOldData() and (DataPage.SelectedValueIndex = 1);
+end;
+
+// Owner, Nov 23 2026: an install with a Gamblium window open failed half-way. Every Gamblium
+// window is closed first, before a single file changes (your own Gamblium keeps its windows for
+// its next start; sessions close their own way). Whether Gamblium starts afterwards is the
+// "Start Gamblium" box on the last page (an update from Gamblium itself starts it again).
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  WizardForm.PreparingLabel.Caption := 'Closing every Gamblium window...';
+  ExtractTemporaryFile('gamblium.exe');
+  Exec(ExpandConstant('{tmp}\gamblium.exe'), 'close-all', ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+begin
+  Result := 'Every Gamblium window will be closed before installing. Your own Gamblium keeps its windows and tabs for its next start.';
+  if StartFresh() then
+    Result := Result + NewLine + NewLine + 'Your old Gamblium data will be removed first.';
 end;
 
 // Everything in the Gamblium folder except the installer's own folder.
@@ -144,12 +170,12 @@ begin
   if CurStep = ssPostInstall then
   begin
     WizardForm.StatusLabel.Caption := 'Setting up Gamblium and its browser...';
-    Params := 'install';
+    Params := 'install --close-browsers';
     if (not WasInstalled) or StartFresh() then
-      Params := 'install --new';
+      Params := 'install --close-browsers --new';
     if not Exec(ExpandConstant('{tmp}\package\gamblium.exe'), Params, ExpandConstant('{tmp}\package'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
     begin
-      MsgBox('Gamblium could not be set up (code ' + IntToStr(Code) + '). If Gamblium is open, close every Gamblium window and run this installer again.', mbError, MB_OK);
+      MsgBox('Gamblium could not be set up (code ' + IntToStr(Code) + '). Nothing of the installed Gamblium was changed. Close every Gamblium window and run this installer again.', mbError, MB_OK);
       Abort;
     end;
   end;

@@ -83,9 +83,17 @@ test('the rest is one step down, and follows the tab', () => {
   const tab = m.find((i) => i.label === 'This tab').sub;
   assert.deepEqual(tab.filter((i) => i.id).map((i) => [i.label, i.check]), [['Focus on this tab', undefined], ['Duplicate', undefined], ['Unpin', undefined], ['Unmute', undefined], ['Always keep a.example awake', false], ['Put the other tabs to sleep', undefined]]);
   assert.ok(!subs(m).More.includes('image-address') && ids(m).includes('image-address')); // on the first level now
-  assert.deepEqual(subs(m).Tools, ['tool:audit', 'open-dashboard']);
+  assert.deepEqual(subs(m).Tools, ['pentest', 'tool:audit', 'open-dashboard']);
   assert.equal(m[0].strip[3].on, true);
   assert.equal(m[0].strip[3].label, 'Remove the bookmark');
+});
+
+test('one moon/sun icon in the strip shows how the site looks and turns it the other way', () => {
+  assert.equal(menuFor({ state: {} })[0].strip.length, 4); // not known yet: no guess
+  const d = menuFor({ state: { scheme: 'dark', schemeHost: 'news.example' } })[0].strip.at(-1);
+  assert.deepEqual([d.id, d.icon, d.label], ['site-scheme', 'moon', 'Dark on news.example: show it light']);
+  const l = menuFor({ state: { scheme: 'light', schemeHost: 'news.example' } })[0].strip.at(-1);
+  assert.deepEqual([l.icon, l.label], ['sun', 'Light on news.example: show it dark']);
 });
 
 test('a link to selected text, and torrent links', () => {

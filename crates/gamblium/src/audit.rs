@@ -38,6 +38,69 @@ fn all<'a>(h: &'a Headers, name: &str) -> Vec<&'a str> {
 /// The origin sent in the cross-origin probe. It does not exist.
 pub const PROBE_ORIGIN: &str = "https://gamblium-audit.invalid";
 
+/// A CDN / WAF / DDoS front recognised from response headers (owner, Nov 30 2026: "is its IP
+/// properly masked using Cloudflare, is it DDoS protected"). Each: (name, the header that gives it
+/// away). Read from headers a normal GET already returned; nothing extra is sent.
+const FRONTS: &[(&str, &str)] = &[
+    ("Cloudflare", "cf-ray"),
+    ("Cloudflare", "cf-cache-status"),
+    ("Amazon CloudFront", "x-amz-cf-id"),
+    ("Fastly", "x-served-by"),
+    ("Fastly", "fastly-io-info"),
+    ("Akamai", "x-akamai-transformed"),
+    ("Akamai", "akamai-grn"),
+    ("Sucuri", "x-sucuri-id"),
+    ("Imperva/Incapsula", "x-iinfo"),
+    ("Imperva/Incapsula", "x-cdn"),
+    ("Google Cloud", "x-goog-"),
+    ("Vercel", "x-vercel-id"),
+    ("Azure Front Door", "x-azure-ref"),
+];
+
+#[derive(Debug, Serialize)]
+pub struct Fronting {
+    /// The CDN/WAF in front, if one was recognised (e.g. "Cloudflare").
+    pub service: Option<String>,
+    /// The `server:` header value, if any (e.g. "cloudflare", "nginx").
+    pub server: Option<String>,
+    /// A short read of what it means for the tester.
+    pub note: String,
+}
+
+/// What sits in front of the origin: a CDN/WAF masks the real IP and usually blunts DDoS; its
+/// absence means the IP you resolved is likely the origin itself.
+pub fn fronting(headers: &Headers) -> Fronting {
+    let server = get(headers, "server").map(str::to_owned);
+    let mut service = None;
+    // A `server: cloudflare` names it outright.
+    if let Some(s) = &server {
+        for (name, _) in FRONTS {
+            if s.to_ascii_lowercase().contains(&name.split([' ', '/']).next().unwrap_or(name).to_ascii_lowercase()) {
+                service = Some((*name).to_owned());
+                break;
+            }
+        }
+    }
+    if service.is_none() {
+        for (name, hdr) in FRONTS {
+            let found = if hdr.ends_with('-') {
+                headers.iter().any(|(k, _)| k.starts_with(hdr))
+            } else {
+                get(headers, hdr).is_some()
+            };
+            if found {
+                service = Some((*name).to_owned());
+                break;
+            }
+        }
+    }
+    let note = match &service {
+        Some(s) => format!("Behind {s}: the resolved IP is the CDN/WAF, not the origin, and it usually filters DDoS. The real origin IP may still leak via DNS history, an unproxied subdomain, email headers or SSRF."),
+        None => "No CDN/WAF front recognised in the headers: the IP you resolved is likely the origin server itself (directly reachable, little DDoS buffer).".into(),
+    };
+    Fronting { service, server, note }
+}
+
 /// `headers`: response to a plain GET. `cors`: response to the same GET sent
 /// with `Origin: PROBE_ORIGIN`. `local`: the target is this machine or network.
 pub fn analyse(https: bool, local: bool, headers: &Headers, cors: Option<&Headers>) -> Vec<Finding> {
@@ -271,6 +334,18 @@ pub fn parse_nvd(json: &serde_json::Value) -> Vec<Cve> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn fronting_detects_cloudflare_and_bare_origin() {
+        let cf: Headers = vec![("server".into(), "cloudflare".into()), ("cf-ray".into(), "abc".into())];
+        let f = super::fronting(&cf);
+        assert_eq!(f.service.as_deref(), Some("Cloudflare"));
+        let cflare2: Headers = vec![("cf-cache-status".into(), "HIT".into())];
+        assert_eq!(super::fronting(&cflare2).service.as_deref(), Some("Cloudflare"));
+        let bare: Headers = vec![("server".into(), "nginx".into())];
+        assert!(super::fronting(&bare).service.is_none());
+        assert!(super::fronting(&bare).note.contains("origin"));
+    }
     use super::*;
 
     fn h(pairs: &[(&str, &str)]) -> Headers {

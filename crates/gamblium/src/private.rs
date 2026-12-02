@@ -43,7 +43,7 @@ pub fn script(extension_id: &str) -> String {
 
 /// The port the hidden browser wrote, or why there is none: it ended (with its exit code), or
 /// the wait ran out.
-fn read_port(profile: &Path, wait: Duration, child: &mut std::process::Child) -> Result<(u16, String), String> {
+pub(crate) fn read_port(profile: &Path, wait: Duration, child: &mut std::process::Child) -> Result<(u16, String), String> {
     let file = profile.join("DevToolsActivePort");
     let until = Instant::now() + wait;
     while Instant::now() < until {
@@ -66,10 +66,10 @@ fn read_port(profile: &Path, wait: Duration, child: &mut std::process::Child) ->
     Err(format!("the hidden browser did not come up within {} s", wait.as_secs()))
 }
 
-type Socket = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
+pub(crate) type Socket = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
 
 /// Sends one command and waits for its answer, skipping events.
-fn call(ws: &mut Socket, id: u64, method: &str, params: Value, session: Option<&str>) -> Result<Value, String> {
+pub(crate) fn call(ws: &mut Socket, id: u64, method: &str, params: Value, session: Option<&str>) -> Result<Value, String> {
     let mut msg = json!({ "id": id, "method": method, "params": params });
     if let Some(s) = session {
         msg["sessionId"] = json!(s);

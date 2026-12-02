@@ -110,7 +110,7 @@ jobs:
           out="Gamblium-$VERSION-windows-x64"
           mkdir -p "dist/$out/tools" "dist/$out/browser"
           cp target/release/gamblium.exe target/release/gamblium-app.exe target/release/gamblium-cli.exe target/release/gamblium-dl.exe target/release/gamblium-lyrics.exe "dist/$out/"
-          cp -r extension presets theme branding "dist/$out/"
+          cp -r extension presets theme branding skills "dist/$out/"
           cp LICENSE README.md "dist/$out/"
           cp -r "$(cygpath "$BROWSER")" "dist/$out/browser/Application"
           find "dist/$out" \( -name '*.test.mjs' -o -name 'test_*.py' -o -name '__pycache__' \) -prune -exec rm -rf {} +

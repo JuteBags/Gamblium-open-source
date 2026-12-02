@@ -362,6 +362,29 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
                 _ => crate::logins::remove(&s("site"), &s("username")),
             }
         }
+        // Developer tools, Inspect, the console, the task manager: the browser's own shortcut,
+        // pressed for the person who chose it in our menu (keys.rs). Not from an agent's browser.
+        "browser-tool" => {
+            let pid = browser_pid.ok_or("the browser is not known")?;
+            if profile_of(browser_pid).is_some_and(|d| std::path::Path::new(&d).join(crate::launch::AGENT_MARKER).is_file()) {
+                return Err("not in an agent's browser".into());
+            }
+            let what = req["tool"].as_str().unwrap_or("");
+            crate::keys::press(pid, what, req["after"].as_u64().unwrap_or(0))?;
+            Ok(json!({ "pressed": what }))
+        }
+        // The gamblium-cli skill into an AI agent's skills folder (skillsetup.rs), from the
+        // owner's own Settings only, never from an agent's browser.
+        "skill-targets" | "skill-install" | "skill-bundle" => {
+            if profile_of(browser_pid).is_none_or(|d| std::path::Path::new(&d).join(crate::launch::AGENT_MARKER).is_file()) {
+                return Err("the skill is added from the owner's own Gamblium, not from an agent's browser".into());
+            }
+            match req["type"].as_str().unwrap_or("") {
+                "skill-targets" => crate::skillsetup::targets(),
+                "skill-install" => crate::skillsetup::install(req["agent"].as_str().unwrap_or("")),
+                _ => crate::skillsetup::bundle(),
+            }
+        }
         "login-fill" => {
             let host = req["host"].as_str().ok_or("'host' (the page's) is missing")?;
             let now = crate::permit::now();
@@ -384,13 +407,17 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             if !crate::permit::allowed(&state, "logins", now) && !crate::permit::allowed(&state, &key, now) {
                 let show = crate::permit::ask(&mut state, &key, &format!("login {host}"), &profile, now)?;
                 crate::permit::save(&state)?;
+                // A dialog on top of every window (dialog.rs); the question page if none can start.
+                if show && crate::dialog::start(&key) {
+                    return Ok(json!({ "allowed": false, "asked": true }));
+                }
                 let open = users_gamblium_is_open();
                 if show && open {
                     let mut q = url::form_urlencoded::Serializer::new(String::new());
                     q.append_pair("what", &key);
                     show_in_users_gamblium(&format!("ui/permit.html?{}", q.finish()));
                 }
-                return Ok(json!({ "allowed": false, "asked": open }));
+                return Ok(json!({ "allowed": false, "asked": open || !show }));
             }
             match crate::logins::get(host, req["username"].as_str())? {
                 Some((site, username, password)) => Ok(json!({ "allowed": true, "site": site, "username": username, "password": password })),
@@ -408,11 +435,14 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             let profile = profile_of(browser_pid).map(|d| profile_label(&d)).unwrap_or_else(|| "an agent".into());
             let show = crate::permit::ask(&mut state, what, command, &profile, now)?;
             crate::permit::save(&state)?;
+            if show && crate::dialog::start(what) {
+                return Ok(json!({ "allowed": false, "asked": true }));
+            }
             let open = users_gamblium_is_open();
             if show && open {
                 show_in_users_gamblium("ui/permit.html");
             }
-            Ok(json!({ "allowed": false, "asked": open }))
+            Ok(json!({ "allowed": false, "asked": open || !show }))
         }
         "permit-get" => {
             let what = req["what"].as_str().unwrap_or("settings");
@@ -806,6 +836,33 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             Ok(json!({ "host": host, "ip": ip.to_string(), "local": local, "inScope": local || scan::in_scope(host, ip, &scope) }))
         }
 
+        // Edit & resend from the Pentest window (Repeater), with full header control so N-token
+        // BOLA sends the exact identity's cookie/token. Scope-gated.
+        "pentest-send" => {
+            let url = text(req, "url")?;
+            let method = req["method"].as_str().unwrap_or("GET");
+            let body = req["body"].as_str().unwrap_or("");
+            let headers: Vec<(String, String)> = req["headers"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|h| Some((h["name"].as_str()?.to_owned(), h["value"].as_str().unwrap_or("").to_owned()))).collect())
+                .unwrap_or_default();
+            let (_, scope) = read_scope();
+            crate::pentest_send(url, method, &headers, body, &scope)
+        }
+
+        // Traceroute to a host: the network path a request takes to reach it (owner, Nov 30 2026).
+        // Scope-gated like scan/audit: only a host you own or may test.
+        "trace" => {
+            let host = text(req, "host")?;
+            let (_, scope) = read_scope();
+            let ip = scan::resolve(host)?;
+            if !scan::is_local(ip) && !scan::in_scope(host, ip, &scope) {
+                return Err(format!("{host} is not in your test scope"));
+            }
+            let hops = scan::traceroute(host, 20)?;
+            Ok(json!({ "ok": true, "host": host, "ip": ip.to_string(), "hops": hops }))
+        }
+
         "audit" => {
             let (_, scope) = read_scope();
             let report = crate::audit_report(text(req, "url")?, &scope, req["cve"].as_bool().unwrap_or(false))?;
@@ -902,7 +959,10 @@ fn person_gate(cmd: &Value, own: bool, person: Option<&(String, String)>) -> Res
     // Shown in that window, and in the owner's Gamblium unless that IS the window (review 10, H12:
     // two tabs in Personal). The answer says only what was really shown (H13).
     let mut shown = false;
-    if show && !dir.is_empty() {
+    let dialog = show && crate::dialog::start("person");
+    if dialog {
+        shown = true;
+    } else if show && !dir.is_empty() {
         show_in_profile(std::path::Path::new(dir), "ui/permit.html?what=person");
         shown = true;
     }
@@ -910,11 +970,11 @@ fn person_gate(cmd: &Value, own: bool, person: Option<&(String, String)>) -> Res
         let real = |x: &std::path::Path| std::fs::canonicalize(x).unwrap_or_else(|_| x.to_path_buf());
         real(&p) == real(std::path::Path::new(dir))
     });
-    if show && !owners && users_gamblium_is_open() {
+    if show && !dialog && !owners && users_gamblium_is_open() {
         show_in_users_gamblium("ui/permit.html?what=person");
         shown = true;
     }
-    let where_ = if shown { "The question is shown in Gamblium" } else { "Allow it in Gamblium: Settings > Agents may work in your own session windows" };
+    let where_ = if dialog { "The question is on their screen" } else if shown { "The question is shown in Gamblium" } else { "Allow it in Gamblium: Settings > Agents may work in your own session windows" };
     Err(json!({ "ok": false, "error": format!("{label} is a person's own window: an agent works in it only with their yes. {where_}; try again once allowed") }))
 }
 
@@ -1326,11 +1386,11 @@ pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
 /// else is text, whatever it looks like (a search for "42" stays a search).
 const NUMBER_KEYS: &[&str] = &[
     "tab", "window", "index", "max", "limit", "ms", "x", "y", "by", "left", "top", "width", "height", "port", "delaySec",
-    "lowMemoryDelaySec", "lowMemoryMb", "status", "scrollx", "quality", "delay",
+    "lowMemoryDelaySec", "lowMemoryMb", "status", "scrollx", "quality", "delay", "depth", "amount", "repeat", "moves", "nth",
 ];
 const FLAG_KEYS: &[&str] = &[
     "wait", "background", "on", "submit", "gone", "cve", "errors", "closeAfter", "withPages", "withSettings", "enabled",
-    "routingEnabled", "secure", "httpOnly", "real", "full", "mobile", "show",
+    "routingEnabled", "secure", "httpOnly", "real", "full", "mobile", "show", "clear", "stop", "shot", "labels", "clicks", "progress",
 ];
 
 /// "tab=12 url=https://x wait=true" -> {"tab":12,"url":"https://x","wait":true}

@@ -654,7 +654,7 @@ $('peekOn').addEventListener('change', () => chrome.storage.local.set({ peekOn: 
 // How Gamblium starts from its icon (owner, Nov 16 2026): a neutral window that belongs to no
 // session, or the session closed last with its windows and tabs. Kept by the helper.
 const START_HINT = {
-  fresh: 'A clean window that belongs to no session. Pick Personal, Work or another from the New Tab page. Nothing of it is kept when you close it.',
+  fresh: 'A clean window that belongs to no session. Pick Personal, Work or another from the New Tab page. It is not kept as a session when you close it (one you browsed in is set aside for 14 days).',
   last: 'The session you closed last comes back with its windows and tabs (asleep until you open them), and a New Tab page in front.',
 };
 function showStart(mode) {
@@ -808,3 +808,54 @@ $('lyrKnobFile').addEventListener('change', async () => {
   lyrStyle.knob_custom_seen = true;
   await lyrLoad();
 });
+
+// ---- Add Gamblium to an AI agent (owner, Nov 29 2026) ------------------------------------------
+// The helper lists the agents it knows (found on this computer first) and copies the gamblium-cli
+// skill into the chosen one's skills folder; or the skill comes as one Markdown file.
+let skillTargets = [];
+function showSkillTarget() {
+  const t = skillTargets.find((x) => x.id === $('skillAgent').value);
+  $('skillWhere').textContent = t ? `Into ${t.folder}${t.installed ? ' (there already: it is replaced with this version)' : ''}${t.found ? '' : '. This agent was not found on this computer.'}` : '';
+  $('skillAdd').disabled = !t;
+  $('skillAdd').textContent = t && t.installed ? 'Update the skill' : 'Add the skill';
+}
+async function loadSkillTargets(keep) {
+  const r = await helper({ type: 'skill-targets' }).catch(() => null);
+  const sel = $('skillAgent');
+  sel.textContent = '';
+  if (!r || r.ok === false) {
+    sel.append(new Option('The Gamblium helper did not answer', ''));
+    $('skillSaid').textContent = (r && r.error) || '';
+    showSkillTarget();
+    return;
+  }
+  skillTargets = [...r.targets].sort((a, b) => Number(b.found) - Number(a.found));
+  for (const t of skillTargets) sel.append(new Option(`${t.name}${t.installed ? ': added' : t.found ? ': found' : ': not found'}`, t.id));
+  sel.value = keep && skillTargets.some((t) => t.id === keep) ? keep : (skillTargets.find((t) => t.found && !t.installed) || skillTargets.find((t) => t.found) || skillTargets[0]).id;
+  if (!r.skill) $('skillSaid').textContent = 'This Gamblium has no copy of the skill yet: reinstall Gamblium, or download it from the project.';
+  showSkillTarget();
+}
+$('skillAgent').addEventListener('change', showSkillTarget);
+$('skillAdd').addEventListener('click', async () => {
+  const id = $('skillAgent').value;
+  $('skillAdd').disabled = true;
+  $('skillSaid').textContent = 'Adding…';
+  const r = await helper({ type: 'skill-install', agent: id }).catch((e) => ({ ok: false, error: String(e) }));
+  $('skillSaid').textContent = r && r.ok ? `Added to ${r.agent} (${r.folder}). It is used from the agent's next session.` : `Not added: ${(r && r.error) || 'no answer'}`;
+  await loadSkillTargets(id);
+});
+$('skillDownload').addEventListener('click', async () => {
+  const r = await helper({ type: 'skill-bundle' }).catch((e) => ({ ok: false, error: String(e) }));
+  if (!r || !r.ok) {
+    $('skillSaid').textContent = `No file: ${(r && r.error) || 'no answer'}`;
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([r.text], { type: 'text/markdown' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: r.name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  $('skillSaid').textContent = `${r.name}: the skill and its references in one file. Put it where your agent reads instructions.`;
+});
+loadSkillTargets();

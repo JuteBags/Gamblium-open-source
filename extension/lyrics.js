@@ -22,7 +22,8 @@ export function lyricsWatch() {
       title: (md && md.title) || nameOf(),
       artist: (md && md.artist) || '',
       album: (md && md.album) || '',
-      duration: media && isFinite(media.duration) ? media.duration : 0,
+      // 0 while unknown and during a YouTube ad (the ad's length is not the song's).
+      duration: media && isFinite(media.duration) && !document.querySelector('#movie_player.ad-showing') ? media.duration : 0,
       url: location.href,
       // The song's picture for the card: the page's own (largest), else YouTube's thumbnail.
       art: (() => {
@@ -39,7 +40,10 @@ export function lyricsWatch() {
   const report = (forceTrack) => {
     const m = media;
     const t = track();
-    const key = t.title + '|' + t.artist + '|' + t.art;
+    // The length is in the key: when the next song's title arrives its length is not known yet
+    // (NaN on YouTube), and it was never sent once known, so the seek bar stayed hidden from the
+    // second song on (owner, Nov 24 2026).
+    const key = t.title + '|' + t.artist + '|' + t.art + '|' + Math.round(t.duration);
     if (forceTrack || key !== lastTrack) {
       lastTrack = key;
       chrome.runtime.sendMessage({ type: 'lyrics-track', ...t }).catch(() => {});

@@ -1,0 +1,207 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { hostOf, shortUrl, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown } from "./lib.js";
+
+// atob/TextDecoder exist in node 18+ globals.
+
+test("hostOf and shortUrl", () => {
+  assert.equal(hostOf("https://a.example.com/x?y=1"), "a.example.com");
+  assert.equal(hostOf("not a url"), "");
+  assert.equal(shortUrl("https://a.example.com/path/page?q=1"), "a.example.com/path/page");
+  assert.equal(shortUrl("https://a.example.com/"), "a.example.com");
+});
+
+test("base64url decode", () => {
+  assert.equal(b64urlDecode("aGVsbG8"), "hello");
+  assert.equal(b64urlDecode(Buffer.from("héllo").toString("base64url")), "héllo");
+});
+
+test("jwt shape and parse", () => {
+  const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ sub: "42", exp: 1 })).toString("base64url");
+  const tok = `${header}.${payload}.`;
+  assert.ok(looksLikeJwt(tok));
+  assert.ok(!looksLikeJwt("hello world"));
+  const p = parseJwt(tok);
+  assert.equal(p.payload.sub, "42");
+  assert.ok(p.warnings.some((w) => /none/.test(w)));
+  assert.ok(p.warnings.some((w) => /expired/.test(w)));
+  assert.equal(parseJwt("nope"), null);
+});
+
+test("id hints flag swappable params", () => {
+  const hints = idHints([
+    { name: "UserID", value: "2302271309", where: "query" },
+    { name: "page", value: "home", where: "query" },
+    { name: "opaque", value: "100045", where: "body" },
+    { name: "KeyField", value: "DEF41F0E-6B2A-4C3D-9E1F-0123456789AB", where: "query" },
+  ]);
+  const names = hints.map((h) => h.name);
+  assert.ok(names.includes("UserID"));
+  assert.ok(names.includes("opaque")); // numeric value
+  assert.ok(names.includes("KeyField")); // uuid value
+  assert.ok(!names.includes("page"));
+});
+
+test("header findings on an html document", () => {
+  const f = headerFindings([{ name: "Content-Type", value: "text/html" }], "text/html");
+  assert.ok(f.some((x) => /Content-Security-Policy/.test(x)));
+  assert.ok(f.some((x) => /Strict-Transport-Security/.test(x)));
+  // With a CSP present, X-Frame-Options is not demanded.
+  const g = headerFindings([{ name: "content-security-policy", value: "default-src 'self'" }], "text/html");
+  assert.ok(!g.some((x) => /X-Frame-Options/.test(x)));
+  // A script only gets held to HSTS.
+  const s = headerFindings([], "application/javascript");
+  assert.deepEqual(s, ["No Strict-Transport-Security: the browser is not told to stay on https"]);
+});
+
+test("cookie findings", () => {
+  const f = cookieFindings(["sid=abc; Path=/", "ok=1; HttpOnly; Secure; SameSite=Strict"]);
+  assert.equal(f.length, 1);
+  assert.equal(f[0].name, "sid");
+  assert.deepEqual(f[0].missing, ["HttpOnly", "Secure", "SameSite"]);
+});
+
+test("toCurl builds a self-contained command", () => {
+  const entry = {
+    request: {
+      method: "POST",
+      url: "https://x.example.com/pay",
+      headers: [{ name: "Cookie", value: "sid=abc" }, { name: "Host", value: "x.example.com" }, { name: ":authority", value: "x" }],
+      postData: { mimeType: "application/x-www-form-urlencoded", text: "amount=845" },
+    },
+  };
+  const c = toCurl(entry);
+  assert.ok(c.includes("curl 'https://x.example.com/pay'"));
+  assert.ok(c.includes("-X POST"));
+  assert.ok(c.includes("-H 'Cookie: sid=abc'"));
+  assert.ok(!c.includes(":authority")); // pseudo-header dropped
+  assert.ok(!c.includes("Host:")); // host dropped
+  assert.ok(c.includes("--data-raw 'amount=845'"));
+});
+
+test("secretFindings masks and dedupes", () => {
+  // Built at run time: a literal PEM header here stops tools/publish-public.mjs (it cannot tell a test from a key).
+  const PEM_HEAD = ["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ");
+  const text = `const k = "AIzaSyB1234567890abcdefghijklmnopqrstuv"; api_key="supersecretvalue123"; AKIAIOSFODNN7EXAMPLE; Bearer abcdefghij0123456789KLMNOP; ${PEM_HEAD}`;
+  const f = secretFindings(text);
+  const kinds = f.map((x) => x.kind);
+  assert.ok(kinds.includes("Google API key"));
+  assert.ok(kinds.includes("AWS access key id"));
+  assert.ok(kinds.includes("Private key block"));
+  assert.ok(kinds.some((k) => /Generic api key|bearer/i.test(k)));
+  // Masked: a full secret is never returned verbatim.
+  const google = f.find((x) => x.kind === "Google API key");
+  assert.ok(google.sample.includes("…"));
+  assert.ok(!google.sample.includes("1234567890abcdefghijklmnopqrstuv"));
+  // Dedupe: the same key twice shows once.
+  assert.equal(secretFindings("AKIAIOSFODNN7EXAMPLE AKIAIOSFODNN7EXAMPLE").filter((x) => x.kind === "AWS access key id").length, 1);
+  assert.deepEqual(secretFindings(""), []);
+});
+
+test("leakFindings detects SQL errors and stack traces", () => {
+  assert.ok(leakFindings("You have an error in your SQL syntax; check the manual that corresponds to your MySQL server").some((x) => x.kind === "SQL error"));
+  assert.ok(leakFindings("ORA-01756: quoted string not properly terminated").some((x) => x.kind === "SQL error"));
+  assert.ok(leakFindings("Traceback (most recent call last):\n  File x").some((x) => x.kind === "Info leak"));
+  assert.deepEqual(leakFindings("a normal page with no errors"), []);
+});
+
+test("requestPairs merges query and form body", () => {
+  const entry = {
+    request: {
+      queryString: [{ name: "id", value: "5" }],
+      postData: { params: [{ name: "name", value: "a+b" }] },
+    },
+  };
+  const pairs = requestPairs(entry);
+  assert.deepEqual(pairs, [
+    { name: "id", value: "5", where: "query" },
+    { name: "name", value: "a b", where: "body" },
+  ]);
+});
+
+test("collectIssues, dedup across requests, ranking and report", () => {
+  const entryA = {
+    request: { url: "https://app.example.com/dash?UserID=100", queryString: [{ name: "UserID", value: "100" }], headers: [] },
+    response: { status: 200, headers: [{ name: "Content-Type", value: "text/html" }, { name: "Set-Cookie", value: "sid=abc; Path=/" }], content: { mimeType: "text/html" } },
+  };
+  const bodyA = `leak AKIAIOSFODNN7EXAMPLE and You have an error in your SQL syntax; MySQL`;
+  const issuesA = collectIssues(entryA, bodyA, 1);
+  // We expect: a secret (high), a SQL error (high), missing headers (low, host), weak cookie (medium, host), an id lead (low, lead).
+  assert.ok(issuesA.some((i) => i.source === "secret-scan" && i.severity === "high"));
+  assert.ok(issuesA.some((i) => i.source === "leak-scan" && i.severity === "high"));
+  assert.ok(issuesA.some((i) => i.source === "cookie-check" && i.level === "host"));
+  const lead = issuesA.find((i) => i.source === "id-hint");
+  assert.equal(lead.tier, "lead");
+
+  // A second request to the same host with the same missing HSTS collapses to one host issue.
+  const entryB = { request: { url: "https://app.example.com/other", queryString: [], headers: [] }, response: { status: 200, headers: [{ name: "Content-Type", value: "text/html" }], content: { mimeType: "text/html" } } };
+  const store = {};
+  mergeIssues(store, issuesA);
+  mergeIssues(store, collectIssues(entryB, "", 2));
+  const hsts = rankedIssues(store).filter((i) => i.source === "header-check" && /Strict-Transport/.test(i.title));
+  assert.equal(hsts.length, 1, "missing HSTS is one host issue, not one per request");
+  assert.ok(hsts[0].evidence.includes(1) && hsts[0].evidence.includes(2), "both requests are evidence");
+
+  // Ranking: high before low; findings before leads at equal severity.
+  const ranked = rankedIssues(store);
+  assert.equal(ranked[0].severity, "high");
+  const lows = ranked.filter((i) => i.severity === "low");
+  if (lows.length >= 2) {
+    const firstLead = lows.findIndex((i) => i.tier === "lead");
+    const firstFinding = lows.findIndex((i) => i.tier === "finding");
+    if (firstLead >= 0 && firstFinding >= 0) assert.ok(firstFinding < firstLead, "facts rank above leads");
+  }
+
+  const md = reportMarkdown(store, { scope: "app.example.com" });
+  assert.ok(md.includes("# Security test report"));
+  assert.ok(md.includes("app.example.com"));
+  assert.ok(md.includes("## HIGH"));
+  // Masked secret, never the raw key.
+  assert.ok(!md.includes("AKIAIOSFODNN7EXAMPLE"));
+});
+
+test("credential crypto and DOM sinks", async () => {
+  const { credentialCryptoFindings, sinkFindings, collectIssues } = await import("./lib.js");
+  const js = `function login(){ const h = CryptoJS.SHA256(document.getElementById('password').value); send(h); }`;
+  const cc = credentialCryptoFindings(js, "https://x/app.js");
+  assert.ok(cc.some((c) => /CryptoJS/.test(c.lib)));
+  assert.ok(cc[0].note.includes("app.js"));
+  // No credential term => nothing.
+  assert.deepEqual(credentialCryptoFindings("CryptoJS.SHA256(x)"), []);
+  const sinks = sinkFindings(`el.innerHTML = userInput; eval(x); window.parent.postMessage(data, "*")`);
+  const names = sinks.map((s) => s.sink);
+  assert.ok(names.some((n) => /innerHTML/.test(n)) && names.some((n) => /eval/.test(n)) && names.some((n) => /postMessage/.test(n)));
+  // Wired into collectIssues for a JS response.
+  const entry = { request: { url: "https://x/app.js", queryString: [], headers: [] }, response: { status: 200, headers: [{ name: "Content-Type", value: "application/javascript" }], content: { mimeType: "application/javascript" } } };
+  const iss = collectIssues(entry, js, 1);
+  assert.ok(iss.some((i) => i.source === "client-crypto" && i.tier === "lead"));
+});
+
+test("identity variable substitution ($N.field)", async () => {
+  const { substituteVars, applyVars } = await import("./lib.js");
+  const ids = [
+    { label: "alice", fields: { user: "alice", pass: "a1", cookie: "sid=AAA", auth: "Bearer TA" } },
+    { label: "bob", fields: { user: "bob", cookie: "sid=BBB" } },
+  ];
+  assert.equal(substituteVars("u=$1.user&p=$1.pass", ids).text, "u=alice&p=a1");
+  assert.equal(substituteVars("Cookie: $2.cookie", ids).text, "Cookie: sid=BBB");
+  // Missing field is left intact and reported.
+  const r = substituteVars("$2.pass and $3.user", ids);
+  assert.deepEqual(r.missing, ["$2.pass", "$3.user"]);
+  assert.equal(r.text, "$2.pass and $3.user");
+  const req = applyVars({ url: "https://x/a?u=$1.user", method: "GET", headers: [{ name: "Cookie", value: "$2.cookie" }, { name: "Authorization", value: "$1.auth" }], body: "" }, ids);
+  assert.equal(req.url, "https://x/a?u=alice");
+  assert.equal(req.headers[0].value, "sid=BBB");
+  assert.equal(req.headers[1].value, "Bearer TA");
+  assert.deepEqual(req.missing, []);
+});
+
+test("pathTemplate and endpointKey fold ids", async () => {
+  const { pathTemplate, endpointKey } = await import("./lib.js");
+  assert.equal(pathTemplate("/users/123/orders/456"), "/users/:id/orders/:id");
+  assert.equal(pathTemplate("/a/DEF41F0E-6B2A-4C3D-9E1F-0123456789AB/x"), "/a/:id/x");
+  assert.equal(pathTemplate("/static/app.js"), "/static/app.js");
+  assert.equal(endpointKey("get", "https://x.example/api/users/99?k=1"), "GET x.example/api/users/:id");
+  assert.equal(endpointKey("POST", "https://x.example/login"), "POST x.example/login");
+});

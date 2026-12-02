@@ -87,6 +87,20 @@ pub fn allowed(state: &Value, what: &str, now: u64) -> bool {
     }
 }
 
+/// How long a yes lasts, put into the answer of a command it allowed (ih-pm session, Nov 24 2026:
+/// an agent can tell the person when it runs out). Null when it is not allowed.
+pub fn lasting(state: &Value, what: &str, now: u64) -> Value {
+    match state[what]["until"].as_i64() {
+        Some(-1) => json!({ "what": what, "until": Value::Null, "lasts": "until the person changes it (Settings > Agents)" }),
+        Some(until) if until > now as i64 => {
+            let left = (until - now as i64 + 59) / 60;
+            let lasts = if left >= 60 { format!("{} h {} min more", left / 60, left % 60) } else { format!("{left} min more") };
+            json!({ "what": what, "until": until, "minutesLeft": left, "lasts": lasts })
+        }
+        _ => Value::Null,
+    }
+}
+
 /// The user's answer. Any answer settles the open questions.
 pub fn grant(state: &mut Value, what: &str, minutes: i64, now: u64) -> Result<(), String> {
     known(what)?;
@@ -192,5 +206,19 @@ mod tests {
         grant(&mut s, "settings", 0, 1100).unwrap();
         assert!(asks(&s, 1100).is_empty());
         assert!(ask(&mut s, "nonsense", "x", "work", 1000).is_err());
+    }
+
+    #[test]
+    fn an_answer_says_how_long_a_yes_lasts() {
+        let mut st = json!({});
+        assert!(lasting(&st, "person", 1000).is_null());
+        grant(&mut st, "person", 360, 1000).unwrap();
+        let l = lasting(&st, "person", 1000);
+        assert_eq!(l["minutesLeft"], 360);
+        assert_eq!(l["lasts"], "6 h 0 min more");
+        assert_eq!(lasting(&st, "person", 1000 + 360 * 60 - 30)["lasts"], "1 min more");
+        assert!(lasting(&st, "person", 1000 + 360 * 60).is_null());
+        grant(&mut st, "person", -1, 1000).unwrap();
+        assert!(lasting(&st, "person", 99_999)["lasts"].as_str().unwrap().starts_with("until the person"));
     }
 }

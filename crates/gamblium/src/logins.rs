@@ -43,11 +43,21 @@ fn save_with(key: &[u8; 32], all: &[Value]) -> Result<(), String> {
 }
 
 /// "https://www.GitHub.com/login" or "github.com" -> "github.com".
+/// A dev site on this computer ("localhost:3000", "app.localhost") keeps its port: a login saved
+/// for one local app is not typed into whatever else listens on another port (ih-pm, Nov 30 2026).
 pub fn site_of(text: &str) -> Option<String> {
     let t = text.trim();
-    let host = if t.contains("://") { url::Url::parse(t).ok()?.host_str()?.to_owned() } else { t.split(['/', ':']).next()?.to_owned() };
-    let host = host.trim_start_matches("www.").to_ascii_lowercase();
+    let u = url::Url::parse(&if t.contains("://") { t.to_owned() } else { format!("http://{t}") }).ok()?;
+    let host = u.host_str()?.trim_start_matches("www.").to_ascii_lowercase();
+    if is_local(&host) {
+        return Some(match u.port() { Some(p) => format!("{host}:{p}"), None => host });
+    }
     (host.contains('.') && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')).then_some(host)
+}
+
+/// This computer: localhost, *.localhost, 127.0.0.1, [::1].
+pub fn is_local(host: &str) -> bool {
+    host == "localhost" || host.ends_with(".localhost") || host == "127.0.0.1" || host == "[::1]"
 }
 
 /// Whether a page's host is the saved site itself (www. aside). Not its subdomains: a login saved
@@ -105,8 +115,15 @@ mod tests {
     #[test]
     fn sites_and_hosts() {
         assert_eq!(site_of("https://www.GitHub.com/login").as_deref(), Some("github.com"));
+        assert_eq!(site_of("http://localhost:3000/login").as_deref(), Some("localhost:3000"));
+        assert_eq!(site_of("localhost:3000").as_deref(), Some("localhost:3000"));
+        assert_eq!(site_of("http://app.localhost/").as_deref(), Some("app.localhost"));
+        assert_eq!(site_of("127.0.0.1:8080").as_deref(), Some("127.0.0.1:8080"));
+        assert_eq!(site_of("github.com:8443/x").as_deref(), Some("github.com"));
+        assert!(!host_matches("localhost:4000", "localhost:3000"));
+        assert!(host_matches("localhost:3000", "localhost:3000"));
         assert_eq!(site_of("accounts.example.org").as_deref(), Some("accounts.example.org"));
-        assert_eq!(site_of("localhost"), None);
+        assert_eq!(site_of("localhost").as_deref(), Some("localhost")); // a dev site on this computer (ih-pm, Nov 30 2026)
         assert_eq!(site_of("evil.com\"; x"), None);
         assert!(host_matches("github.com", "github.com"));
         assert!(!host_matches("gist.github.com", "github.com"), "subdomains are other sites");

@@ -248,6 +248,32 @@ export function toggleHost(list, host, on) {
   return hostListed(list, h) ? [...(list ?? [])] : [...(list ?? []), h];
 }
 
+/**
+ * Which way a site shows, for the right-click moon/sun (owner, Dec 1 2026: "remember it for this
+ * host"). With forced dark on, every site is dark unless it is on the keep-light list; with it off,
+ * every site is as designed (light) unless it is on the darken list.
+ * s: { forceDark, lightSites, darkSites } -> 'dark' | 'light'
+ */
+export function siteScheme(host, s) {
+  return s.forceDark ? (hostListed(s.lightSites, host) ? 'light' : 'dark') : hostListed(s.darkSites, host) ? 'dark' : 'light';
+}
+
+/** The one list that changes when this host is flipped to the other way: { lightSites } or { darkSites }. */
+export function flipSiteScheme(host, s) {
+  if (s.forceDark) return { lightSites: toggleHost(s.lightSites, host, !hostListed(s.lightSites, host)) };
+  return { darkSites: toggleHost(s.darkSites, host, !hostListed(s.darkSites, host)) };
+}
+
+/** The host a site's scheme is kept under: "www." dropped, so it covers the bare domain too. */
+export const schemeHost = (url) => {
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? u.hostname.toLowerCase().replace(/^www\./, '') : '';
+  } catch {
+    return '';
+  }
+};
+
 // ---- Sessions -----------------------------------------------------------------
 
 /** A default name for a checkpoint: local date and time to the minute. */

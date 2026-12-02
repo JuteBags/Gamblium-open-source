@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { OPS, adoptIds, idPairs, wallHint, answerIds, emptyIdMaps, firstId, followId, keyEvent, makeCtl, noteReplaced, openableUrl, sessionNameError, validateSetting } from "./agent.js";
+import { OPS, pageEval, adoptIds, idPairs, wallHint, answerIds, emptyIdMaps, firstId, followId, keyEvent, makeCtl, noteReplaced, openableUrl, sessionNameError, validateSetting } from "./agent.js";
 
 test("an agent may open web pages only, never files or browser pages", async () => {
   assert.deepEqual(openableUrl("https://example.com/a?b=1"), { ok: true, url: "https://example.com/a?b=1" });
@@ -191,4 +191,32 @@ test('screenshot options: area, element, scroll box, scroll, page size, scale, f
   for (const bad of [{ x: 0, y: 1 }, { viewport: 'big' }, { viewport: '100x100' }, { full: true, selector: 'a' }, { format: 'png', quality: 50 }, { format: 'gif' }, { scale: 9 }, { delay: 20000 }, { scroll: 'top' }]) {
     assert.throws(() => shotOptions(bad), undefined, JSON.stringify(bad));
   }
+});
+
+test("eval waits for a promise and json=true parses a JSON string (ih-pm session, Nov 24 2026)", async () => {
+  assert.deepEqual(await pageEval("(async () => ({ n: 2 }))()"), { ok: true, value: { n: 2 } });
+  assert.deepEqual(await pageEval("Promise.resolve('[1,2]')", true), { ok: true, value: [1, 2] });
+  assert.deepEqual(await pageEval("'[1,2]'"), { ok: true, value: "[1,2]" });
+  assert.equal((await pageEval("Promise.reject(new Error('no'))")).ok, false);
+  assert.deepEqual(await pageEval("undefined"), { ok: true, value: null });
+  const r = await pageEval("(async () => { console.log('page', 1); console.log({ done: 2 }); return 3; })()");
+  assert.deepEqual(r, { ok: true, value: 3, logs: ["page 1", '{"done":2}'] });
+});
+
+// ---- Claude in Chrome parity (owner, Nov 29 2026) ----
+test("refs, modifier keys, points and wheel ticks are read strictly", async () => {
+  const { refSelector, modifierBits, point, wheelDelta } = await import("./agent.js");
+  assert.equal(refSelector("ref_12"), '[data-gamblium-ref="ref_12"]');
+  assert.equal(refSelector("ref_1\"]"), null);
+  assert.equal(refSelector("#q"), null);
+  assert.equal(modifierBits("ctrl+shift"), 2 | 8);
+  assert.equal(modifierBits("cmd"), 4);
+  assert.equal(modifierBits(undefined), 0);
+  assert.equal(modifierBits("hyper"), null);
+  assert.deepEqual(point("120,340"), [120, 340]);
+  assert.deepEqual(point(" 10 , 20.6 "), [10, 21]);
+  assert.equal(point("10"), null);
+  assert.deepEqual(wheelDelta("down", 2), [0, 200]);
+  assert.deepEqual(wheelDelta("left"), [-300, 0]);
+  assert.equal(wheelDelta("sideways"), null);
 });

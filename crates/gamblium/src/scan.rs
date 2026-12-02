@@ -98,6 +98,65 @@ pub fn resolve(target: &str) -> Result<IpAddr, String> {
         .ok_or(format!("cannot resolve {target}"))
 }
 
+/// One hop of a traceroute: its number, the address that answered (or "*"), and the round-trip
+/// times in ms seen for it.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Hop {
+    pub hop: u16,
+    pub addr: String,
+    pub rtt_ms: Vec<u32>,
+}
+
+/// Parse Windows `tracert -d` output into hops. One data line looks like:
+///   "  3    10 ms    11 ms    10 ms  93.184.216.34"  or  "  2     *        *        *     Request timed out."
+pub fn parse_tracert(out: &str) -> Vec<Hop> {
+    let mut hops = Vec::new();
+    for line in out.lines() {
+        let t = line.trim();
+        let mut it = t.split_whitespace();
+        let Some(n) = it.next().and_then(|x| x.parse::<u16>().ok()) else { continue };
+        let toks: Vec<&str> = t.split_whitespace().collect();
+        let mut rtt = Vec::new();
+        let mut i = 1;
+        while i < toks.len() {
+            if toks[i] == "*" {
+                i += 1;
+            } else if let Ok(ms) = toks[i].parse::<u32>() {
+                // the "ms" that follows a number is a unit, skip it
+                rtt.push(ms);
+                i += if toks.get(i + 1) == Some(&"ms") { 2 } else { 1 };
+            } else {
+                break;
+            }
+        }
+        let addr = if t.contains("Request timed out") || t.contains("timed out") {
+            "*".to_string()
+        } else {
+            toks.last().map(|s| s.trim_matches(|c| c == '[' || c == ']').to_string()).unwrap_or_else(|| "*".into())
+        };
+        hops.push(Hop { hop: n, addr, rtt_ms: rtt });
+    }
+    hops
+}
+
+/// Run a traceroute to `host` (Windows `tracert -d`, numeric, capped hops). Reconnaissance: it sends
+/// the same probes the OS tool does, nothing more. Scope is checked by the caller.
+pub fn traceroute(host: &str, max_hops: u16) -> Result<Vec<Hop>, String> {
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("tracert")
+            .args(["-d", "-h", &max_hops.min(30).to_string(), "-w", "900", host])
+            .output()
+            .map_err(|e| format!("could not run tracert: {e}"))?;
+        Ok(parse_tracert(&String::from_utf8_lossy(&out.stdout)))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (host, max_hops);
+        Err("traceroute is only wired up on Windows".into())
+    }
+}
+
 #[derive(Serialize, Debug)]
 pub struct OpenPort {
     pub port: u16,
@@ -148,6 +207,16 @@ pub fn scan(target: &str, ip: IpAddr, ports: &[u16], timeout: Duration, workers:
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn parses_tracert_output() {
+        let out = "\nTracing route to example.com [93.184.216.34]\nover a maximum of 20 hops:\n\n  1     1 ms     1 ms     1 ms  192.168.0.1\n  2     *        *        *     Request timed out.\n  3    10 ms    11 ms    12 ms  93.184.216.34\n\nTrace complete.\n";
+        let hops = parse_tracert(out);
+        assert_eq!(hops.len(), 3);
+        assert_eq!(hops[0], Hop { hop: 1, addr: "192.168.0.1".into(), rtt_ms: vec![1, 1, 1] });
+        assert_eq!(hops[1], Hop { hop: 2, addr: "*".into(), rtt_ms: vec![] });
+        assert_eq!(hops[2], Hop { hop: 3, addr: "93.184.216.34".into(), rtt_ms: vec![10, 11, 12] });
+    }
 
     #[test]
     fn parses_port_lists_and_ranges() {

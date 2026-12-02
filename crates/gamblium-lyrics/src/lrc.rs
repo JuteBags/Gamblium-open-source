@@ -61,12 +61,19 @@ fn stamp(tag: &str) -> Option<i64> {
 
 /// Unsynced lyrics: one line every few seconds across the song, so they still scroll.
 pub fn spread(plain: &str, duration_s: f64) -> Vec<Line> {
-    let lines: Vec<&str> = plain.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    if lines.is_empty() {
-        return Vec::new();
-    }
+    let mut lines: Vec<Line> = plain.lines().map(str::trim).filter(|l| !l.is_empty()).map(|t| Line { at_ms: 0, text: t.to_owned() }).collect();
+    respread(&mut lines, duration_s);
+    lines
+}
+
+/// The same lines spread again over a song length learnt later: the next song's length is not
+/// known when its lyrics are looked up (owner, Nov 24 2026: Saal, unsynced on LRCLIB, ran through
+/// its 188 s of lyrics in the first 60 s whenever it came after another song).
+pub fn respread(lines: &mut [Line], duration_s: f64) {
     let step = ((duration_s.max(60.0) * 1000.0) / (lines.len() as f64 + 1.0)) as i64;
-    lines.iter().enumerate().map(|(i, t)| Line { at_ms: step * (i as i64 + 1), text: (*t).to_owned() }).collect()
+    for (i, l) in lines.iter_mut().enumerate() {
+        l.at_ms = step * (i as i64 + 1);
+    }
 }
 
 /// The line showing at `ms` (the last one that has started), or None before the first.
@@ -118,10 +125,10 @@ pub fn clean_artist(a: &str) -> String {
     s.trim().to_owned()
 }
 
-/// Lowercase Latin words: Devanagari is written in Hinglish first, everything else not a letter
+/// Lowercase Latin words: Devanagari and Gurmukhi are written in Hinglish first, everything else not a letter
 /// or digit is a space. What titles and lyric lines are compared by.
 pub fn words(s: &str) -> Vec<String> {
-    let s = if crate::hinglish::is_devanagari(s) { crate::hinglish::line(s) } else { s.to_owned() };
+    let s = if crate::hinglish::is_indic(s) { crate::hinglish::line(s) } else { s.to_owned() };
     s.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -331,6 +338,90 @@ pub fn usable_auto(lines: &[Line]) -> bool {
     said.len() >= 8 && said.iter().sum::<usize>() as f64 / said.len() as f64 >= 2.5
 }
 
+/// Times for `n` untimed lines from a few known ones ("pins": line index, ms). Between pins the
+/// lines are spaced evenly; before the first and after the last at the pinned pace (one pin: the
+/// rest of the song shared out), never past the song's end. No pins: evenly over the song.
+/// (Owner, Nov 24 2026: Saal has no timings anywhere; its singing starts at about 25 s.)
+pub fn pin_spread(n: usize, pins: &[(usize, i64)], duration_ms: i64) -> Vec<i64> {
+    let dur = duration_ms.max(60_000);
+    let mut p: Vec<(usize, i64)> = pins.iter().copied().filter(|(i, t)| *i < n && *t >= 0).collect();
+    p.sort_by_key(|x| x.0);
+    p.dedup_by_key(|x| x.0);
+    let mut pins: Vec<(usize, i64)> = Vec::new();
+    for x in p {
+        if pins.last().is_none_or(|l| x.1 > l.1) {
+            pins.push(x);
+        }
+    }
+    if n == 0 {
+        return Vec::new();
+    }
+    if pins.is_empty() {
+        let step = dur / (n as i64 + 1);
+        return (1..=n as i64).map(|i| step * i).collect();
+    }
+    let mut t = vec![0i64; n];
+    let (fi, ft) = pins[0];
+    let (li, lt) = *pins.last().unwrap();
+    let pace = if pins.len() >= 2 && li > fi { (lt - ft) / (li - fi) as i64 } else { (dur - ft).max(0) / ((n - fi) as i64 + 1).max(1) };
+    let pace = pace.clamp(1500, 15_000);
+    // Before the first pin: the pace back from it, squeezed in after 0 if it does not fit.
+    for i in 0..fi {
+        let back = ft - (fi - i) as i64 * pace;
+        t[i] = if ft - fi as i64 * pace >= 0 { back } else { ft * i as i64 / fi as i64 };
+    }
+    for w in pins.windows(2) {
+        let ((a, ta), (b, tb)) = (w[0], w[1]);
+        for i in a..b {
+            t[i] = ta + (tb - ta) * (i - a) as i64 / (b - a) as i64;
+        }
+    }
+    let rest = (n - 1 - li) as i64;
+    let mut after = pace;
+    if rest > 0 && lt + rest * after > dur - 2000 {
+        after = ((dur - 2000 - lt) / rest).max(500);
+    }
+    for i in li..n {
+        t[i] = lt + (i - li) as i64 * after;
+    }
+    t
+}
+
+/// Untimed lyric lines placed on the video's automatic captions: each line goes to the caption
+/// that says most of the same words, in order. Fewer than two such lines: the first and last
+/// lines go where the captions start and end (the singing), the rest is spread between.
+pub fn pins_from_captions(lines: &[Line], anchors: &[Line]) -> Vec<(usize, i64)> {
+    let said: Vec<&Line> = anchors.iter().filter(|a| !words(&a.text).is_empty()).collect();
+    if said.is_empty() || lines.is_empty() {
+        return Vec::new();
+    }
+    let aw: Vec<Vec<String>> = said.iter().map(|a| words(&a.text)).collect();
+    let mut pins = Vec::new();
+    let mut from = 0usize;
+    for (i, l) in lines.iter().enumerate() {
+        let lw = words(&l.text);
+        if lw.len() < 2 {
+            continue;
+        }
+        let mut best = (0.0, 0usize);
+        for (j, w) in aw.iter().enumerate().skip(from).take(14) {
+            let shared = lw.iter().filter(|x| w.contains(x)).count() as f64;
+            let score = shared / lw.len().max(w.len()) as f64;
+            if score > best.0 {
+                best = (score, j);
+            }
+        }
+        if best.0 >= 0.45 {
+            pins.push((i, said[best.1].at_ms));
+            from = best.1 + 1;
+        }
+    }
+    if pins.len() >= 2 {
+        return pins;
+    }
+    vec![(0, said[0].at_ms), (lines.len() - 1, said[said.len() - 1].at_ms)]
+}
+
 /// Moves lyrics onto this video's own clock: each lyric line is matched with the automatic
 /// caption that says the same words, and the typical gap between them (an intro the song's
 /// timings do not have) is the shift. None when too few lines match to be sure.
@@ -370,6 +461,44 @@ pub fn shift_to(lines: &[Line], anchors: &[Line]) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pins_place_untimed_lines() {
+        // No pins: evenly over the song.
+        assert_eq!(pin_spread(3, &[], 100_000), vec![25_000, 50_000, 75_000]);
+        // One tap: line 0 sung at 25 s; the other 22 lines share the rest of Saal's 188 s.
+        let t = pin_spread(23, &[(0, 25_000)], 188_000);
+        assert_eq!(t[0], 25_000);
+        assert!(t.windows(2).all(|w| w[1] > w[0]));
+        assert!(t[22] <= 186_000 && t[22] > 150_000, "{t:?}");
+        // Two taps: their pace carries on, and the lines before go back at it.
+        let t = pin_spread(6, &[(2, 30_000), (3, 36_000)], 188_000);
+        assert_eq!(t, vec![18_000, 24_000, 30_000, 36_000, 42_000, 48_000]);
+        // Pins out of order in time are dropped (a mistaken tap).
+        let t = pin_spread(4, &[(0, 10_000), (1, 5_000), (2, 20_000)], 100_000);
+        assert_eq!(&t[..3], &[10_000, 15_000, 20_000]);
+    }
+
+    #[test]
+    fn captions_time_untimed_lines() {
+        let lyr: Vec<Line> = ["tum hi ho ab tum hi ho", "zindagi ab tum hi ho", "chain bhi mera dard bhi", "meri aashiqui ab tum hi ho"]
+            .iter().map(|t| Line { at_ms: 0, text: t.to_string() }).collect();
+        let cap = |at, t: &str| Line { at_ms: at, text: t.to_owned() };
+        let anchors = vec![cap(20_000, "hum tere bin ab reh nahi sakte"), cap(31_000, "tum hi ho ab tum hi ho"), cap(36_000, "zindagi ab tum hi ho"), cap(41_000, "chain bhi mera dard bhi")];
+        assert_eq!(pins_from_captions(&lyr, &anchors), vec![(0, 31_000), (1, 36_000), (2, 41_000)]);
+        // Words that never match: the singing's span.
+        let other = vec![cap(25_000, "do i foreign"), cap(170_000, "i do foreign")];
+        assert_eq!(pins_from_captions(&lyr, &other), vec![(0, 25_000), (3, 170_000)]);
+    }
+
+    #[test]
+    fn unsynced_lines_follow_the_length_learnt_later() {
+        let mut l = spread("a\nb\n\nc", 0.0);
+        assert_eq!(l.iter().map(|x| x.at_ms).collect::<Vec<_>>(), vec![15000, 30000, 45000]);
+        respread(&mut l, 188.0);
+        assert_eq!(l.iter().map(|x| x.at_ms).collect::<Vec<_>>(), vec![47000, 94000, 141000]);
+        assert_eq!(l[2].text, "c");
+    }
 
     #[test]
     fn lrc_lines_are_parsed_and_sorted() {

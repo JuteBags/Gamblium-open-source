@@ -18,6 +18,8 @@ test("each exemption keeps a tab awake", () => {
   assert.equal(keepReason(tab({ active: true }), s, now), "visible");
   assert.equal(keepReason(tab({ audible: true }), s, now), "playing audio");
   assert.equal(keepReason(tab({ id: 7 }), s, now, { pipTabs: [7] }), "video popped out");
+  // A silent call or screen share (Google Meet behind other windows, Nov 24 2026).
+  assert.equal(keepReason(tab({ id: 8 }), s, now, { callTabs: [8] }), "in a call or sharing");
   assert.equal(keepReason(tab({ pinned: true }), s, now), "pinned");
   assert.equal(keepReason(tab({ discarded: true }), s, now), "already asleep");
   assert.equal(keepReason(tab({ autoDiscardable: false }), s, now), "marked never sleep");
@@ -77,6 +79,7 @@ test("a hidden tab freezes after the delay, with the exceptions the owner asked 
   assert.equal(freezeReason(hidden({ active: true }), s, now), "visible");
   assert.equal(freezeReason(hidden({ audible: true }), s, now), "playing audio");
   assert.equal(freezeReason(hidden({}), s, now, { pipTabs: [1] }), "video popped out");
+  assert.equal(freezeReason(hidden({}), s, now, { callTabs: [1] }), "in a call or sharing");
   assert.equal(freezeReason(hidden({ frozen: true }), s, now), "already frozen");
   assert.equal(freezeReason(hidden({ discarded: true }), s, now), "asleep");
   assert.equal(freezeReason(hidden({ status: "loading", lastAccessed: now - 40_000 }), s, now), "still loading");

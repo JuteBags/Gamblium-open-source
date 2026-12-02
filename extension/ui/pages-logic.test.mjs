@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   fmtMb, fmtPct, fmtSize, fmtAgo, fmtDelay, clampInt, hostOf, countStates, statesLine, stateShares, tabPill, sortTabs,
-  meterPct, weightOf, freeLevel, cpuLevel, kindRows, siteLabel, sessionFrom, reasonRows, cleanHost, parseHosts, hostListed, toggleHost, checkpointName, sessionSize, savedLine,
+  meterPct, weightOf, freeLevel, cpuLevel, kindRows, siteLabel, sessionFrom, reasonRows, cleanHost, parseHosts, hostListed, toggleHost, siteScheme, flipSiteScheme, schemeHost, checkpointName, sessionSize, savedLine,
   restoredLine, exportFileName, downloadView, anyInProgress, ruleFromFields, rulesFromRows, proxyLocked, bridgeLine,
 } from './pages-logic.js';
 
@@ -583,4 +583,21 @@ test('sleepSaid: an already-asleep tab is not an error', () => {
   assert.equal(sleepSaid({ slept: 0, already: 1, showing: 0, gone: 0, failed: 0 }), 'That tab was already asleep.');
   assert.equal(sleepSaid({ slept: 2, already: 1, showing: 0, gone: 1, failed: 0 }), '2 tabs put to sleep; 1 already asleep; 1 closed meanwhile.');
   assert.equal(sleepSaid({ slept: 0, already: 0, showing: 0, gone: 0, failed: 0 }), 'Nothing to put to sleep.');
+});
+
+test('the right-click moon/sun: which way a site shows, and flipping it per host', () => {
+  const dark = { forceDark: true, lightSites: ['plain.example'], darkSites: [] };
+  assert.equal(siteScheme('news.example', dark), 'dark');
+  assert.equal(siteScheme('docs.plain.example', dark), 'light'); // a listed parent covers it
+  assert.deepEqual(flipSiteScheme('news.example', dark), { lightSites: ['plain.example', 'news.example'] });
+  assert.deepEqual(flipSiteScheme('docs.plain.example', dark), { lightSites: [] }); // back to dark
+  const light = { forceDark: false, lightSites: ['plain.example'], darkSites: ['bright.example'] };
+  assert.equal(siteScheme('plain.example', light), 'light'); // the keep-light list means nothing here
+  assert.equal(siteScheme('bright.example', light), 'dark');
+  assert.deepEqual(flipSiteScheme('other.example', light), { darkSites: ['bright.example', 'other.example'] });
+  assert.deepEqual(flipSiteScheme('bright.example', light), { darkSites: [] });
+  assert.equal(schemeHost('https://www.Example.com/a?b'), 'example.com');
+  assert.equal(schemeHost('http://localhost:3000/'), 'localhost');
+  assert.equal(schemeHost('file:///C:/a.pdf'), '');
+  assert.equal(schemeHost('chrome://settings'), '');
 });

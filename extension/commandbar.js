@@ -16,6 +16,7 @@ export const ACTIONS = [
   { id: 'space-new', title: 'New space', words: 'group workspace', do: { message: { type: 'space-new' } } },
   { id: 'space-next', title: 'Next space', words: 'switch group workspace', do: { message: { type: 'space-next' } } },
   { id: 'container', title: 'Move this space into its own container', words: 'cookies logins separate profile', do: { container: true } },
+  { id: 'pip-now', title: 'Pop out this video (or bring it back)', words: 'picture in picture pip float mini player', do: { message: { type: 'pip-toggle' } } },
   { id: 'pip-off', title: 'Stop popping out videos', words: 'picture in picture pip', do: { set: { popOutVideo: false } } },
   { id: 'pip-on', title: 'Pop out videos when leaving their tab', words: 'picture in picture pip', do: { set: { popOutVideo: true } } },
   { id: 'peek-off', title: 'Switch Peek off', words: 'shift click preview', do: { set: { peekOn: false } } },

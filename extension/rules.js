@@ -125,6 +125,9 @@ export function keepReason(tab, settings, now, ctx = {}) {
   if (tab.audible) return "playing audio";
   // Its video is in Gamblium's pop-out window, paused or muted too (review 10, H7).
   if ((ctx.pipTabs || []).includes(tab.id)) return "video popped out";
+  // A call, a camera, a microphone or a screen share in use (content/media-watch.js; owner, Nov 24
+  // 2026: Google Meet sharing the screen from a tab behind other windows dropped the call).
+  if ((ctx.callTabs || []).includes(tab.id)) return "in a call or sharing";
   if (tab.pinned) return "pinned";
   if (tab.autoDiscardable === false) return "marked never sleep";
   if (!isPageTab(tab.url)) return "not a web page";
@@ -205,6 +208,7 @@ export function freezeReason(tab, settings, now, ctx = {}) {
   if (tab.active) return "visible";
   if (tab.audible) return "playing audio";
   if ((ctx.pipTabs || []).includes(tab.id)) return "video popped out";
+  if ((ctx.callTabs || []).includes(tab.id)) return "in a call or sharing";
   if (!isPageTab(tab.url)) return "not a web page";
   // A page still loading is left to load for up to a minute, unless its
   // document is in (DOMContentLoaded, ctx.domReady): then only late extras

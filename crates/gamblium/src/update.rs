@@ -205,7 +205,7 @@ pub fn any_gamblium_browser() -> bool {
     crate::procs::browsers("brave.exe").into_iter().any(|(pid, _)| crate::procs::exe_of(pid).is_some_and(|e| e.to_string_lossy().to_ascii_lowercase().starts_with(&folder)))
 }
 
-fn stop_other_browsers() {
+fn stop_other_browsers(note: bool) {
     let Some(folder) = crate::rebrand::copy_dir() else { return };
     let folder = folder.to_string_lossy().to_ascii_lowercase();
     let ours = || -> Vec<(u32, Option<String>)> {
@@ -224,7 +224,7 @@ fn stop_other_browsers() {
         });
         if let Some(name) = name.filter(|n| !n.is_empty()) {
             // Sessions shown in a window come back in one after the update (reopen_sessions).
-            if dir.as_deref().is_some_and(|d| crate::sessions::restart_kind(std::path::Path::new(d)) == "window") {
+            if note && dir.as_deref().is_some_and(|d| crate::sessions::restart_kind(std::path::Path::new(d)) == "window") {
                 note_reopen(&name);
             }
             closing.push(std::thread::spawn(move || {
@@ -245,6 +245,38 @@ fn stop_other_browsers() {
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
+}
+
+/// Every browser running from Gamblium's browser folder is closed, the owner's own Gamblium too,
+/// and packing that holds the programs open is stopped: what the installer does first, before it
+/// touches a file (owner, Nov 23 2026: an install with a window open failed half-way and the new
+/// extension on the old browser asked the onboarding questions again). The owner's own Gamblium
+/// stops as a whole, as every restart does, so its windows come back at its next start; sessions
+/// close their own way. Returns how many browsers were running.
+pub fn close_every_browser() -> usize {
+    let Some(folder) = crate::rebrand::copy_dir() else { return 0 };
+    let folder = folder.to_string_lossy().to_ascii_lowercase();
+    let ours = || -> Vec<(u32, Option<String>)> {
+        crate::procs::browsers("brave.exe")
+            .into_iter()
+            .filter(|(pid, _)| crate::procs::exe_of(*pid).is_some_and(|e| e.to_string_lossy().to_ascii_lowercase().starts_with(&folder)))
+            .collect()
+    };
+    let found = ours().len();
+    let norm = |d: &str| d.to_ascii_lowercase().replace('/', "\\").trim_end_matches('\\').to_owned();
+    if let Some(profile) = crate::install::profile_dir() {
+        let own = norm(&profile.to_string_lossy());
+        for (pid, dir) in ours() {
+            if dir.as_deref().is_some_and(|d| norm(d) == own) {
+                crate::launch::stop_whole_browser(pid, &profile);
+            }
+        }
+    }
+    stop_other_browsers(false);
+    for d in crate::sessions::all_profile_dirs() {
+        crate::pack::stop_pack(&d, 60);
+    }
+    found
 }
 
 /// Run by the copy: waits for the browser of Gamblium's own profile to end (up to 10 minutes),
@@ -277,7 +309,7 @@ pub fn apply(installer: &Path, start_after: bool) -> Result<(), String> {
     // Packers waiting to start leave (they look every second), then those at work are stopped.
     crate::pack::set_updating(true);
     std::thread::sleep(std::time::Duration::from_secs(2));
-    stop_other_browsers();
+    stop_other_browsers(true);
     // A pack at work holds gamblium.exe open and the installer could not replace it (review 4,
     // B12): each is asked to stop, which leaves its folder as it was.
     for d in crate::sessions::all_profile_dirs() {

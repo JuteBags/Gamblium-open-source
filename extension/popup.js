@@ -237,6 +237,7 @@ async function sleepNow(scope, done) {
 // itself (the find bar, cut and paste in the page, developer tools) is a row that names its keys.
 const web = () => /^https?:/i.test(current?.url ?? '');
 const say = (text) => { $('menuSaid').textContent = text; };
+const browserTool = (tool) => { send({ type: 'native', request: { type: 'browser-tool', tool, after: 300 } }); };
 const keysOnly = (keys) => () => { say(`Press ${keys} on the page.`); return 'stay'; };
 const GO = {
   tab: () => chrome.tabs.create({}),
@@ -299,7 +300,12 @@ const GO = {
     return 'stay';
   },
   dashboard: () => openPage('ui/dashboard.html'),
-  devtools: keysOnly('Ctrl+Shift+I'),
+  // The browser's own tools: the helper presses their shortcut once this popup has closed (keys.rs).
+  devtools: () => browserTool('devtools'),
+  inspect: () => browserTool('inspect'),
+  console: () => browserTool('console'),
+  taskmanager: () => browserTool('task-manager'),
+  pentest: async () => { const t = (await chrome.tabs.query({ active: true, currentWindow: true }))[0]; send({ type: 'pentest-open', tabId: t?.id }); },
   sessions: () => openPage('ui/sessions.html'),
   security: () => openPage('ui/security.html'),
   ours: () => openPage('ui/settings.html'),
@@ -355,7 +361,7 @@ const MENU = [
   ['print', 'Print', 'Ctrl+P'],
   { label: 'Find and edit', icon: 'find', sub: [['find', 'Find…', 'Ctrl+F'], null, ['cut', 'Cut', 'Ctrl+X'], ['copy', 'Copy', 'Ctrl+C'], ['paste', 'Paste', 'Ctrl+V']] },
   { label: 'Save and share', icon: 'share', sub: [['save', 'Save page as…', 'Ctrl+S'], ['link', 'Copy link', ''], ['markdown', 'Copy as a Markdown link', '']] },
-  { label: 'More tools', icon: 'tools', sub: [['dashboard', 'Tabs and memory', 'Shift+Esc'], ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'], ['extensions', 'Extensions', ''], null, ['devtools', 'Developer tools', 'Ctrl+Shift+I']] },
+  { label: 'More tools', icon: 'tools', sub: [['dashboard', 'Tabs and memory', ''], ['taskmanager', 'Task manager', 'Shift+Esc'], ['pentest', 'Pentest', ''], ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'], ['extensions', 'Extensions', ''], null, ['devtools', 'Developer tools', 'Ctrl+Shift+I'], ['inspect', 'Inspect an element', 'Ctrl+Shift+C'], ['console', 'JavaScript console', 'Ctrl+Shift+J']] },
   null,
   { label: 'Gamblium', icon: 'ours', sub: [['dashboard', 'Tabs and memory', ''], ['security', 'Security', ''], ['ours', 'Gamblium settings', '']] },
   { label: 'Help', icon: 'help', sub: [['about', 'About Gamblium', ''], ['shortcuts', 'Keyboard shortcuts', '']] },
@@ -490,6 +496,22 @@ $('flyout').addEventListener('keydown', (e) => {
 });
 const zoomRow = document.querySelector('#viewMenu .zoom');
 $('menuRows').replaceChildren(...MENU.map((m) => (m === 'zoom' ? zoomRow : row(m))));
+// "Pop out video" heads the Menu while the tab in front has a video (owner, Nov 23 2026).
+(async () => {
+  const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!t || !/^https?:/.test(t.url || '')) return;
+  const asked = chrome.scripting.executeScript({ target: { tabId: t.id }, func: () => !!document.querySelector('video') }).catch(() => [null]);
+  const [r] = await Promise.race([asked, new Promise((ok) => setTimeout(() => ok([null]), 400))]);
+  if (!r || r.result !== true) return;
+  const { pipOut = [] } = await chrome.storage.session.get({ pipOut: [] }).catch(() => ({ pipOut: [] }));
+  const out = pipOut.includes(t.id);
+  const b = row([async () => {
+    const res = await chrome.runtime.sendMessage({ type: 'pip-toggle', tabId: t.id });
+    if (!res || res.ok === false) { say((res && res.error) || 'No video to pop out.'); return 'stay'; }
+  }, out ? 'Bring the video back' : 'Pop out video', 'Alt+P']);
+  b.querySelector('svg')?.replaceWith(icon(ICON.window));
+  $('menuRows').prepend(b, el('hr', {}));
+})();
 // A downloaded update: a banner at the very top of the popup as soon as it opens (owner: people
 // must see it); it replaces the line that used to head the Menu.
 showUpdateBanner(document.body).catch(() => {});

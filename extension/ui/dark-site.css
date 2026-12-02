@@ -1,0 +1,5 @@
+/* "Show this site dark" while the browser does not darken pages (right-click moon/sun, owner,
+   Dec 1 2026). The page is turned over, then pictures and videos are turned back so they keep
+   their colours. Registered only for the sites on the darken list, only with forced dark off. */
+html { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
+img, picture, video, canvas, iframe, embed, object, svg image { filter: invert(1) hue-rotate(180deg) !important; }

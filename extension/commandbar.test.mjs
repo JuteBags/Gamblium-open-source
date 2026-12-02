@@ -15,7 +15,8 @@ test('actions, tabs, an address or a search', () => {
   assert.equal(gm[0].tabId, 2);
   assert.equal(gm.at(-1).kind, 'search');
   assert.equal(suggest('github.com/rust-lang', tabs)[0].url, 'https://github.com/rust-lang');
-  assert.equal(suggest('pip', tabs).filter((l) => l.kind === 'action').length, 2);
+  const pip = suggest('pip', tabs).filter((l) => l.kind === 'action');
+  assert.deepEqual(pip.map((l) => l.id), ['pip-now', 'pip-off', 'pip-on']); // popping out now comes first
   const s = suggest('how tall is everest', tabs);
   assert.deepEqual([s.length, s[0].kind, s[0].query], [1, 'search', 'how tall is everest']);
   assert.ok(suggest('', tabs).every((l) => l.kind === 'action'));

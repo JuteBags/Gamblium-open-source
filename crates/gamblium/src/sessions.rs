@@ -18,15 +18,15 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Words that are commands, so no session may be called by them.
-const RESERVED: [&str; 25] = [
+const RESERVED: [&str; 26] = [
     "create", "new", "open", "show", "hide", "close", "stop", "list", "ls", "delete", "set", "help", "version", "open-url", "fork", "clone", "prepare-spare", "warm-up",
-    "rename", "main", "default", "open-set", "focus", "begin", "start-mode",
+    "rename", "main", "default", "open-set", "focus", "begin", "start-mode", "find",
 ];
 const NOTE: &str = "gamblium-session.json";
 // Web fonts off at the start; pictures are switched off by the extension
 // (`lean`), so that `full-reload` can bring them back for one page.
 const LEAN_PAGE_SWITCHES: [&str; 1] = ["--disable-remote-fonts"];
-const BROWSER_EXE: &str = "brave.exe";
+pub const BROWSER_EXE: &str = "brave.exe";
 
 pub const USAGE: &str = "\
 gamblium-cli: named browser sessions that work with no window
@@ -34,6 +34,9 @@ gamblium-cli: named browser sessions that work with no window
   gamblium-cli create <name> [--window] [proxy=<address>]
                                           a new session; it starts hidden
   gamblium-cli list                       every session and whether it runs
+  gamblium-cli find url=<text>            a tab by part of its address, in every
+                                          session: its session id and tab id
+                                          (q=<text> looks at titles too)
   gamblium-cli fork <new> [from=<session>] [--window]
                                           a new session with the sign-ins of
                                           <session> (default: your own
@@ -233,12 +236,18 @@ fn prune_unused() {
         let n = note(&e.dir);
         let running = pid_of(&e.dir).is_some();
         let made = n["createdAt"].as_u64().unwrap_or(0);
-        // A No session window leaves nothing behind: it is deleted once its browser has closed
-        // (Local State written as it ends), not kept.
+        // A No session window is not kept as a session once its browser has closed (Local State
+        // written as it ends). One that showed a website or a file is set aside for 14 days like
+        // any removed window, never deleted on the spot (Nov 28 2026: a used No session window was
+        // deleted for good by the next icon start, issue #2); one that showed nothing goes now.
         // Age first, then the lock: a brand-new window's lockfile is never opened (review 3, A19);
         // a start still being made (the launcher's mark, up to 120 s) counts as in use.
         if n["temp"] == true && now.saturating_sub(made) > 60_000 && !running && !crate::pack::in_use(&e.dir) {
-            let _ = fs::remove_dir_all(&e.dir);
+            if visited_anything(&e.dir) {
+                put_aside(&e.dir);
+            } else {
+                let _ = fs::remove_dir_all(&e.dir);
+            }
             continue;
         }
         if n["auto"] != true || running {
@@ -441,6 +450,114 @@ fn warm_up() -> Result<Value, String> {
     }
     let spare = prepare_spare().unwrap_or_else(|e| json!({ "error": e }));
     Ok(json!({ "ok": true, "warmed": warmed, "spare": spare }))
+}
+
+// ---- Links from other programs (owner, Nov 24 2026) -------------------------------
+// With Gamblium as the default browser, a link clicked in another program asks where to open:
+// the owner's own Gamblium, a session open in a window, a new session or a temporary window
+// (gamblium-app.exe --link shows the question; these two run behind it). Not on gamblium-cli: an
+// agent opening an address in a person's window still needs their yes there.
+
+/// A web address a link may bring: http or https, one piece, nothing a browser would take as a
+/// switch, nothing absurdly long.
+pub fn link_ok(url: &str) -> bool {
+    let low = url.to_ascii_lowercase();
+    (low.starts_with("http://") || low.starts_with("https://")) && url.len() <= 8192 && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// The file:// address of a PDF or web page on this computer that a person opened with Gamblium
+/// (Explorer, or a program such as an agent opening what it made; owner, Dec 1 2026): one piece,
+/// a .pdf / .htm / .html, and the file is there.
+pub fn file_link_ok(url: &str) -> bool {
+    let low = url.to_ascii_lowercase();
+    let path = low.split(['?', '#']).next().unwrap_or("");
+    low.starts_with("file:///")
+        && url.len() <= 8192
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+        && [".pdf", ".htm", ".html"].iter().any(|x| path.ends_with(x))
+        && url::Url::parse(url).ok().and_then(|u| u.to_file_path().ok()).is_some_and(|p| p.is_file())
+}
+
+/// Where a link may open, light enough to show at once: the owner's own Gamblium, and every
+/// person's session open in a window (agents' hidden browsers are not offered).
+pub fn link_options() -> Value {
+    let running = crate::procs::browsers(BROWSER_EXE);
+    let up = |dir: &Path| running.iter().any(|(_, d)| d.as_deref().is_some_and(|d| same(d, dir)));
+    let own = crate::install::profile_dir();
+    let mut out = vec![json!({ "id": "personal", "name": main_name().unwrap_or_else(|| "Personal".into()), "open": own.as_deref().is_some_and(up) })];
+    for e in entries() {
+        let n = note(&e.dir);
+        if n["person"] == true && n["test"] != true && n["hidden"] == false && up(&e.dir) {
+            out.push(json!({ "id": format!("session:{}", e.id), "name": n["name"].as_str().unwrap_or(&e.name), "open": true, "temp": n["temp"] == true }));
+        }
+    }
+    json!({ "ok": true, "options": out })
+}
+
+/// Opens `url` where the person chose: "personal", "session:<id>", "new" (a new session, kept)
+/// or "temp" (a window of no session, gone once closed). The choice is checked again now: a
+/// session closed while the question was up is started through the launcher with the address.
+pub fn open_link(choice: &str, url: &str) -> Result<Value, String> {
+    if !link_ok(url) && !file_link_ok(url) {
+        return Err("only web addresses (http, https) and PDF or web page files are opened from a link".into());
+    }
+    let urls = vec![url.to_owned()];
+    let browser = || crate::rebrand::copy_dir().map(|d| d.join(BROWSER_EXE)).filter(|p| p.is_file()).ok_or_else(|| "the Gamblium browser copy is missing (gamblium rebrand)".to_owned());
+    // A running browser takes the address as a new tab when started again on its folder.
+    let hand_over = |dir: &Path| -> Result<(), String> {
+        let mut args = vec![format!("--user-data-dir={}", dir.display())];
+        args.extend(urls.iter().cloned());
+        crate::launch::spawn_detached(&browser()?, &args).map(|_| ()).map_err(|e| e.to_string())
+    };
+    match choice {
+        "personal" => {
+            let own = crate::install::profile_dir().ok_or("LOCALAPPDATA is not set")?;
+            if pid_of(&own).is_some() {
+                hand_over(&own)?;
+            } else {
+                // Started as the shortcut starts it, with the address after "--" (a lone address
+                // would make the starter ask where to open it again).
+                let me = std::env::current_exe().map_err(|e| e.to_string())?;
+                let args: Vec<String> = std::iter::once("--".to_owned()).chain(urls.iter().cloned()).collect();
+                crate::launch::spawn_detached(&me.with_file_name("gamblium-app.exe"), &args).map_err(|e| e.to_string())?;
+            }
+            Ok(json!({ "ok": true, "opened": "personal" }))
+        }
+        "new" => fresh_window(&urls, false),
+        "temp" => neutral_window(&urls),
+        other => {
+            let id = other.strip_prefix("session:").ok_or("unknown choice")?;
+            let e = entries().into_iter().find(|e| e.id == id).ok_or("that session is gone")?;
+            if pid_of(&e.dir).is_some() {
+                hand_over(&e.dir)?;
+            } else {
+                launch_session(&e.dir, false, &urls)?;
+            }
+            Ok(json!({ "ok": true, "opened": row(&e.name, &e.dir) }))
+        }
+    }
+}
+
+/// A new session of the owner's, kept (a link's "New session"): "New session", "New session 2", ...
+fn fresh_window(urls: &[String], temp: bool) -> Result<Value, String> {
+    let taken: Vec<String> = entries().iter().map(|e| name_key(&e.name)).collect();
+    let name = (1..1000).map(|k| if k == 1 { "New session".to_owned() } else { format!("New session {k}") }).find(|n| !taken.contains(&name_key(n))).ok_or("too many new sessions")?;
+    let dir = match take_spare() {
+        Some((id, dir)) => {
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+            write_note(&dir, &json!({ "id": id, "name": name, "createdAt": at }));
+            dir
+        }
+        None => make_new(&name)?.1,
+    };
+    let mut n = note(&dir);
+    n["temp"] = json!(temp);
+    n["person"] = json!(true);
+    n["by"] = json!("link");
+    write_note(&dir, &n);
+    start_with(&dir, false, urls)?;
+    prepare_spare_soon();
+    Ok(json!({ "ok": true, "started": "new", "session": row(&name, &dir) }))
 }
 
 fn neutral_window(urls: &[String]) -> Result<Value, String> {
@@ -1573,6 +1690,37 @@ pub fn command(args: &[String]) -> Result<Value, String> {
         }
         "prepare-spare" => prepare_spare(),
         "warm-up" => warm_up(),
+        // A tab by its address (or title) across every session, in one call (ih-pm session, Nov 24
+        // 2026: `list` gave 20+ tabs a session). Read from `list`, so the same tabs are left out
+        // (private windows).
+        "find" => {
+            let q = args.iter().skip(1).find_map(|a| a.strip_prefix("url=").or_else(|| a.strip_prefix("q="))).map(str::to_lowercase).filter(|q| !q.is_empty());
+            let in_titles = args.iter().skip(1).any(|a| a.starts_with("q="));
+            let q = q.ok_or("find what? url=<part of the address> or q=<part of the address or title>")?;
+            let all = command(&["list".to_owned()])?;
+            let hit = |t: &Value| {
+                let url = t["url"].as_str().unwrap_or("").to_lowercase();
+                url.contains(&q) || (in_titles && t["title"].as_str().unwrap_or("").to_lowercase().contains(&q))
+            };
+            let mut found = Vec::new();
+            for s in all["sessions"].as_array().into_iter().flatten() {
+                for t in s["tabs"].as_array().into_iter().flatten().filter(|t| hit(t)) {
+                    let id = s["id"].as_str().unwrap_or("");
+                    let running = s["tabsFrom"] == "running browser";
+                    found.push(json!({
+                        "session": id, "name": s["name"], "state": s["state"], "tabId": t["id"], "url": t["url"], "title": t["title"], "asleep": t["asleep"],
+                        "use": if running { json!(format!("gamblium-cli {id} eval tab={} code=...", t["id"])) } else { json!(format!("gamblium-cli {id} tabs q={q}   (stopped: a command starts it, then its tabs have ids)")) },
+                    }));
+                }
+            }
+            for w in all["default"]["windows"].as_array().into_iter().flatten() {
+                for t in w["tabs"].as_array().into_iter().flatten().filter(|t| hit(t)) {
+                    found.push(json!({ "session": "default", "name": all["default"]["name"], "state": all["default"]["state"], "tabId": Value::Null, "url": t["url"], "title": t["title"],
+                        "use": "the owner's own Gamblium: commands do not go to it; open the address in a session: gamblium-cli open-url <session> <address>" }));
+                }
+            }
+            Ok(json!({ "ok": true, "query": q, "count": found.len(), "tabs": found }))
+        }
         "list" | "ls" => {
             // Reading changes nothing on disk (review, Nov 16 2026): clean-up and packing run when
             // Gamblium starts from its icon (begin).
@@ -1864,7 +2012,7 @@ pub fn command(args: &[String]) -> Result<Value, String> {
 /// From a terminal (an agent may be typing), a person's session's proxy and pictures are not
 /// changed: a proxy would send Work's traffic where the agent picked and restart it (review 6, D8).
 /// The owner changes them on the Sessions page, which goes through the helper, not here.
-pub fn cli_may(args: &[String]) -> Result<(), String> {
+pub fn cli_may(args: &[String]) -> Result<Option<Value>, String> {
     // An agent's command into a person's own window (Work), or a copy of it, needs the owner's
     // yes: org sessions are given to agents only with explicit permission (review 6, D2). Asked
     // like the settings permission (ui/permit.html?what=person), for a time the owner picks.
@@ -1878,9 +2026,10 @@ pub fn cli_may(args: &[String]) -> Result<(), String> {
         Some("open-url" | "focus" | "close") => args.get(1).cloned(),
         Some("open-set") => args.iter().skip(2).find_map(|a| a.strip_prefix("in=")).map(str::to_owned),
         // Gamblium's own status reads (host::PERSON_FREE_OPS) need no yes, as at the helper.
-        Some(first) if args.len() > 1 && !RESERVED.contains(&first.to_lowercase().as_str()) && !host::PERSON_FREE_OPS.contains(&args[1].as_str()) => Some(first.to_owned()),
+        Some(first) if args.len() > 1 && !RESERVED.contains(&first.to_lowercase().as_str()) && (!host::PERSON_FREE_OPS.contains(&args[1].as_str()) || args.iter().any(|a| a == "then")) => Some(first.to_owned()),
         _ => None,
     };
+    let mut granted: Option<Value> = None;
     if let Some(src) = into_person {
         if let Ok(e) = find(&src) {
             // An automatic check removes the session it made.
@@ -1889,7 +2038,9 @@ pub fn cli_may(args: &[String]) -> Result<(), String> {
             if is_person(&e.dir) && !own_test_cleanup {
                 let now = crate::permit::now();
                 let mut state = crate::permit::load();
-                if !crate::permit::allowed(&state, "person", now) {
+                if crate::permit::allowed(&state, "person", now) {
+                    granted = Some(crate::permit::lasting(&state, "person", now));
+                } else {
                     // An automatic check's session: refused the same, without leaving a question.
                     if note(&e.dir)["test"] == true {
                         return Err(format!("'{}' is a person's own session: an agent works in it only with their yes", e.name));
@@ -1900,15 +2051,21 @@ pub fn cli_may(args: &[String]) -> Result<(), String> {
                     let show = crate::permit::ask(&mut state, "person", "agent commands", &host::profile_label(&e.dir.to_string_lossy()), now)?;
                     crate::permit::save(&state)?;
                     let mut shown = false;
-                    if show && pid_of(&e.dir).is_some() {
-                        host::show_in_profile(&e.dir, "ui/permit.html?what=person");
+                    // A dialog on top of every window (dialog.rs); the question page if none can start.
+                    let dialog = show && crate::dialog::start("person");
+                    if dialog {
                         shown = true;
+                    } else {
+                        if show && pid_of(&e.dir).is_some() {
+                            host::show_in_profile(&e.dir, "ui/permit.html?what=person");
+                            shown = true;
+                        }
+                        if show && host::users_gamblium_is_open() {
+                            host::show_in_users_gamblium("ui/permit.html?what=person");
+                            shown = true;
+                        }
                     }
-                    if show && host::users_gamblium_is_open() {
-                        host::show_in_users_gamblium("ui/permit.html?what=person");
-                        shown = true;
-                    }
-                    let where_ = if shown { "The question is shown in Gamblium" } else { "Allow it in Gamblium: Settings > Agents may work in your own session windows" };
+                    let where_ = if dialog { "The question is on your screen" } else if shown { "The question is shown in Gamblium" } else { "Allow it in Gamblium: Settings > Agents may work in your own session windows" };
                     return Err(format!("'{}' is a person's own session: an agent works in it only with their yes. {where_}; try again once allowed", e.name));
                 }
             }
@@ -1932,7 +2089,7 @@ pub fn cli_may(args: &[String]) -> Result<(), String> {
             return Err(format!("'{}' is a person's session: its proxy and pictures are changed on the Sessions page in Gamblium, not from a terminal", args[1]));
         }
     }
-    Ok(())
+    Ok(granted)
 }
 
 /// Runs one `gamblium-cli` command line and returns the exit code.
@@ -1946,16 +2103,86 @@ pub fn run(args: &[String]) -> i32 {
             println!("gamblium-cli {}", env!("CARGO_PKG_VERSION"));
             0
         }
-        Some(_) => match cli_may(args).and_then(|_| command(args)) {
-            Ok(answer) => {
-                println!("{}", serde_json::to_string_pretty(&answer).unwrap());
-                if answer["ok"] == false { 1 } else { 0 }
+        Some(_) => {
+            // wait-allow=<seconds>: a command refused for want of the person's yes waits for their
+            // answer instead of failing at once (ih-pm session, Nov 30 2026: "I had to guess when to retry").
+            let wait = args.iter().find_map(|a| a.strip_prefix("wait-allow=")).map(|v| v.parse::<u64>().map_err(|_| "wait-allow= takes seconds".to_owned()));
+            let wait = match wait.transpose() {
+                Ok(w) => w.map(|w| w.min(600)),
+                Err(e) => {
+                    println!("{}", json!({ "ok": false, "error": e }));
+                    return 1;
+                }
+            };
+            let args: Vec<String> = args.iter().filter(|a| !a.starts_with("wait-allow=")).cloned().collect();
+            let args = &args[..];
+            let mut first = cli_may(args);
+            if let (Err(e), Some(secs)) = (&first, wait) {
+                if e.contains("only with their yes") {
+                    first = match wait_for_person(secs) {
+                        Some(true) => cli_may(args),
+                        Some(false) => Err(format!("{e}. The person did not allow it")),
+                        None => Err(format!("{e}. No answer within {secs} s")),
+                    };
+                }
             }
-            Err(e) => {
-                println!("{}", json!({ "ok": false, "error": e }));
-                1
+            match first.map_err(|e| if wait.is_none() && e.contains("only with their yes") { format!("{e} (the question stays open 5 minutes; add wait-allow=<seconds> to wait for the answer)") } else { e }).and_then(|granted| command(args).map(|a| (a, granted))) {
+                Ok((mut answer, granted)) => {
+                    // Allowed by the person's yes: how long it still lasts (ih-pm session, Nov 24 2026).
+                    if let (Some(g), Some(obj)) = (granted.filter(|g| !g.is_null()), answer.as_object_mut()) {
+                        obj.insert("permission".into(), g);
+                    }
+                    println!("{}", serde_json::to_string_pretty(&answer).unwrap());
+                    if answer["ok"] == false { 1 } else { 0 }
+                }
+                Err(e) => {
+                    println!("{}", json!({ "ok": false, "error": e }));
+                    1
+                }
             }
-        },
+        }
+    }
+}
+
+/// Waits for the person's answer to the "person" question: Some(true) allowed, Some(false) the
+/// question was settled without a yes (Don't allow, closed, timed out), None still open after `secs`.
+fn wait_for_person(secs: u64) -> Option<bool> {
+    wait_for_answer(crate::permit::load, secs)
+}
+
+fn wait_for_answer(load: impl Fn() -> Value, secs: u64) -> Option<bool> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        let now = crate::permit::now();
+        let state = load();
+        if crate::permit::allowed(&state, "person", now) {
+            return Some(true);
+        }
+        if !crate::permit::asks(&state, now).iter().any(|a| a["what"] == "person") {
+            return Some(false);
+        }
+        if std::time::Instant::now() >= end {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+#[cfg(test)]
+mod wait_allow_tests {
+    use super::*;
+
+    #[test]
+    fn waiting_ends_with_the_persons_answer() {
+        let now = crate::permit::now();
+        let mut asked = json!({});
+        crate::permit::ask(&mut asked, "person", "agent commands", "Work", now).unwrap();
+        assert_eq!(wait_for_answer(|| asked.clone(), 0), None, "still open: no answer yet");
+        let mut yes = asked.clone();
+        crate::permit::grant(&mut yes, "person", 30, now).unwrap();
+        assert_eq!(wait_for_answer(|| yes.clone(), 5), Some(true));
+        // "Don't allow" removes the question with no yes kept.
+        assert_eq!(wait_for_answer(|| json!({ "asks": [] }), 5), Some(false));
     }
 }
 
@@ -1978,11 +2205,71 @@ mod prune_tests {
         // No createdAt (made before it was noted): kept.
         assert!(!unused_window(&json!({ "auto": true }), false, false, now));
     }
+
+    /// The clean-up sets a closed No session window aside instead of deleting it when this says
+    /// it was used: a website in its history, a packed profile, or anything that cannot be read.
+    #[test]
+    fn a_window_that_showed_a_website_counts_as_used() {
+        let dir = std::env::temp_dir().join(format!("gamblium-visited-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // Never started: nothing to keep.
+        assert!(!visited_anything(&dir));
+        // A profile with no history file: something unexpected, kept.
+        fs::create_dir_all(dir.join("Default")).unwrap();
+        assert!(visited_anything(&dir));
+        // New tab pages only: nothing to keep.
+        let history = dir.join("Default").join("History");
+        let db = rusqlite::Connection::open(&history).unwrap();
+        db.execute_batch("CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT); INSERT INTO urls (url) VALUES ('chrome://newtab/');").unwrap();
+        drop(db);
+        assert!(!visited_anything(&dir));
+        // A website: kept.
+        let db = rusqlite::Connection::open(&history).unwrap();
+        db.execute("INSERT INTO urls (url) VALUES ('https://mail.google.com/')", []).unwrap();
+        drop(db);
+        assert!(visited_anything(&dir));
+        // A packed profile: its history is inside the pack, kept.
+        fs::remove_dir_all(dir.join("Default")).unwrap();
+        fs::write(dir.join("profile.tar.zst"), b"").unwrap();
+        assert!(visited_anything(&dir));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_is_only_a_web_address() {
+        assert!(link_ok("https://meet.google.com/abc-defg-hij"));
+        assert!(link_ok("HTTP://example.com/a?b=c#d"));
+        for bad in ["javascript:alert(1)", "file:///C:/x", "--headless https://x.com", "https://a.com b", "https://a.com
+--x", "ftp://x.com", ""] {
+            assert!(!link_ok(bad), "{bad}");
+        }
+        assert!(!link_ok(&format!("https://x.com/{}", "a".repeat(9000))));
+    }
+
+    #[test]
+    fn a_file_link_is_a_pdf_or_web_page_that_is_there() {
+        let dir = std::env::temp_dir().join(format!("gamblium-filelink-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for f in ["a.pdf", "b.HTML", "c.htm", "d.exe", "e.txt"] {
+            fs::write(dir.join(f), "x").unwrap();
+        }
+        let url = |f: &str| url::Url::from_file_path(dir.join(f)).unwrap().to_string();
+        for good in ["a.pdf", "b.HTML", "c.htm"] {
+            assert!(file_link_ok(&url(good)), "{good}");
+        }
+        for bad in ["d.exe", "e.txt", "missing.pdf"] {
+            assert!(!file_link_ok(&url(bad)), "{bad}");
+        }
+        assert!(!file_link_ok("https://x.com/a.pdf"));
+        assert!(!file_link_ok(&format!("{} --headless", url("a.pdf"))));
+        fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn names_are_plain_words_and_never_a_command() {
