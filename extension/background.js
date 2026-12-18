@@ -1,5 +1,6 @@
 import { discardTab } from "./discard.js";
 import { volumeLevel, volumeInPage } from "./volume.js";
+import { mediaSite, hasSignIn } from "./mediasite.js";
 import { cpuLimitValue, cpuPlan, cpuChanges, hostOf as siteOf } from "./cpulimit.js";
 import { WATCH_MAX, dueWatches, makeWatch, afterCheck } from "./watch.js";
 import {
@@ -1432,15 +1433,6 @@ async function ocrImage(url, { credentials = "include" } = {}) {
 }
 
 // ---- Media saver (crates/gamblium/src/media.rs) ------------------------------------------
-// The site a sign-in belongs to, as the helper names it (media.rs site_of).
-function mediaSite(url) {
-  let host = "";
-  try { host = new URL(url).hostname.toLowerCase(); } catch { return ""; }
-  if (/^[\d.]+$/.test(host) || host.includes(":")) return host;
-  const p = host.split(".");
-  if (p.length >= 3 && ["co", "com", "org", "net", "ac", "gov"].includes(p[p.length - 2])) return p.slice(-3).join(".");
-  return p.slice(-2).join(".");
-}
 // Sites whose sign-in the person allowed for every save ("always"); asked once per site.
 const mediaAlways = async () => (await chrome.storage.local.get({ mediaLogins: {} })).mediaLogins || {};
 async function mediaCookies(url) {
@@ -1480,7 +1472,7 @@ async function mediaLoginState(url) {
   const site = mediaSite(url);
   const always = !!(await mediaAlways())[site];
   const cookies = await mediaCookies(url);
-  return { ok: true, site, signedIn: cookies.length > 0, always };
+  return { ok: true, site, signedIn: hasSignIn(site, cookies), always };
 }
 // login: "once" (this save), "always" (and every later one, kept sealed by the helper), or
 // absent: the site's "always" decides.

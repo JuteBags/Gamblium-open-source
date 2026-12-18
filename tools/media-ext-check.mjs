@@ -69,6 +69,16 @@ try {
   const list = await send({ type: 'dl-list' }).catch(() => null);
   const logins = await send({ type: 'media-logins' });
   check('the site is listed among kept sign-ins', (logins.sites || []).includes('127.0.0.1'), JSON.stringify(logins));
+  // A real site that sets cookies for every visitor (YouTube): visiting is not signing in.
+  if (!process.argv.includes('--offline')) {
+    const yt = await browser.newPage();
+    await yt.goto('https://www.youtube.com/', { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+    await sleep(3000);
+    const names = await ui.evaluate(async () => (await chrome.cookies.getAll({ domain: 'youtube.com' })).map((c) => c.name));
+    const yst = await send({ type: 'media-login-state', url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw' });
+    check('YouTube\'s visitor cookies are not a sign-in', names.length > 0 && yst.signedIn === false, `${names.length} cookies: ${names.slice(0, 5).join(', ')}`);
+    await yt.close();
+  }
   await send({ type: 'media-login-forget', site: '127.0.0.1' });
   const after = await send({ type: 'media-logins' });
   st = await send({ type: 'media-login-state', url: url(4) });
