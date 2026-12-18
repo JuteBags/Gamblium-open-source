@@ -755,6 +755,11 @@ pub fn default_user_data_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(r"BraveSoftware\Brave-Browser\User Data"))
 }
 
+/// Gamblium's own profile: the owner's "Personal", opened by the Gamblium icon.
+pub fn own_user_data_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(r"Gamblium\User Data"))
+}
+
 pub fn agent_user_data_dir() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(r"Gamblium\agent-profile"))
 }

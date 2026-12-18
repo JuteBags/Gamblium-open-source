@@ -370,9 +370,14 @@ struct LaunchArgs {
     /// JSON file {name, local_state, preferences, args} laid over the preset. Repeatable.
     #[arg(long)]
     preset_file: Vec<PathBuf>,
-    /// Use this profile folder instead of Brave's default one.
+    /// Use this profile folder. Without it: Gamblium's own profile (`Gamblium\User Data`), the one
+    /// the Gamblium icon opens.
     #[arg(long, conflicts_with = "pentest")]
     user_data_dir: Option<PathBuf>,
+    /// Start on Brave's OWN profile (BraveSoftware\User Data) instead of Gamblium's. Changes that
+    /// profile's settings; never needed for normal use.
+    #[arg(long, conflicts_with_all = ["user_data_dir", "agent", "pentest"])]
+    brave_profile: bool,
     /// Use the separate agent profile (its own folder, safe to drive by automation).
     #[arg(long, conflicts_with = "pentest")]
     agent: bool,
@@ -1644,7 +1649,9 @@ fn run_launch(mut a: LaunchArgs) -> Result<(), String> {
     if !brave.is_file() {
         return Err(format!("no browser to start: this Gamblium has none of its own (run `gamblium install` from the full package) and Brave is not installed at {}", brave.display()));
     }
-    // None = Brave's default folder, which Brave finds by itself.
+    // None = Brave's default folder, which Brave finds by itself: only with --brave-profile.
+    // A bare `gamblium launch` opened the owner's Brave profile with Gamblium's browser (Dec 18
+    // 2026, while reopening windows after an install): it now means Gamblium's own profile.
     // --agent with --user-data-dir: an agent profile in a folder of the caller's choosing.
     let custom_dir = if a.user_data_dir.is_some() {
         a.user_data_dir.clone()
@@ -1652,8 +1659,10 @@ fn run_launch(mut a: LaunchArgs) -> Result<(), String> {
         Some(launch::agent_user_data_dir().ok_or("LOCALAPPDATA is not set")?)
     } else if a.pentest {
         Some(launch::pentest_user_data_dir().ok_or("LOCALAPPDATA is not set")?)
+    } else if a.brave_profile {
+        None
     } else {
-        a.user_data_dir
+        Some(launch::own_user_data_dir().ok_or("LOCALAPPDATA is not set")?)
     };
     let new_folder = custom_dir.as_deref().is_some_and(launch::is_new_profile_folder);
     if new_folder && !dry_run {
