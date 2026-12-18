@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macros · Gamblium</title>
+<link rel="icon" href="icons/icon-32.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<script src="scheme.js"></script>
+<script src="../content/menu.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <img class="mark" alt="" width="22" height="22">
+  <span class="product">Gamblium</span>
+  <nav aria-label="Gamblium pages">
+    <a href="dashboard.html">Tabs and memory</a>
+    <a href="sessions.html">Sessions</a>
+    <a href="downloads.html">Downloads</a>
+    <a href="history.html">History</a>
+    <a href="security.html">Security</a>
+    <a href="settings.html">Settings</a>
+  </nav>
+</header>
+
+<!-- Macros (owner, Dec 18 2026): steps recorded on a page, kept, replayed or run on a schedule.
+     The page answers "what can I replay, and did it work last time?". ?demo, ?demo=draft|run|fail|empty -->
+<main class="page mx">
+  <div class="title">
+    <div class="titlerow">
+      <h1>Macros</h1>
+      <p class="lead" id="howto">To record one, open the page to start from, then Gamblium menu › Macros › Record steps on this page.</p>
+    </div>
+  </div>
+
+  <div id="said" class="notice" role="status" hidden></div>
+
+  <!-- A recording just stopped: name it, drop wrong steps, keep it. -->
+  <section class="panel draft" id="draft" aria-labelledby="draftTitle" hidden>
+    <h2 id="draftTitle">New macro</h2>
+    <form id="draftForm" autocomplete="off">
+      <label for="draftName">Name</label>
+      <input type="text" id="draftName" maxlength="80" spellcheck="false">
+      <p class="stephead">Steps <span class="n num" id="draftCount"></span> <span class="hint">Remove any step that was a mistake.</span></p>
+      <ol class="steps" id="draftSteps"></ol>
+      <div class="btns">
+        <button type="button" class="quiet" id="draftDrop">Discard</button>
+        <span class="grow"></span>
+        <button type="submit" class="primary" id="draftSave">Save macro</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel mlist" aria-labelledby="listTitle">
+    <h2 id="listTitle">Saved <span class="n num" id="count"></span></h2>
+    <ul class="macros" id="list"></ul>
+    <p class="empty" id="none" hidden>No macros yet. Open a page, then Gamblium menu › Macros › Record steps on this page.</p>
+    <div class="blockerr" id="down" role="alert" hidden><span id="downText"></span> <button type="button" class="quiet" id="retry">Try again</button></div>
+  </section>
+</main>
+<script type="module" src="macros.js"></script>
+</body>
+</html>
