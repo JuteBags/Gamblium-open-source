@@ -77,7 +77,7 @@ test('the memory bar is a share of the largest tab', () => {
 
 test('process types get plain names and go largest first', () => {
   const rows = kindRows({ browser: { processes: 1, memoryMb: 120, cpuPct: 1.2 }, renderer: { processes: 9, memoryMb: 900, cpuPct: 2 }, odd: { processes: 1, memoryMb: 5, cpuPct: 0 } });
-  assert.deepEqual(rows.map((r) => r.name), ['Pages', 'The browser itself', 'odd']);
+  assert.deepEqual(rows.map((r) => r.name), ['Pages', 'Browser', 'odd']);
   assert.equal(kindRows({ 'utility:NetworkService': { processes: 1, memoryMb: 30, cpuPct: 0 } })[0].name, 'Network');
   assert.equal(kindRows({ 'utility:VideoCaptureService': { processes: 1, memoryMb: 30, cpuPct: 0 } })[0].name, 'Video capture service');
   assert.deepEqual(reasonRows({ pinned: 1, visible: 2, odd: 1 }).map((r) => r.label), ['Showing in a window', 'odd', 'Pinned']);
@@ -189,12 +189,12 @@ test('tab filter: every word, any order, one state', async () => {
   assert.equal(filterTabs(rows).length, 3);
 });
 
-test('memory map: largest first, tabs without a figure still get a block', async () => {
+test('memory map: largest first; a tab with no figure gets no block unless asleep or nothing has one', async () => {
   const { mapBlocks } = await import('./pages-logic.js');
   const blocks = mapBlocks([
-    { tabId: 1, memoryMb: 100 }, { tabId: 2, memoryMb: 700 }, { tabId: 3, memoryMb: null }, { tabId: 4, memoryMb: 200 },
+    { tabId: 1, memoryMb: 100 }, { tabId: 2, memoryMb: 700 }, { tabId: 3, memoryMb: null }, { tabId: 4, memoryMb: 200 }, { tabId: 5, memoryMb: null, state: 'asleep' },
   ]);
-  assert.deepEqual(blocks.map((b) => b.row.tabId), [2, 4, 1, 3]);
+  assert.deepEqual(blocks.map((b) => b.row.tabId), [2, 4, 1, 5]);
   assert.deepEqual(blocks.map((b) => b.wide), [true, true, true, false]);
   assert.ok(blocks[3].grow > 0 && blocks[3].grow < blocks[2].grow);
   assert.deepEqual(mapBlocks([{ tabId: 9, memoryMb: null }]).map((b) => [b.grow, b.wide]), [[1, false]]);

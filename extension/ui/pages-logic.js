@@ -155,7 +155,7 @@ export function meterPct(value, max) {
 
 // The helper's process types (crates/gamblium/src/procs.rs, classify).
 const KIND_NAMES = {
-  browser: 'The browser itself',
+  browser: 'Browser',
   renderer: 'Pages',
   extension: 'Extensions',
   gpu: 'Graphics',
@@ -164,7 +164,7 @@ const KIND_NAMES = {
   'utility:AudioService': 'Audio',
   'utility:StorageService': 'Storage',
   'crashpad-handler': 'Crash reporter',
-  other: 'Programs the browser started',
+  other: 'Helpers',
 };
 
 export function kindName(kind) {
@@ -460,7 +460,11 @@ export function mapBlocks(rows) {
   const known = rows.filter((r) => r.memoryMb > 0);
   const total = known.reduce((sum, r) => sum + r.memoryMb, 0);
   const floor = total ? Math.max(total * 0.012, 1) : 1;
-  return [...rows]
+  // A tab with no reading (the browser's own pages) gets no block: empty tiles looked like a strip that
+  // failed to load (critique). Asleep tabs keep theirs, their colour says something; with no readings
+  // at all (no helper) every tab keeps its block.
+  const shown = known.length ? rows.filter((r) => r.memoryMb > 0 || r.state === 'asleep') : rows;
+  return [...shown]
     .sort((a, b) => (b.memoryMb || 0) - (a.memoryMb || 0))
     .map((row) => {
       const grow = Math.max(row.memoryMb || 0, floor);
