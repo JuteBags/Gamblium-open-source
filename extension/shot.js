@@ -58,7 +58,7 @@ export function partsForScroller(from, to, view, maxScroll) {
 // background test window, 105 s for the first part. Each command gets a limit instead, and the
 // debugger is let go either way, so the next try is not refused as "already attached".
 export const COMMAND_LIMIT_MS = 20000;
-async function withDebugger(tabId, work) {
+export async function withDebugger(tabId, work) {
   const target = { tabId };
   await chrome.debugger.attach(target, "1.3");
   const limited = (method, params = {}) => {
