@@ -1,0 +1,17 @@
+# The media saver's tools, pinned (owner, Dec 18 2026: "pin it to our installer" so every install
+# of a Gamblium version runs the same, tested tools). tools/fetch-media-tools.mjs fetches each one
+# and refuses it unless its SHA-256 matches; the release workflow puts them in the package's media\.
+# To move a version: change the line, run tools/media-check.mjs and a real save, then release.
+
+# yt-dlp: version and SHA-256 of its yt-dlp.exe (checked against the release's SHA2-256SUMS).
+yt-dlp 2026.12.12 4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6
+
+# QuickJS-NG: only when YouTube needs a JavaScript runtime (media.rs needs_js), about 20 s a page.
+qjs v0.18.0 ff03398d74ea6e6bd3a8e58058f7003225abcac229d7d57775b7aaae812a49c7
+
+# The small ffmpeg (no encoders, LGPL), built by .github/workflows/media-tools.yml and kept on the
+# media-tools branch at this commit.
+ffmpeg 8.1.4
+media-tools-commit 45e85f88dffde9b5d9bb9adecf9cc7097109065a
+ffmpeg.exe 49744e31f2f8462efba466f813a770f68a0042140fc3b85e60e5cf3e02bbdfcd
+ffprobe.exe ae09be717b3b253f5289094d7bb5726dbbb915dbace0c9275310a4b0d9aa9c19

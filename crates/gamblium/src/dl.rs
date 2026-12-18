@@ -450,6 +450,11 @@ pub fn resume(id: &str) -> Result<Value, String> {
     if state["state"].as_str() == Some("done") {
         return Ok(json!({ "id": id, "skipped": "already finished" }));
     }
+    // A media save (media.rs) continues with yt-dlp, which picks up its own part files.
+    if asked["kind"].as_str() == Some("media") {
+        crate::media::run_detached(id)?;
+        return Ok(json!({ "id": id, "resumed": true }));
+    }
     let args: Vec<String> = asked["args"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let cookie = if asked["cookie"].as_bool() == Some(true) {
         let until = asked["cookieUntil"].as_u64().ok_or("the login for this download was not stored; start it again from the page")?;
