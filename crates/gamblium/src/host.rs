@@ -758,7 +758,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         // person allowed their sign-in for it; remember: keep them sealed for that site ("always").
         "media-info" => {
             let url = text(req, "url")?;
-            crate::media::info(url, req["cookies"].as_array().map(|a| a.as_slice()), req["remember"].as_bool().unwrap_or(false))
+            crate::media::info(url, req["cookies"].as_array().map(|a| a.as_slice()), req["remember"].as_bool().unwrap_or(false), req["referer"].as_str(), req["title"].as_str())
         }
         "media-get" => {
             let profile = profile_of(browser_pid).map(std::path::PathBuf::from).or_else(crate::launch::default_user_data_dir);

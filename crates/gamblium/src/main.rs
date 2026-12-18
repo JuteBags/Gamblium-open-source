@@ -930,7 +930,7 @@ fn main() {
         Cmd::Media { what, arg, quality } => {
             let out: Result<serde_json::Value, String> = match (what.as_str(), arg.as_deref()) {
                 ("run", Some(id)) => media::run(id).map(|_| serde_json::json!({ "ok": true })),
-                ("info", Some(url)) => media::info(url, None, false),
+                ("info", Some(url)) => media::info(url, None, false, None, None),
                 ("get", Some(url)) => {
                     let q = quality.as_deref().unwrap_or("best");
                     let q = q.parse::<u64>().map(serde_json::Value::from).unwrap_or_else(|_| serde_json::json!(q));

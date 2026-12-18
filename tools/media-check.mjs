@@ -31,10 +31,17 @@ function helper(req) {
 }
 
 const SECRET = randomBytes(12).toString('hex');
+let PAGE = '';
 const video = randomBytes(700 * 1024);
 const site = await new Promise((r) => {
   const s = http.createServer((q, res) => {
     const ok = (q.headers.cookie || '').includes(`session=${SECRET}`);
+    // A stream the page played (stream capture): handed out only with the page as referer.
+    if (q.url.startsWith('/media/played.mp4')) {
+      if (q.headers.referer !== PAGE) { res.writeHead(403); return res.end('play it on the page'); }
+      res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': video.length });
+      return res.end(video);
+    }
     if (q.url.startsWith('/media/clip.mp4')) {
       if (!ok) { res.writeHead(403); return res.end('sign in first'); }
       res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': video.length });
@@ -44,6 +51,8 @@ const site = await new Promise((r) => {
   }).listen(0, '127.0.0.1', () => r(s));
 });
 const url = `http://127.0.0.1:${site.address().port}/media/clip.mp4`;
+PAGE = `http://127.0.0.1:${site.address().port}/watch?v=1`;
+const played = `http://127.0.0.1:${site.address().port}/media/played.mp4`;
 const cookies = [{ domain: '127.0.0.1', hostOnly: true, name: 'session', value: SECRET, path: '/', secure: false, expirationDate: Date.now() / 1000 + 3600 }];
 const LA = process.env.LOCALAPPDATA;
 const dlDir = path.join(LA, 'Gamblium', 'downloads');
@@ -85,6 +94,14 @@ try {
   r = await helper({ type: 'media-get', url, quality: 'best' });
   s = await waitDone(r.download); saved.push(s.path);
   check('a later save works with no cookies sent', s.state === 'done' && same(s.path), s.error || '');
+  // A captured stream: sent with its page as referer and named after the tab.
+  r = await helper({ type: 'media-info', url: played });
+  check('a played stream without its page is refused', r.ok === false, r.error);
+  r = await helper({ type: 'media-info', url: played, referer: PAGE, title: 'My film: part 1/2' });
+  check('with its page as referer it is read, titled after the tab', r.ok !== false && r.title === 'My film part 1 2', JSON.stringify(r).slice(0, 140));
+  r = await helper({ type: 'media-get', url: played, referer: PAGE, title: 'My film: part 1/2', quality: 'best' });
+  s = await waitDone(r.download); saved.push(s.path);
+  check('saved whole under the tab\'s title', s.state === 'done' && same(s.path) && path.basename(s.path) === 'My film part 1 2.mp4', s.path ? path.basename(s.path) : s.error);
   const f = await helper({ type: 'media-login-forget', site: '127.0.0.1' });
   r = await helper({ type: 'media-info', url });
   check('forgotten: refused again', f.forgotten === true && r.ok === false, r.error);

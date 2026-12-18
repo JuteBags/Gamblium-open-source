@@ -4,6 +4,7 @@ import { mediaSite, hasSignIn } from "./mediasite.js";
 import { cleanSteps, replaySteps, macroName, macroError, MACRO_MAX_STEPS } from "./macro.js";
 import { cpuLimitValue, cpuPlan, cpuChanges, hostOf as siteOf } from "./cpulimit.js";
 import { WATCH_MAX, dueWatches, makeWatch, afterCheck } from "./watch.js";
+import { STREAM_PATTERNS, addStream, streamCandidates } from "./streams.js";
 import {
   DEFAULTS, effectiveDelaySec, freezeReason, hostOf, isAllowlisted, keepReason, lightSiteMatches, menuInkOfTheme, schemeOfTheme, tabsToFreeze, nextFreezeDue, holdForLoading,
   sleepPlan, tabsToSleep, tabsToWake, tempOf, MAX_TEMP, trimPlan, trimWaiting, restoredToSleep,
@@ -1494,11 +1495,64 @@ async function mediaWithLogin(msg) {
   if (use) req.cookies = await mediaCookies(url);
   return req;
 }
-async function mediaInfo(msg) {
-  return native({ type: "media-info", ...(await mediaWithLogin(msg)) });
+// Stream capture (streams.js): the playlists each tab played, kept for the saver. Only playlist
+// addresses wake the worker. A page's own new document starts a fresh list.
+const pageStreams = new Map(); // tabId -> [{ url, at }]
+const pageStreamsLoaded = chrome.storage.session.get({ pageStreams: {} }).then((r) => {
+  for (const [k, v] of Object.entries(r.pageStreams || {})) if (!pageStreams.has(Number(k))) pageStreams.set(Number(k), v);
+}).catch(() => {});
+const savePageStreams = () => chrome.storage.session.set({ pageStreams: Object.fromEntries(pageStreams) }).catch(() => {});
+chrome.webRequest.onBeforeRequest.addListener((d) => {
+  if (d.tabId < 0) return;
+  void pageStreamsLoaded.then(() => {
+    const before = pageStreams.get(d.tabId);
+    const after = addStream(before, d.url, Date.now());
+    if (after !== before) pageStreams.set(d.tabId, after), savePageStreams();
+  });
+}, { urls: STREAM_PATTERNS, types: ["xmlhttprequest", "media", "other"] });
+chrome.webNavigation.onCommitted.addListener((d) => {
+  if (d.frameId === 0 && pageStreams.delete(d.tabId)) savePageStreams();
+});
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (pageStreams.delete(tabId)) savePageStreams();
+});
+// The stream a page's save uses, once its address alone gave nothing: "<tab> <page address>".
+const mediaStreamOf = new Map();
+
+// A request for one captured stream: the page as referer, the tab's title as the name, the
+// cookies the browser itself would send to that address (only with the person's yes for the
+// page's site), and never kept as an "always" sign-in.
+async function streamRequest(msg, stream, tab) {
+  const page = await mediaWithLogin({ ...msg, login: msg.login === "always" ? "once" : msg.login });
+  const req = { url: stream, referer: String(msg.url || ""), title: tab?.title || "", remember: false };
+  if (page.cookies) req.cookies = await chrome.cookies.getAll({ url: stream }).catch(() => []);
+  return req;
 }
-async function mediaGet(msg) {
+async function mediaInfo(msg, sender) {
+  const first = await native({ type: "media-info", ...(await mediaWithLogin(msg)) });
+  const tabId = sender?.tab?.id;
+  if (!first || first.ok !== false || typeof tabId !== "number" || /protected \(DRM\)/.test(first.error || "")) return first;
+  await pageStreamsLoaded;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  for (const s of streamCandidates(pageStreams.get(tabId))) {
+    const r = await native({ type: "media-info", ...(await streamRequest(msg, s.url, tab)) });
+    if (r && r.ok !== false) {
+      mediaStreamOf.set(`${tabId} ${msg.url}`, s.url);
+      return { ...r, fromStream: true };
+    }
+    // An encrypted stream: say so rather than "nothing found".
+    if (/protected \(DRM\)/.test(r?.error || "")) return r;
+  }
+  return first;
+}
+async function mediaGet(msg, sender) {
   const q = msg.quality === "audio" || msg.quality === "best" ? msg.quality : Number(msg.quality) || "best";
+  const tabId = sender?.tab?.id;
+  const stream = typeof tabId === "number" && mediaStreamOf.get(`${tabId} ${msg.url}`);
+  if (stream) {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    return native({ type: "media-get", ...(await streamRequest(msg, stream, tab)), quality: q, lyrics: false });
+  }
   return native({ type: "media-get", ...(await mediaWithLogin(msg)), quality: q, lyrics: !!msg.lyrics });
 }
 async function mediaForget(site) {
@@ -3912,8 +3966,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "media-ticket" ? Promise.resolve(mediaTicket(_sender, String(msg.url || "")))
     : msg.type === "media-login-state" || msg.type === "media-info" || msg.type === "media-get" ? mediaAllowed(msg, _sender).then((ok) => !ok ? { ok: false, error: "Open this from Gamblium's right-click menu on the video." }
         : msg.type === "media-login-state" ? mediaLoginState(String(msg.url || ""))
-        : msg.type === "media-info" ? mediaInfo(msg)
-        : mediaGet(msg))
+        : msg.type === "media-info" ? mediaInfo(msg, _sender)
+        : mediaGet(msg, _sender))
     : msg.type === "media-logins" ? Promise.all([mediaAlways(), native({ type: "media-logins" })]).then(([a, n]) => ({ ok: true, sites: [...new Set([...Object.keys(a), ...(n?.sites || [])])].sort() }))
     : msg.type === "media-login-forget" ? mediaForget(String(msg.site || ""))
     : msg.type === "ocr-image" ? ocrImage(msg.url)
