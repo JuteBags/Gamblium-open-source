@@ -62,7 +62,7 @@ try {
   const src = `http://localhost:${other.address().port}/p.png`;
   const f = await ui.evaluate((url) => chrome.runtime.sendMessage({ type: 'ocr-image', url }), src);
   check('the picture file is fetched and redrawn', f.ok || /unknown request type 'ocr'/.test(f.error || ''), JSON.stringify(f));
-  if (f.ok) check('its text comes back', /Order shipped on Friday\s*\n\s*Tracking number 48213/.test(f.text), JSON.stringify(f.text));
+  if (f.ok) check('its text comes back', /Invoice 7741 paid in full\s*\n\s*Thank you for your order/.test(f.text), JSON.stringify(f.text));
 } finally {
   await browser?.disconnect();
   execFileSync(exe, ['close', '--user-data-dir', dir], { stdio: 'ignore' });
