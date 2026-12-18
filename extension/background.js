@@ -55,7 +55,7 @@ import { attribute, proxyConfig, proxySummary, groupTotals, groupLimitPlan, with
 import { adoptIds, consoleWatch, emptyIdMaps, firstId, makeCtl, noteReplaced } from "./agent.js";
 import { pack, unpack } from "./pack.js";
 import { freeColour, listSpaces, nextSpace, switchPlan } from "./spaces.js";
-import { saveShot, screenshot } from "./shot.js";
+import { saveShot, screenshot, withDebugger } from "./shot.js";
 
 const ALARM = "gamblium-sleep-check";
 
@@ -1375,23 +1375,26 @@ async function frontTab(windowId) {
 // never runs the page's scripts, and compared as text. A change: a Windows notification, and the
 // Watching page shows what changed. Checked by a 5-minute alarm, at most 3 at a time.
 // ---- Copy text from a picture or video frame (crates/gamblium/src/ocr.rs) -----------------
-// What is on screen in `rect` (CSS pixels of the tab's viewport) is cut out of a capture of the
-// visible tab: drawing a picture from another site into a canvas would be refused, a capture is not.
+// What is on screen in `rect` (CSS pixels of the tab's viewport), taken by the page's own
+// renderer through a debugger attached for one command (as the freezer and screenshots do):
+// captureVisibleTab needs activeTab or <all_urls>, which our in-page menu never grants, and
+// drawing a picture from another site into a canvas would be refused.
 async function ocrRegion(tabId, rect) {
-  const tab = await chrome.tabs.get(tabId);
-  const [{ result: dpr } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: () => devicePixelRatio }).catch(() => []);
-  const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
-  const bmp = await createImageBitmap(await (await fetch(shot)).blob());
-  const k = dpr || 1;
-  const x = Math.max(0, Math.round(rect.x * k)), y = Math.max(0, Math.round(rect.y * k));
-  const w = Math.min(bmp.width - x, Math.round(rect.w * k)), h = Math.min(bmp.height - y, Math.round(rect.h * k));
-  if (w < 8 || h < 8) return { ok: false, error: "That picture is not on screen." };
-  const canvas = new OffscreenCanvas(w, h);
-  canvas.getContext("2d").drawImage(bmp, x, y, w, h, 0, 0, w, h);
-  const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
-  let bin = "";
-  for (let i = 0; i < png.length; i += 0x8000) bin += String.fromCharCode(...png.subarray(i, i + 0x8000));
-  const r = await native({ type: "ocr", png: btoa(bin) });
+  const w = Math.round(rect.w), h = Math.round(rect.h);
+  if (!(w >= 8 && h >= 8)) return { ok: false, error: "That picture is too small to read." };
+  const [{ result: at } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: () => [scrollX, scrollY, devicePixelRatio] }).catch(() => []);
+  if (!at) return { ok: false, error: "This page cannot be read." };
+  const [sx, sy, dpr] = at;
+  let data;
+  try {
+    data = await withDebugger(tabId, (send) => send("Page.captureScreenshot", {
+      format: "png", fromSurface: true,
+      clip: { x: rect.x + sx, y: rect.y + sy, width: w, height: h, scale: Math.max(1, dpr || 1) },
+    }).then((r) => r.data));
+  } catch (e) {
+    return { ok: false, error: "Could not take the picture: " + (e?.message || e) };
+  }
+  const r = await native({ type: "ocr", png: data });
   if (r?.ok === false || r?.error) return { ok: false, error: r.error || "Text recognition failed." };
   return { ok: true, text: r.text || "", language: r.language || "" };
 }
