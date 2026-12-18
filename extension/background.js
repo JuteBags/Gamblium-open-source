@@ -1453,8 +1453,10 @@ async function cpuSync() {
     if (!reading?.ok) return;
     const mainPid = {};
     await Promise.all(tabs.map(async (t) => {
-      const f = await chrome.webNavigation.getFrame({ tabId: t.id, frameId: 0 }).catch(() => null);
-      if (f) mainPid[t.id] = f.processId;
+      // getFrame gives no processId on Chromium 158; getAllFrames does (as the trimmer uses).
+      const frames = await chrome.webNavigation.getAllFrames({ tabId: t.id }).catch(() => null);
+      const main = (frames || []).find((f) => f.frameId === 0);
+      if (main && main.processId > 0) mainPid[t.id] = main.processId;
     }));
     want = cpuPlan(tabs.map((t) => ({ id: t.id, url: t.url, active: t.active })), mainPid, reading.processes, limits);
   }
