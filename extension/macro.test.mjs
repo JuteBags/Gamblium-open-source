@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cleanSteps, replaySteps, macroName, stepLabel, macroError } from './macro.js';
+
+test('typing in a field keeps only its last value; the click into it goes', () => {
+  const raw = [
+    { op: 'navigate', url: 'https://shop.example/' },
+    { op: 'click', selector: '#q', at: 1 },
+    { op: 'fill', selector: '#q', value: 'b' },
+    { op: 'fill', selector: '#q', value: 'boo' },
+    { op: 'fill', selector: '#q', value: 'books' },
+    { op: 'press', key: 'Enter', selector: '#q' },
+    { op: 'click', text: 'Add to cart', at: 1000 },
+    { op: 'click', text: 'Add to cart', at: 1100 },
+  ];
+  assert.deepEqual(cleanSteps(raw), [
+    { op: 'navigate', url: 'https://shop.example/' },
+    { op: 'fill', selector: '#q', value: 'books' },
+    { op: 'press', key: 'Enter', selector: '#q' },
+    { op: 'click', text: 'Add to cart' },
+  ]);
+});
+
+test('one sign-in per page, and never a value with it', () => {
+  const s = cleanSteps([{ op: 'login', page: 'a' }, { op: 'login', page: 'a' }, { op: 'login', page: 'b' }]);
+  assert.deepEqual(s, [{ op: 'login' }, { op: 'login' }]);
+});
+
+test('replay waits for each element before acting', () => {
+  assert.deepEqual(replaySteps([{ op: 'navigate', url: 'https://x/' }, { op: 'click', text: 'Go' }, { op: 'fill', selector: '#a', value: '1' }]), [
+    { op: 'navigate', url: 'https://x/', wait: true },
+    { op: 'wait', text: 'Go', ms: 15000 },
+    { op: 'click', text: 'Go' },
+    { op: 'wait', selector: '#a', ms: 15000 },
+    { op: 'fill', selector: '#a', value: '1' },
+  ]);
+});
+
+test('names and labels are said for a person', () => {
+  assert.equal(macroName([{ op: 'navigate', url: 'https://www.example.com/x' }, { op: 'click', text: 'A' }]), 'example.com, 2 steps');
+  assert.equal(stepLabel({ op: 'fill', label: 'Search', value: 'books' }), 'Fill "Search" with "books"');
+  assert.equal(stepLabel({ op: 'login' }), 'Sign in with your saved login');
+});
+
+test('only known steps and web addresses are kept', () => {
+  assert.equal(macroError([{ op: 'navigate', url: 'https://a/' }]), null);
+  assert.match(macroError([{ op: 'navigate', url: 'file:///C:/x' }]), /not a web address/);
+  assert.match(macroError([{ op: 'eval', code: 'x' }]), /not a step/);
+  assert.match(macroError([]), /at least one/);
+});
