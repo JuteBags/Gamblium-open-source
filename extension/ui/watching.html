@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watching · Gamblium</title>
+<link rel="icon" href="icons/icon-32.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<script src="scheme.js"></script>
+<script src="../content/menu.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <img class="mark" alt="" width="22" height="22">
+  <span class="product">Gamblium</span>
+  <!-- The same pages, in the same order, on every page (Fable's review, Dec 18 2026). -->
+  <nav aria-label="Gamblium pages">
+    <a href="dashboard.html">Tabs and memory</a>
+    <a href="sessions.html">Sessions</a>
+    <a href="downloads.html">Downloads</a>
+    <a href="history.html">History</a>
+    <a href="security.html">Security</a>
+    <a href="settings.html">Settings</a>
+  </nav>
+</header>
+
+<main class="page watching">
+  <div class="title">
+    <h1>Watching</h1>
+    <p class="sub" id="line">&nbsp;</p>
+  </div>
+  <section class="panel">
+    <p id="none" class="empty" hidden>Nothing watched yet. Right-click a page: More &rsaquo; Watch this page for changes, or right-click a part of it to watch just that.</p>
+    <ul id="list" class="watches"></ul>
+  </section>
+</main>
+<script type="module" src="watching.js"></script>
+</body>
+</html>

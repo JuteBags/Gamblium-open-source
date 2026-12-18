@@ -4,7 +4,8 @@
 import { DEFAULTS, describeTemp } from './rules.js';
 import { $, send, el, openPage } from './ui/page.js';
 import { showUpdateBanner } from './ui/update-banner.js';
-import { zoomStep, zoomLabel, fmtMb, fmtDelay, countStates, stateShares, statesLine, cleanHost, parseHosts, hostListed, toggleHost, stateOf, filterTabs, siteLabel, markdownLink, secureChip, versionLabel } from './ui/pages-logic.js';
+import { volumeLevel, volumeLabel } from './volume.js';
+import { zoomStep, zoomLabel, fmtMb, fmtDelay, countStates, stateShares, statesLine, cleanHost, parseHosts, hostListed, toggleHost, stateOf, filterTabs, siteLabel, markdownLink, secureChip, versionLabel, vpnLook } from './ui/pages-logic.js';
 
 let current = null; // the tab the popup was opened on
 let host = '';
@@ -118,6 +119,7 @@ async function showSite() {
   $('secure').hidden = !chip.text;
   $('siteIcon').src = `/_favicon/?pageUrl=${encodeURIComponent(url)}&size=32`;
   showSiteExtras();
+  showVolume();
   renderList(); // now that the tab in front is known, it leaves the list
   const { allowlist, lightSites } = await chrome.storage.local.get({ allowlist: DEFAULTS.allowlist, lightSites: [] });
   const awake = await send({ type: 'awake-get', tabId: current.id });
@@ -171,6 +173,55 @@ async function showSiteExtras() {
   }
 }
 const siteSay = (text) => ($('siteSaid').textContent = text);
+
+// ---- This tab's volume (volume.js, background volume-get / volume-set) ---------------------
+// 0 to 300%, a detent at 100%. Mute is level 0; unmute goes back to the level before it.
+let volBefore = 1;
+let volTimer = null;
+function drawVolume(level, info = {}) {
+  const { text, boosted } = volumeLabel(level);
+  $('vol').value = String(level);
+  $('volVal').textContent = level === 0 ? 'Muted' : text;
+  $('volRow').dataset.boosted = String(boosted);
+  $('volRow').dataset.muted = String(level === 0);
+  $('volMute').setAttribute('aria-pressed', String(level === 0));
+  $('volMute').setAttribute('aria-label', level === 0 ? 'Unmute this tab' : 'Mute this tab');
+  $('vol').setAttribute('aria-valuetext', level === 0 ? 'Muted' : text);
+  $('volReset').hidden = level === 1;
+  const note = info.capped ? "This page's sound can't be boosted past 100%; lower volume still works."
+    : info.audible === false ? (level === 1 ? 'No sound on this tab yet.' : 'No sound on this tab yet. The level applies when it plays.')
+    : boosted ? 'Boosted: loud clips are limited so they do not crackle.' : '';
+  $('volNote').textContent = note;
+  $('volNote').hidden = !note;
+  $('volNote').dataset.kind = info.capped ? 'warn' : '';
+}
+async function showVolume() {
+  const r = await send({ type: 'volume-get', tabId: current.id });
+  if (r?.ok === false) { $('volRow').hidden = true; $('volNote').hidden = true; return; }
+  $('volRow').hidden = false;
+  const level = volumeLevel(r?.level ?? 1);
+  if (level > 0) volBefore = level;
+  drawVolume(level, { audible: r?.audible });
+}
+async function setVolume(level, now = false) {
+  level = volumeLevel(level);
+  drawVolume(level, { audible: true });
+  clearTimeout(volTimer);
+  const go = async () => {
+    const r = await send({ type: 'volume-set', tabId: current.id, level });
+    if (r?.ok === false) { $('volNote').textContent = r.error || 'The volume could not be changed on this page.'; $('volNote').hidden = false; return; }
+    drawVolume(volumeLevel(r?.level ?? level), r);
+  };
+  if (now) return go();
+  volTimer = setTimeout(go, 60); // dragging sends at most one change per frame or so
+}
+$('vol').addEventListener('input', () => { const v = volumeLevel($('vol').value); if (v > 0) volBefore = v; setVolume(v); });
+$('vol').addEventListener('change', () => setVolume($('vol').value, true));
+$('volMute').addEventListener('click', () => {
+  const v = volumeLevel($('vol').value);
+  if (v > 0) { volBefore = v; setVolume(0, true); } else setVolume(volBefore || 1, true);
+});
+$('volReset').addEventListener('click', () => { volBefore = 1; setVolume(1, true); $('vol').focus(); });
 $('actMark').addEventListener('click', async () => {
   try {
     if (markId) await chrome.bookmarks.remove(markId);
@@ -307,6 +358,7 @@ const GO = {
   taskmanager: () => browserTool('task-manager'),
   pentest: async () => { const t = (await chrome.tabs.query({ active: true, currentWindow: true }))[0]; send({ type: 'pentest-open', tabId: t?.id }); },
   sessions: () => openPage('ui/sessions.html'),
+  phone: () => openPage('ui/phone.html'),
   security: () => openPage('ui/security.html'),
   ours: () => openPage('ui/settings.html'),
   about: () => chrome.tabs.create({ url: 'chrome://settings/help' }),
@@ -317,6 +369,7 @@ const GO = {
   },
 };
 const ICON = {
+  lyrics: 'M7.5 15.5V5l9-1.7v10.5M7.5 15.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM16.5 13.8a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM7.5 8l9-1.7',
   tab: 'M3 6.5A2.5 2.5 0 0 1 5.5 4h9A2.5 2.5 0 0 1 17 6.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 13.5zM10 7.5v5M7.5 10h5',
   window: 'M3 6.5A2.5 2.5 0 0 1 5.5 4h9A2.5 2.5 0 0 1 17 6.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 13.5zM3 8h14',
   isolated: 'M3 6.5A2.5 2.5 0 0 1 5.5 4h9A2.5 2.5 0 0 1 17 6.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 13.5zM3 8h14M8 11.5h4M8 11.5v2.5h4v-2.5M8.8 11.5v-1a1.200 1.200 0 0 1 2.400 0v1',
@@ -360,7 +413,7 @@ const MENU = [
   null,
   ['print', 'Print', 'Ctrl+P'],
   { label: 'Find and edit', icon: 'find', sub: [['find', 'Find…', 'Ctrl+F'], null, ['cut', 'Cut', 'Ctrl+X'], ['copy', 'Copy', 'Ctrl+C'], ['paste', 'Paste', 'Ctrl+V']] },
-  { label: 'Save and share', icon: 'share', sub: [['save', 'Save page as…', 'Ctrl+S'], ['link', 'Copy link', ''], ['markdown', 'Copy as a Markdown link', '']] },
+  { label: 'Save and share', icon: 'share', sub: [['save', 'Save page as…', 'Ctrl+S'], ['link', 'Copy link', ''], ['markdown', 'Copy as a Markdown link', ''], null, ['phone', 'Send to phone', '']] },
   { label: 'More tools', icon: 'tools', sub: [['dashboard', 'Tabs and memory', ''], ['taskmanager', 'Task manager', 'Shift+Esc'], ['pentest', 'Pentest', ''], ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'], ['extensions', 'Extensions', ''], null, ['devtools', 'Developer tools', 'Ctrl+Shift+I'], ['inspect', 'Inspect an element', 'Ctrl+Shift+C'], ['console', 'JavaScript console', 'Ctrl+Shift+J']] },
   null,
   { label: 'Gamblium', icon: 'ours', sub: [['dashboard', 'Tabs and memory', ''], ['security', 'Security', ''], ['ours', 'Gamblium settings', '']] },
@@ -510,7 +563,15 @@ $('menuRows').replaceChildren(...MENU.map((m) => (m === 'zoom' ? zoomRow : row(m
     if (!res || res.ok === false) { say((res && res.error) || 'No video to pop out.'); return 'stay'; }
   }, out ? 'Bring the video back' : 'Pop out video', 'Alt+P']);
   b.querySelector('svg')?.replaceWith(icon(ICON.window));
-  $('menuRows').prepend(b, el('hr', {}));
+  // Floating lyrics on demand, beside it (Fable's review, Dec 18 2026).
+  const now = await chrome.runtime.sendMessage({ type: 'floating-lyrics-now' }).catch(() => null);
+  const lyricsOn = now?.tabId === t.id;
+  const lyr = row([async () => {
+    const res = await chrome.runtime.sendMessage({ type: 'toggle-lyrics', tabId: t.id });
+    if (!res || res.ok === false) { say((res && res.error) || 'No lyrics for this tab.'); return 'stay'; }
+  }, lyricsOn ? 'Close the lyrics' : 'Floating lyrics', 'Alt+L']);
+  lyr.querySelector('svg')?.replaceWith(icon(ICON.lyrics));
+  $('menuRows').prepend(lyr, b, el('hr', {}));
 })();
 // A downloaded update: a banner at the very top of the popup as soon as it opens (owner: people
 // must see it); it replaces the line that used to head the Menu.
@@ -647,3 +708,38 @@ async function paintSpaceRow() {
   row.hidden = false;
 }
 paintSpaceRow();
+
+// ---- VPN through Tor (owner, Dec 18 2026): one switch in the header ----
+function vpnDraw(st) {
+  const look = vpnLook(st);
+  const b = $('vpn');
+  b.dataset.state = look.state;
+  b.title = look.title;
+  b.setAttribute('aria-pressed', String(look.state === 'on' || look.state === 'starting'));
+  $('vpnText').textContent = look.text;
+  $('vpnNew').hidden = !look.renew;
+  return look.state;
+}
+let vpnTimer = 0;
+async function vpnRefresh() {
+  clearTimeout(vpnTimer);
+  const st = await send({ type: 'vpn-state' }).catch(() => null);
+  const state = vpnDraw(st);
+  // Connected a moment before the exit address is known: drawn again once it is.
+  if (state === 'starting' || (state === 'on' && !st?.exit)) vpnTimer = setTimeout(vpnRefresh, state === 'on' ? 1200 : 800);
+}
+$('vpn').addEventListener('click', async () => {
+  const want = ['off', 'error'].includes($('vpn').dataset.state || 'off');
+  vpnDraw(want ? { state: 'starting', progress: 0 } : { state: 'off' });
+  if (want) vpnTimer = setTimeout(vpnRefresh, 800);
+  const r = await send({ type: 'vpn-set', on: want }).catch(() => null);
+  if (r?.ok === false && want) vpnDraw({ state: 'error', error: r.error });
+  else vpnRefresh();
+});
+$('vpnNew').addEventListener('click', async () => {
+  vpnDraw({ state: 'starting', progress: 0 });
+  vpnTimer = setTimeout(vpnRefresh, 800);
+  await send({ type: 'vpn-renew' }).catch(() => null);
+  vpnRefresh();
+});
+vpnRefresh();

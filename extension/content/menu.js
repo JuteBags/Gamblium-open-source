@@ -69,7 +69,7 @@
     if (ctx.link) {
       const items = [];
       const clean = cleanLink(ctx.link);
-      if (isWeb(ctx.link)) items.push({ id: 'link-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'link-window', label: 'Open in new window', icon: 'window' }, { id: 'link-private', label: 'Open in private window', icon: 'private' }, { id: 'link-tor', label: 'Open in a Tor window', icon: 'private' });
+      if (isWeb(ctx.link)) items.push({ id: 'link-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'link-split', label: 'Open in split view', icon: 'split' }, { id: 'link-window', label: 'Open in new window', icon: 'window' }, { id: 'link-private', label: 'Open in private window', icon: 'private' }, { id: 'link-tor', label: 'Open in a Tor window', icon: 'private' });
       // Named sessions (each a browser of its own): only when there are some, and one step down.
       if (isWeb(ctx.link) && st.sessions?.length) items.push({ label: 'Open in a session', icon: 'layers', sub: st.sessions.slice(0, 12).map((s) => ({ id: 'session:' + s.name, label: s.name, icon: 'layers', keys: s.state === 'stopped' ? 'stopped' : s.state === 'hidden' ? 'no window' : '' })) });
       if (isTorrentLink(ctx.link)) items.push({ id: 'link-torrent', label: 'Download this torrent', icon: 'download' });
@@ -85,7 +85,7 @@
     if (ctx.image) {
       group('Picture', ctx.imageSize || '', [{ id: 'image-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'image-save', label: 'Save picture', icon: 'download' }, { id: 'image-copy', label: 'Copy picture', icon: 'copy' }, { id: 'image-address', label: 'Copy picture address', icon: 'link' }]);
     }
-    if (ctx.video) group('Video', '', [{ id: 'video-pip', label: 'Pop out video', icon: 'tab' }, { id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
+    if (ctx.video) group('Video', '', [{ id: 'video-lyrics', label: 'Floating lyrics', icon: 'lyrics', keys: 'Alt+L' }, { id: 'video-pip', label: 'Pop out video', icon: 'tab', keys: 'Alt+P' }, { id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
     if (ctx.editable) {
       // The usual edit commands in their usual places; Cut and Copy stay, greyed, when nothing is selected.
       // A password field first offers a strong password (owner, Nov 15 2026: the browser's own
@@ -117,6 +117,8 @@
       { id: 'tab-duplicate', label: 'Duplicate', icon: 'duplicate' },
       { id: 'tab-pin', label: st.pinned ? 'Unpin' : 'Pin', icon: 'pin' },
       { id: 'tab-mute', label: st.muted ? 'Unmute' : 'Mute', icon: 'mute' },
+      // Two tabs side by side in one window (the browser's own split view).
+      st.split ? { id: 'tab-unsplit', label: 'Leave split view', icon: 'split' } : { id: 'tab-split', label: 'Split with the last tab', icon: 'split' },
       { sep: true },
       // Sleep and waking, together: the whole site awake, the rest asleep.
       ...(st.host ? [{ id: 'awake-site', label: `Always keep ${short(st.host, 24)} awake`, check: !!st.awakeSite }] : []),
@@ -141,6 +143,10 @@
     ] });
     out.push({ label: 'More', icon: 'more', sub: [
       { id: 'page-copy', label: 'Copy page address', icon: 'copy' }, { id: 'page-markdown', label: 'Copy as Markdown link', icon: 'link' }, ...more,
+      { sep: true },
+      // The page watcher (Dec 18 2026): a notification when the page, or the part clicked, changes.
+      { id: 'watch-page', label: 'Watch this page for changes', icon: 'watch' },
+      ...(ctx.part ? [{ id: 'watch-part', label: 'Watch this part for changes', icon: 'watch' }] : []),
       { sep: true },
       { id: 'page-print', label: 'Print', icon: 'print', keys: 'Ctrl+P' }, { id: 'page-save', label: 'Save page as', icon: 'download', keys: 'Ctrl+S' }, { id: 'page-source', label: 'View page source', icon: 'code', keys: 'Ctrl+U' },
       { sep: true },
@@ -245,6 +251,9 @@
     pin: 'M9.500 2.500 13.500 6.500 11 7.500 8.500 10 9 12.500 3.500 7 6 7.500 8.500 5zM6 10 3 13',
     mute: 'M3 6.500h2L8 4v8L5 9.500H3zM10.500 6.500l3 3M13.500 6.500l-3 3',
     moon: 'M12.500 9.500A5 5 0 0 1 6.500 3.500a5 5 0 1 0 6 6z',
+    split: 'M2.500 3.500h11v9h-11zM8 3.500v9',
+    watch: 'M1.500 8s2.500-4.500 6.500-4.500S14.500 8 14.500 8 12 12.500 8 12.500 1.500 8 1.500 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    lyrics: 'M6 12.500V3.800l7-1.300v8.700M6 12.500a1.500 1.500 0 1 1-3 0 1.500 1.500 0 0 1 3 0zM13 11.200a1.500 1.500 0 1 1-3 0 1.500 1.500 0 0 1 3 0zM6 6.200l7-1.300',
     sun: 'M8 10.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM8 1.500v1.500M8 13v1.500M1.500 8H3M13 8h1.500M3.400 3.400l1.100 1.100M11.500 11.500l1.100 1.100M3.400 12.600l1.100-1.100M11.500 4.500l1.100-1.100',
     layers: 'M2.500 5.500 8 2.500l5.500 3L8 8.500zM2.500 8.500 8 11.500l5.500-3M2.500 11 8 14l5.500-3',
     focus: 'M2.500 5.500v-3h3M10.500 2.500h3v3M13.500 10.500v3h-3M5.500 13.500h-3v-3M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
@@ -548,6 +557,21 @@
     if (text) document.execCommand('insertText', false, text);
   }
 
+  /** A selector for this element that should survive a reload: an id if it has a plain one, else the
+   * path of tag:nth-of-type steps up to the nearest such id (or the body). */
+  function cssPath(node) {
+    const plainId = (el) => el.id && /^[A-Za-z][\w-]{0,40}$/.test(el.id) && !/\d{4,}/.test(el.id) && document.querySelectorAll('#' + globalThis.CSS.escape(el.id)).length === 1;
+    const steps = [];
+    let el = node.nodeType === 1 ? node : node.parentElement;
+    while (el && el !== document.body && el !== document.documentElement && steps.length < 10) {
+      if (plainId(el)) { steps.unshift('#' + globalThis.CSS.escape(el.id)); return steps.join(' > '); }
+      const same = [...(el.parentElement?.children || [])].filter((x) => x.tagName === el.tagName);
+      steps.unshift(el.tagName.toLowerCase() + (same.length > 1 ? `:nth-of-type(${same.indexOf(el) + 1})` : ''));
+      el = el.parentElement;
+    }
+    return ['body', ...steps].join(' > ');
+  }
+
   /** One line near the pointer, gone after a few seconds or at the next click (only after a choice in the menu). */
   function tip(x, y, text) {
     const h = document.createElement('gamblium-menu');
@@ -577,6 +601,15 @@
       case 'bookmark': return send('bookmark', { url: c.page, title: document.title });
       case 'site-scheme': return send('site-scheme');
       case 'link-tab': return send('open', { url: c.link, where: 'tab' });
+      case 'link-split': return send('split', { url: c.link });
+      case 'watch-page':
+      case 'watch-part': {
+        const part = id === 'watch-part' && c.node ? { selector: cssPath(c.node), label: `${short(document.title || location.hostname, 30)}: ${short((c.node.textContent || '').trim().replace(/\s+/g, ' '), 30)}` } : { label: document.title || location.hostname };
+        const r = await send('watch', part);
+        return tip(c.x, c.y, r?.ok ? "Watching. You'll get a notification when it changes." : r?.error || 'Could not watch this page.');
+      }
+      case 'tab-split': return send('split');
+      case 'tab-unsplit': return send('unsplit');
       case 'link-window': return send('open', { url: c.link, where: 'window' });
       case 'link-private': return send('open', { url: c.link, where: 'private' });
       case 'link-tor': return send('open', { url: c.link, where: 'tor' });
@@ -597,6 +630,7 @@
       case 'image-copy': return copyImage(c.image);
       case 'image-address': return copyText(c.image);
       case 'video-pip': return send('pip');
+      case 'video-lyrics': return send('lyrics');
       case 'video-tab': return send('open', { url: c.video, where: 'tab' });
       case 'video-copy': return copyText(c.video);
       case 'cut': c.target?.focus?.(); return document.execCommand('cut');
@@ -641,6 +675,8 @@
       password: !!(typed && field instanceof HTMLInputElement && (field.type === 'password' || /new-password|current-password/i.test(field.autocomplete || ''))),
       linkText: a ? short((a.textContent || '').trim().replace(/\s+/g, ' '), 36) : '',
       canBack: globalThis.navigation?.canGoBack, canForward: globalThis.navigation?.canGoForward, x: e.clientX, y: e.clientY,
+      // What was right-clicked, for "Watch this part": something smaller than the whole page.
+      node: e.target, part: !!(e.target && e.target.nodeType === 1 && e.target !== document.body && e.target !== document.documentElement && (e.target.textContent || '').trim()),
     };
     if (!OURS) return base;
     // One of our own pages: it may add entries for what was clicked and for itself. Each entry the
@@ -709,6 +745,14 @@
       send('pip');
     };
     addEventListener('keydown', altP, true);
+    // Alt+L: floating lyrics for this page's song, or away again (Fable's review, Dec 18 2026).
+    addEventListener('keydown', (e) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || e.code !== 'KeyL') return;
+      if (!document.querySelector('video, audio')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      send('lyrics');
+    }, true);
     // Alt+P pressed in the pop-out window itself brings the video back too.
     window.documentPictureInPicture?.addEventListener('enter', (e) => e.window?.addEventListener('keydown', altP, true));
   }

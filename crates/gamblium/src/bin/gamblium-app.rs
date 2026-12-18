@@ -73,6 +73,19 @@ fn chooser_address(arg: &std::ffi::OsStr) -> Option<String> {
     url::Url::from_file_path(&full).ok().map(|u| u.to_string()).filter(|u| link_ok(u))
 }
 
+/// A session id from a shortcut ("#k3f9qa" or "k3f9qa"), as "#k3f9qa"; nothing that could be a
+/// switch or another word.
+fn session_id(arg: &str) -> Option<String> {
+    let id = arg.trim().trim_start_matches('#');
+    (!id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric())).then(|| format!("#{id}"))
+}
+
+/// The site a web link's rule would be kept under, as the tick shows it ("github.com").
+fn site_of(url: &str) -> Option<String> {
+    let host = url::Url::parse(url).ok()?.host_str()?.to_ascii_lowercase();
+    Some(host.strip_prefix("www.").unwrap_or(&host).to_owned())
+}
+
 /// The question's wording and what happens with no answer, by what is being opened.
 fn what_is_opened(url: &str) -> (&'static str, &'static str) {
     let low = url.to_ascii_lowercase();
@@ -104,6 +117,24 @@ fn link(dir: &std::path::Path, url: &str) {
             c.creation_flags(0x0800_0000);
         }
     };
+    // A site with an "always open there" rule: no question.
+    if !url.to_ascii_lowercase().starts_with("file:") {
+        let mut rule = Command::new(dir.join("gamblium.exe"));
+        rule.arg("link-rule").arg(url);
+        hidden(&mut rule);
+        let choice = rule.output().ok().and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok()).and_then(|v| v["choice"].as_str().map(str::to_owned));
+        if let Some(choice) = choice {
+            #[cfg(windows)]
+            unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX);
+            }
+            let mut open = Command::new(dir.join("gamblium.exe"));
+            open.arg("open-link").arg(&choice).arg(url);
+            hidden(&mut open);
+            let _ = open.spawn();
+            return;
+        }
+    }
     let mut ask = Command::new(dir.join("gamblium.exe"));
     ask.arg("link-options");
     hidden(&mut ask);
@@ -117,11 +148,19 @@ fn link(dir: &std::path::Path, url: &str) {
         .filter_map(|o| Some((o["id"].as_str()?.to_owned(), o["name"].as_str()?.to_owned(), o["open"] == true)))
         .collect();
     let (title, fallback) = what_is_opened(url);
-    let choice = match std::env::var("GAMBLIUM_LINK_PICK") {
-        Ok(c) if !c.is_empty() => Some(c),
-        _ => question::ask(url, &options, title, fallback),
+    // The tick ("always open <site> there") is offered for web links only.
+    let site = (!url.to_ascii_lowercase().starts_with("file:")).then(|| site_of(url)).flatten();
+    let (choice, always) = match std::env::var("GAMBLIUM_LINK_PICK") {
+        Ok(c) if !c.is_empty() => (Some(c), std::env::var("GAMBLIUM_LINK_ALWAYS").is_ok()),
+        _ => question::ask(url, &options, title, fallback, site.as_deref()),
     };
     let Some(choice) = choice else { return };
+    if always && choice != "new" && site.is_some() {
+        let mut set = Command::new(dir.join("gamblium.exe"));
+        set.arg("link-rule-set").arg(url).arg(&choice);
+        hidden(&mut set);
+        let _ = set.status();
+    }
     #[cfg(windows)]
     unsafe {
         // The browser that opens it may come to the front.
@@ -135,8 +174,8 @@ fn link(dir: &std::path::Path, url: &str) {
 
 #[cfg(not(windows))]
 mod question {
-    pub fn ask(_url: &str, _options: &[(String, String, bool)], _title: &str, fallback: &str) -> Option<String> {
-        Some(fallback.into())
+    pub fn ask(_url: &str, _options: &[(String, String, bool)], _title: &str, fallback: &str, _site: Option<&str>) -> (Option<String>, bool) {
+        (Some(fallback.into()), false)
     }
 }
 
@@ -190,7 +229,7 @@ mod question {
     }
 
     /// The question; the chosen option's id, or None (Cancel, closed).
-    pub fn ask(url: &str, options: &[(String, String, bool)], heading: &str, fallback: &str) -> Option<String> {
+    pub fn ask(url: &str, options: &[(String, String, bool)], heading: &str, fallback: &str, site: Option<&str>) -> (Option<String>, bool) {
         let shown_url: String = if url.chars().count() > 140 { url.chars().take(139).collect::<String>() + "…" } else { url.to_owned() };
         let mut texts: Vec<(i32, Vec<u16>)> = Vec::new();
         let mut ids: Vec<(i32, String)> = Vec::new();
@@ -224,6 +263,7 @@ mod question {
         let content = wide(&shown_url);
         *FOOTER.lock().unwrap() = wide(&footer(WAIT_S));
         let footer_ptr = FOOTER.lock().unwrap().as_ptr();
+        let tick = site.map(|s| wide(&format!("Always open {s} there (no question next time; change it in Settings)")));
         unsafe {
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let mut c: TASKDIALOGCONFIG = std::mem::zeroed();
@@ -240,17 +280,22 @@ mod question {
             c.nDefaultButton = btn;
             c.pszFooter = footer_ptr;
             c.pfCallback = Some(callback);
-            let mut pressed = 0i32;
-            if TaskDialogIndirect(&c, &mut pressed, std::ptr::null_mut(), std::ptr::null_mut()) != S_OK {
-                // No dialog could be shown: the default, as if the time ran out.
-                return Some(fallback.into());
+            if let Some(t) = &tick {
+                c.pszVerificationText = t.as_ptr();
             }
-            match pressed {
+            let mut pressed = 0i32;
+            let mut ticked = 0i32;
+            if TaskDialogIndirect(&c, &mut pressed, std::ptr::null_mut(), &mut ticked) != S_OK {
+                // No dialog could be shown: the default, as if the time ran out.
+                return (Some(fallback.into()), false);
+            }
+            let choice = match pressed {
                 NEW => Some("new".into()),
                 TEMP => Some("temp".into()),
                 x if x == IDCANCEL => None,
                 x => ids.iter().find(|(n, _)| *n == x).map(|(_, id)| id.clone()),
-            }
+            };
+            (choice, ticked != 0)
         }
     }
 }
@@ -270,6 +315,22 @@ fn start() {
     }
 
     let extra: Vec<_> = std::env::args_os().skip(1).collect();
+    // A session's desktop shortcut (issue #6): that session in front, or started in its window.
+    if extra.len() == 2 && extra[0] == "--session" {
+        if let Some(id) = session_id(&extra[1].to_string_lossy()) {
+            let mut go = Command::new(dir.join("gamblium.exe"));
+            go.args(["cli", "go", &id]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                go.creation_flags(0x0800_0000);
+                // The session's window may come to the front.
+                unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(u32::MAX) };
+            }
+            let _ = go.status();
+        }
+        return;
+    }
     // A link clicked in another program, with Gamblium the default browser: where to open it.
     if extra.len() == 2 && extra[0] == "--link" {
         link(dir, &extra[1].to_string_lossy());
@@ -385,5 +446,14 @@ mod tests {
             assert!(chooser_address(std::ffi::OsStr::new(&other)).is_none(), "{other}");
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_session_shortcut_names_its_session_by_id_only() {
+        assert_eq!(session_id("#k3f9qa").as_deref(), Some("#k3f9qa"));
+        assert_eq!(session_id("k3f9qa").as_deref(), Some("#k3f9qa"));
+        for bad in ["", "#", "--main", "a b", "x;calc", &"a".repeat(41)] {
+            assert!(session_id(bad).is_none(), "{bad}");
+        }
     }
 }

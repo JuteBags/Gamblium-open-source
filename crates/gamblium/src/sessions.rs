@@ -18,9 +18,9 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Words that are commands, so no session may be called by them.
-const RESERVED: [&str; 26] = [
+const RESERVED: [&str; 29] = [
     "create", "new", "open", "show", "hide", "close", "stop", "list", "ls", "delete", "set", "help", "version", "open-url", "fork", "clone", "prepare-spare", "warm-up",
-    "rename", "main", "default", "open-set", "focus", "begin", "start-mode", "find",
+    "rename", "main", "default", "open-set", "focus", "begin", "start-mode", "find", "go", "shortcut", "shortcut-remove",
 ];
 const NOTE: &str = "gamblium-session.json";
 // Web fonts off at the start; pictures are switched off by the extension
@@ -33,7 +33,8 @@ gamblium-cli: named browser sessions that work with no window
 
   gamblium-cli create <name> [--window] [proxy=<address>]
                                           a new session; it starts hidden
-  gamblium-cli list                       every session and whether it runs
+  gamblium-cli list [tabs=true]           every session and whether it runs; tabs=true adds the
+                                          tabs of the owner's own windows (asks the owner first)
   gamblium-cli find url=<text>            a tab by part of its address, in every
                                           session: its session id and tab id
                                           (q=<text> looks at titles too)
@@ -47,6 +48,10 @@ gamblium-cli: named browser sessions that work with no window
                                           of a main session is a main session,
                                           of a child a child of the same parent
   gamblium-cli rename <session> <new>     a new name; the id stays
+  gamblium-cli shortcut <session> [--start-menu | --start-menu-only]
+                                          a desktop shortcut that opens it (default: Personal)
+  gamblium-cli shortcut-remove <session>  takes its shortcuts away again
+  gamblium-cli go <session>               in front if open, else opened in a window
   gamblium-cli open-set <#set|name|open> in=<session>
                                           a tab set saved in your own Gamblium
                                           (or `open`: the tabs open there now)
@@ -536,6 +541,86 @@ pub fn open_link(choice: &str, url: &str) -> Result<Value, String> {
             Ok(json!({ "ok": true, "opened": row(&e.name, &e.dir) }))
         }
     }
+}
+
+// ---- "Always open <site> there" (Dec 18 2026) ------------------------------------------
+// A tick in the link question makes its answer the rule for that site: its links from other
+// programs then open there without asking (Firefox's container rules, for sessions). Kept in
+// Gamblium\link-rules.json as [[host, choice]]; a rule for a session that is gone is ignored.
+
+fn link_rules_file() -> Option<PathBuf> {
+    root().and_then(|r| r.parent().map(|g| g.join("link-rules.json")))
+}
+
+/// The rules, as (host, choice): choice is "personal", "temp" or "session:<id>".
+pub fn link_rules() -> Vec<(String, String)> {
+    link_rules_file().and_then(|f| fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn save_link_rules(rules: &[(String, String)]) -> Result<(), String> {
+    let f = link_rules_file().ok_or("LOCALAPPDATA is not set")?;
+    fs::write(f, serde_json::to_string_pretty(rules).unwrap_or_default()).map_err(|e| e.to_string())
+}
+
+/// The host a rule is kept under: a web address's host, lower case, "www." dropped.
+pub fn rule_host(url_or_host: &str) -> Option<String> {
+    let t = url_or_host.trim();
+    let host = if t.contains("://") { url::Url::parse(t).ok().filter(|u| matches!(u.scheme(), "http" | "https"))?.host_str()?.to_owned() } else { t.to_owned() };
+    let h = host.to_ascii_lowercase();
+    let h = h.strip_prefix("www.").unwrap_or(&h).to_owned();
+    (!h.is_empty() && h.len() <= 253 && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')).then_some(h)
+}
+
+/// Which rule a host falls under: its own, or its parent domain's (mail.example.com under example.com).
+pub fn rule_matches(rules: &[(String, String)], host: &str) -> Option<String> {
+    rules.iter().filter(|(h, _)| host == h || host.ends_with(&format!(".{h}"))).max_by_key(|(h, _)| h.len()).map(|(_, c)| c.clone())
+}
+
+/// The rule for a link, if it has one that can still be followed.
+pub fn link_rule_for(url: &str) -> Option<String> {
+    let choice = rule_matches(&link_rules(), &rule_host(url)?)?;
+    let alive = match choice.as_str() {
+        "personal" | "temp" => true,
+        c => c.strip_prefix("session:").is_some_and(|id| entries().iter().any(|e| e.id == id)),
+    };
+    alive.then_some(choice)
+}
+
+/// Makes `choice` the rule for the link's site (replacing an older one for the same host).
+pub fn set_link_rule(url_or_host: &str, choice: &str) -> Result<Value, String> {
+    let host = rule_host(url_or_host).ok_or("not a web address or host")?;
+    let ok = matches!(choice, "personal" | "temp") || choice.strip_prefix("session:").is_some_and(|id| entries().iter().any(|e| e.id == id));
+    if !ok {
+        return Err(format!("'{choice}' is not a place a link can always open in"));
+    }
+    let mut rules: Vec<(String, String)> = link_rules().into_iter().filter(|(h, _)| *h != host).collect();
+    rules.push((host.clone(), choice.to_owned()));
+    save_link_rules(&rules)?;
+    Ok(json!({ "ok": true, "host": host, "choice": choice }))
+}
+
+pub fn remove_link_rule(host: &str) -> Result<Value, String> {
+    let host = rule_host(host).ok_or("not a host")?;
+    let rules: Vec<(String, String)> = link_rules().into_iter().filter(|(h, _)| *h != host).collect();
+    save_link_rules(&rules)?;
+    Ok(json!({ "ok": true, "removed": host }))
+}
+
+/// The rules for the Settings page, each with the name of where it opens.
+pub fn link_rules_view() -> Value {
+    let all = entries();
+    let main = main_name().unwrap_or_else(|| "Personal".into());
+    json!({ "ok": true, "rules": link_rules().into_iter().map(|(host, choice)| {
+        let (name, gone) = match choice.as_str() {
+            "personal" => (main.clone(), false),
+            "temp" => ("a temporary window".to_owned(), false),
+            c => match c.strip_prefix("session:").and_then(|id| all.iter().find(|e| e.id == id)) {
+                Some(e) => (e.name.clone(), false),
+                None => ("a session that is gone".to_owned(), true),
+            },
+        };
+        json!({ "host": host, "choice": choice, "name": name, "gone": gone })
+    }).collect::<Vec<_>>() })
 }
 
 /// A new session of the owner's, kept (a link's "New session"): "New session", "New session 2", ...
@@ -1114,7 +1199,7 @@ fn ready(dir: &Path) -> Result<BridgeInfo, String> {
         }
         std::thread::sleep(Duration::from_millis(250));
     }
-    Err("the session's browser is running but does not take commands. Stop it with: gamblium-cli close <name>".into())
+    Err("the session's browser is running but its helper is not answering yet (it reconnects by itself within seconds): try again shortly. Only if it keeps failing: gamblium-cli close <name>".into())
 }
 
 /// Writes the open tabs down and stops the browser. True if one was running.
@@ -1194,7 +1279,8 @@ fn row(name: &str, dir: &Path) -> Value {
     let parent = n["parent"].as_str().map(name_of_id);
     let cloned = n["clonedFrom"].as_str().map(name_of_id);
     json!({
-        "name": n["name"].as_str().unwrap_or(name), "id": n["id"], "state": state_of(dir), "folder": dir, "by": n["by"].as_str().unwrap_or("cli"),
+        "name": n["name"].as_str().unwrap_or(name), "id": n["id"], "state": state_of(dir),
+        "shortcut": n["id"].as_str().is_some_and(|id| !crate::shortcuts::of(id).is_empty()), "folder": dir, "by": n["by"].as_str().unwrap_or("cli"),
         "applies": { "proxy": n["proxy"], "extensions": if crate::pack::is_packed(dir) { n["extensions"].clone() } else { json!(installed_extensions(dir)) }, "always": true },
         "packed": crate::pack::is_packed(dir), "sizeMb": (crate::pack::size_of(dir) as f64 / 1048576.0 * 10.0).round() / 10.0,
         // Hidden: pictures and web fonts off unless asked for. One tab at work:
@@ -1639,6 +1725,7 @@ pub fn command(args: &[String]) -> Result<Value, String> {
                 }
                 let file = main_name_file().ok_or("LOCALAPPDATA is not set")?;
                 fs::write(&file, &t).map_err(|e| e.to_string())?;
+                crate::shortcuts::renamed("default", &t);
                 return Ok(json!({ "ok": true, "renamed": "default", "name": t }));
             }
             let src = find(from)?;
@@ -1660,6 +1747,7 @@ pub fn command(args: &[String]) -> Result<Value, String> {
             // Named by a person: kept like any session (a renamed No session window was deleted; review 3, A18).
             n["temp"] = json!(false);
             write_note(&src.dir, &n);
+            crate::shortcuts::renamed(&src.id, &t);
             Ok(json!({ "ok": true, "session": row(&t, &src.dir), "was": src.name }))
         }
         // A saved tab set of the owner's (or the tabs open in it now: `open`) opened in a named
@@ -1726,10 +1814,22 @@ pub fn command(args: &[String]) -> Result<Value, String> {
             // Gamblium starts from its icon (begin).
             // Text-heavy on purpose (owner): an agent reads it. Each session with its tabs: asked
             // of a running browser, or the ones it will reopen when stopped.
+            // The person's own windows (their Gamblium, Work, ...) show their tabs only with
+            // `tabs=true`, which an agent gets only with the owner's yes (cli_may; Fable's review,
+            // Dec 18 2026: every title and address of Personal and Work reached any agent, and
+            // each list asked the running windows for them). By default: names, states, counts.
+            let full = args.iter().any(|a| a == "tabs=true");
             let list: Vec<Value> = entries()
                 .iter()
                 .map(|e| {
                     let mut r = row(&e.name, &e.dir);
+                    if !full && is_person(&e.dir) {
+                        let count = session_tabs(&e.dir).map(|t| t.len()).or_else(|| note(&e.dir)["tabs"].as_array().map(Vec::len)).unwrap_or(0);
+                        r["tabCount"] = json!(count);
+                        r["tabs"] = json!("a person's own window: its tabs with `gamblium-cli list tabs=true` (asks the owner)");
+                        r["use"] = json!(format!("gamblium-cli {} <command>   (a person's window: commands ask the owner first)", e.id));
+                        return r;
+                    }
                     let live = pid_of(&e.dir).and_then(|_| bridge_of(&e.dir)).and_then(|b| ask(&b, json!({ "op": "tabs" })));
                     let seen = if live.is_none() { session_tabs(&e.dir) } else { None };
                     r["tabsFrom"] = json!(if live.is_some() { "running browser" } else if seen.is_some() { "its browser, as last seen" } else { "noted when it stopped" });
@@ -1752,14 +1852,21 @@ pub fn command(args: &[String]) -> Result<Value, String> {
             let pid = profile.as_ref().and_then(|p| crate::procs::browsers(BROWSER_EXE).into_iter().find(|(_, d)| d.as_deref().is_some_and(|d| same(d, p))).map(|(pid, _)| pid));
             let children: Vec<Value> = entries().iter().filter(|e| note(&e.dir)["parent"] == "main").map(|e| json!({ "id": e.id, "name": e.name })).collect();
             let main = json!({
+                "shortcut": !crate::shortcuts::of("default").is_empty(),
                 "id": "default", "name": main_name().unwrap_or_else(|| "your Gamblium (default profile)".into()), "named": main_name().is_some(), "closedAt": profile.as_deref().and_then(closed_at), "state": if pid.is_some() { "running" } else { "stopped" }, "pid": pid,
                 "folder": profile, "children": children,
                 "what": "The owner's own browser: every window opened normally (Ctrl+N, the taskbar) is part of it and shares its sign-ins. It is not a named session and not 'main'. Commands do not go to it. Fork it: gamblium-cli fork <new name> [from=default] (asks the owner first). Work on its open tabs or a saved tab set in a named session: gamblium-cli open-set <#set id|name|open> in=<session>",
             });
             let view = read_cli_view();
             let mut main = main;
-            // Its windows, each with its own id: there is no "main" window.
-            main["windows"] = view.as_ref().map(|v| v["open"].clone()).unwrap_or(Value::Null);
+            // Its windows, each with its own id: there is no "main" window. Without tabs=true, how
+            // many tabs each holds, not what they are.
+            let count_only = |w: &Value| json!({ "id": w["id"], "tabCount": w["tabs"].as_array().map_or(0, Vec::len) });
+            main["windows"] = match view.as_ref().map(|v| v["open"].clone()) {
+                Some(Value::Array(ws)) if !full => json!(ws.iter().map(count_only).collect::<Vec<_>>()),
+                Some(v) => v,
+                None => Value::Null,
+            };
             main["seenAt"] = view.as_ref().map(|v| v["at"].clone()).unwrap_or(Value::Null);
             let sets: Vec<Value> = view
                 .as_ref()
@@ -1770,12 +1877,17 @@ pub fn command(args: &[String]) -> Result<Value, String> {
                     let tabs: usize = s["windows"].as_array().into_iter().flatten().map(|w| w["tabs"].as_array().map_or(0, Vec::len)).sum();
                     s["tabCount"] = json!(tabs);
                     s["use"] = json!(format!("gamblium-cli open-set #{} in=<session>", s["id"].as_str().unwrap_or("")));
+                    if !full {
+                        if let Some(o) = s.as_object_mut() {
+                            o.remove("windows");
+                        }
+                    }
                     s
                 })
                 .collect();
             Ok(json!({
                 "ok": true,
-                "about": "default: the owner's own Gamblium, every window of it with its tabs (private windows left out). sessions: named sessions, each its own sign-ins, with id, kind (main = made on its own or cloned; child = forked, see parent), state, pid and tabs. tabSets: tab sets saved in the owner's Gamblium ('Tabs put away'), with every tab. Name a session or set exactly by #id.",
+                "about": "default: the owner's own Gamblium, its windows with how many tabs each (their titles and addresses: list tabs=true, which asks the owner; private windows always left out). sessions: named sessions, each its own sign-ins, with id, kind (main = made on its own or cloned; child = forked, see parent), state, pid and tabs. tabSets: tab sets saved in the owner's Gamblium ('Tabs put away'), with every tab. Name a session or set exactly by #id.",
                 "default": main, "sessions": list, "tabSets": sets,
             }))
         }
@@ -1877,6 +1989,39 @@ pub fn command(args: &[String]) -> Result<Value, String> {
             }
             Ok(json!({ "ok": true, "startMode": start_mode() }))
         }
+        // What a session's desktop shortcut does (gamblium-app.exe --session): the session in front
+        // if its window is open, otherwise started in a window, as Session manager's button does.
+        "go" => {
+            let name = name_at(1)?;
+            let dir = existing(name)?;
+            if state_of(&dir) == "window" {
+                if let Ok(v) = command(&["focus".to_owned(), name.to_owned()]) {
+                    return Ok(v);
+                }
+            }
+            command(&["open".to_owned(), name.to_owned()])
+        }
+        // A desktop shortcut that opens this session with one double-click (issue #6);
+        // --start-menu puts one in the Start menu too, --start-menu-only only there.
+        "shortcut" => {
+            let name = name_at(1)?;
+            let flag = |f: &str| args.iter().skip(2).any(|a| a == f);
+            let (desktop, start_menu) = if flag("--start-menu-only") { (false, true) } else { (true, flag("--start-menu")) };
+            let (key, label, run) = if matches!(name, "default" | "main" | "#default" | "personal") {
+                ("default".to_owned(), main_name().unwrap_or_else(|| "Personal".into()), "--main".to_owned())
+            } else {
+                let e = find(name)?;
+                (e.id.clone(), e.name.clone(), format!("--session #{}", e.id))
+            };
+            let mut v = crate::shortcuts::make(&key, &label, &run, desktop, start_menu)?;
+            v["session"] = json!(label);
+            Ok(v)
+        }
+        "shortcut-remove" => {
+            let name = name_at(1)?;
+            let key = if matches!(name, "default" | "main" | "#default" | "personal") { "default".to_owned() } else { find(name)?.id };
+            Ok(json!({ "ok": true, "removed": crate::shortcuts::remove(&key) }))
+        }
         "focus" => {
             let name = name_at(1)?;
             let e = find(name)?;
@@ -1954,6 +2099,9 @@ pub fn command(args: &[String]) -> Result<Value, String> {
         "delete" => {
             let name = name_at(1)?;
             let dir = existing(name)?;
+            if let Ok(e) = find(name) {
+                crate::shortcuts::remove(&e.id);
+            }
             stop(&dir);
             // The browser lets go of its files a moment after it ends.
             let mut last = String::new();
@@ -2030,6 +2178,24 @@ pub fn cli_may(args: &[String]) -> Result<Option<Value>, String> {
         _ => None,
     };
     let mut granted: Option<Value> = None;
+    // The titles and addresses of the person's own windows (list tabs=true): their yes first,
+    // the same permission as working in their window.
+    let reads_person_tabs = matches!(args.first().map(String::as_str), Some("list" | "ls")) && args.iter().any(|a| a == "tabs=true");
+    if reads_person_tabs {
+        let now = crate::permit::now();
+        let mut state = crate::permit::load();
+        if crate::permit::allowed(&state, "person", now) {
+            return Ok(Some(crate::permit::lasting(&state, "person", now)));
+        }
+        let show = crate::permit::ask(&mut state, "person", "list tabs=true", "your own windows", now)?;
+        crate::permit::save(&state)?;
+        let dialog = show && crate::dialog::start("person");
+        if !dialog && show && host::users_gamblium_is_open() {
+            host::show_in_users_gamblium("ui/permit.html?what=person");
+        }
+        let where_ = if dialog { "The question is on your screen" } else { "Allow it in Gamblium: Settings > Agents may work in your own session windows" };
+        return Err(format!("the tabs of the owner's own windows are shown to an agent only with their yes. {where_}; try again once allowed (plain `list` needs no yes)"));
+    }
     if let Some(src) = into_person {
         if let Ok(e) = find(&src) {
             // An automatic check removes the session it made.
@@ -2250,6 +2416,19 @@ mod tests {
             assert!(!link_ok(bad), "{bad}");
         }
         assert!(!link_ok(&format!("https://x.com/{}", "a".repeat(9000))));
+    }
+
+    #[test]
+    fn a_site_rule_covers_its_subdomains_and_the_closest_rule_wins() {
+        assert_eq!(rule_host("https://www.GitHub.com/x/y?z").as_deref(), Some("github.com"));
+        assert_eq!(rule_host("mail.example.com").as_deref(), Some("mail.example.com"));
+        assert_eq!(rule_host("file:///C:/a.html"), None);
+        assert_eq!(rule_host("a b"), None);
+        let rules = vec![("example.com".to_owned(), "personal".to_owned()), ("mail.example.com".to_owned(), "session:abc".to_owned())];
+        assert_eq!(rule_matches(&rules, "example.com").as_deref(), Some("personal"));
+        assert_eq!(rule_matches(&rules, "docs.example.com").as_deref(), Some("personal"));
+        assert_eq!(rule_matches(&rules, "x.mail.example.com").as_deref(), Some("session:abc"));
+        assert_eq!(rule_matches(&rules, "notexample.com"), None);
     }
 
     #[test]

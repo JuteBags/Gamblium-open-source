@@ -113,6 +113,13 @@ function renderBulk(shown) {
   all.indeterminate = !all.checked && shown.some((r) => picked.has(r.tabId));
 }
 
+// Tabs given their own volume (popup, This site): a word under the name, so a quiet or boosted
+// tab is found here (chrome.storage.session "volumes": { tabId: level }).
+let volumes = {};
+chrome.storage.session?.get({ volumes: {} }).then((v) => { volumes = v.volumes || {}; renderTabs(); }).catch(() => {});
+chrome.storage.session?.onChanged?.addListener((c) => { if (c.volumes) { volumes = c.volumes.newValue || {}; renderTabs(); } });
+const volumeWord = (level) => (level === 0 ? 'muted here' : `volume ${Math.round(level * 100)}%`);
+
 function tabRow(r, max) {
   const p = tabPill(r);
   const check = el('input', { type: 'checkbox', checked: picked.has(r.tabId) });
@@ -133,6 +140,8 @@ function tabRow(r, max) {
   const where = [siteLabel(r.url)];
   if (r.poppedOut) where.push('video popped out (its window is counted here)');
   if (r.shared) where.push('shares a process with other tabs');
+  const vol = volumes[r.tabId];
+  if (typeof vol === 'number' && vol !== 1) where.push(volumeWord(vol));
   const mem = r.memoryMb === null ? '–' : el('span', { className: 'mem' }, [el('span', { className: 'meter' }, el('i', { style: `width:${meterPct(r.memoryMb, max)}%` })), el('span', { className: 'amount', textContent: fmtMb(r.memoryMb) })]);
   if (r.memoryMb !== null) mem.dataset.weight = weightOf(r.memoryMb);
   const acts = [];

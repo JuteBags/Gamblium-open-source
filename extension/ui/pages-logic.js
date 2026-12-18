@@ -973,7 +973,7 @@ export function sessionTabs(session) {
 // The helper's row: { name, state: "stopped" | "hidden" | "window", by: "cli" | "page",
 // applies: { proxy, always, extensions: [names] } }. "cli" is the command line: an agent or a person.
 
-const NAMED_WORDS = ['create', 'new', 'list', 'ls', 'open', 'show', 'hide', 'close', 'stop', 'delete', 'set', 'help', 'version', 'open-url', 'fork', 'clone', 'rename', 'main', 'open-set', 'focus', 'default'];
+const NAMED_WORDS = ['create', 'new', 'list', 'ls', 'open', 'show', 'hide', 'close', 'stop', 'delete', 'set', 'help', 'version', 'open-url', 'fork', 'clone', 'rename', 'main', 'open-set', 'focus', 'default', 'go', 'shortcut', 'shortcut-remove'];
 /** A name as people mean it: spaces at the ends dropped, runs of spaces made one. */
 export const tidyName = (raw) => String(raw ?? '').split(/\s+/).filter(Boolean).join(' ');
 /** Two names are one session when they differ only in spaces or capitals (sessions.rs name_key). */
@@ -1113,4 +1113,32 @@ export function sleepSaid(r) {
   if (r.gone) parts.push(`${r.gone} closed meanwhile`);
   if (r.failed) parts.push(`${r.failed} the browser would not put to sleep`);
   return parts.length ? parts.join('; ') + '.' : 'Nothing to put to sleep.';
+}
+
+/**
+ * What was typed in the Downloads page's box, as an address to fetch (Fable's review, Dec 18 2026:
+ * "example.com/file.zip" was refused). A magnet link as it is; a web address with no scheme gets
+ * https://. -> { url } or { error }
+ */
+export function downloadAddress(text) {
+  const t = String(text ?? '').trim();
+  if (/^magnet:\?\S+$/i.test(t)) return { url: t, magnet: true };
+  if (/^https?:\/\/\S+$/i.test(t)) return { url: t };
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/\S*)?$/i.test(t) && !/^[a-z]+:/i.test(t)) return { url: 'https://' + t };
+  return { error: "Paste a file's address (like example.com/file.zip) or a magnet link." };
+}
+
+/**
+ * What the popup's VPN switch shows (Tor). st: the worker's vpn-state answer.
+ * -> { state: 'off' | 'starting' | 'on' | 'error', text, title, renew (show the "new exit" button) }
+ */
+export function vpnLook(st) {
+  const state = ['on', 'starting', 'error'].includes(st?.state) ? st.state : 'off';
+  if (state === 'on') {
+    const ip = st.exit?.ip;
+    return { state, text: 'VPN', renew: true, title: `VPN through Tor: on${ip ? `. You appear as ${ip}${st.exit.tor === false ? ' (not seen as Tor!)' : ''}` : ''}. Click to switch off.` };
+  }
+  if (state === 'starting') return { state, text: `${Math.max(0, Math.min(100, Number(st.progress) || 0))}%`, renew: false, title: 'VPN through Tor: connecting… Click to cancel.' };
+  if (state === 'error') return { state, text: 'VPN', renew: false, title: `VPN through Tor did not connect: ${st.error || 'unknown reason'}. Click to try again.` };
+  return { state, text: 'VPN', renew: false, title: 'VPN through Tor: off. Click to switch on (not perfect anonymity: logins and fingerprints still identify you).' };
 }

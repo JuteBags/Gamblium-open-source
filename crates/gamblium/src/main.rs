@@ -12,12 +12,15 @@ mod install;
 mod keys;
 mod launch;
 mod logins;
+mod ocr;
 mod permit;
+mod phone;
 mod private;
 mod procs;
 mod rebrand;
 mod scan;
 mod sessions;
+mod shortcuts;
 mod skillsetup;
 mod tor;
 mod vault;
@@ -59,7 +62,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Configure and start the official Brave binary (never renamed or patched).
+    /// Configure and start the browser: Gamblium's rebranded copy of Brave when it is there, else the official Brave (never renamed).
     Launch(LaunchArgs),
     /// Install Gamblium for you: its own folder, the helper, and Start-menu and
     /// desktop shortcuts with the Gamblium icon. No admin rights needed.
@@ -92,6 +95,34 @@ enum Cmd {
     /// open in a window. Asked by gamblium-app.exe --link before it shows its question.
     #[command(hide = true)]
     LinkOptions,
+    /// The "always open there" rule for a link, if it has one (JSON: { choice } or {}).
+    #[command(hide = true)]
+    LinkRule {
+        url: String,
+    },
+    /// Makes a choice the rule for a link's site (the tick in the link question).
+    #[command(hide = true)]
+    LinkRuleSet {
+        url: String,
+        choice: String,
+    },
+    /// Gamblium's VPN over Tor (tor.rs): `up` starts the shared Tor and waits until it is
+    /// connected (run by the helper in a program of its own), `status` says where it stands,
+    /// `down` stops it for every session.
+    #[command(hide = true)]
+    Vpn {
+        what: String,
+    },
+    /// Text in a picture, by Windows' own recognition (ocr.rs). For checks.
+    #[command(hide = true)]
+    Ocr {
+        file: std::path::PathBuf,
+    },
+    /// The phone drop's web server (phone.rs; started by the helper): `serve`, `status`, `stop`.
+    #[command(hide = true)]
+    Phone {
+        what: String,
+    },
     /// Shows an agent's open permission question as a dialog and records the answer (dialog.rs;
     /// started by the helper and gamblium-cli).
     #[command(hide = true)]
@@ -381,7 +412,7 @@ struct LaunchArgs {
     #[arg(long)]
     force_dark: bool,
     /// Follow what was chosen in Gamblium's Settings: the user's own colours
-    /// for the frame (their background decides light or dark, which websites
+    /// for the frame (under a Look of Auto their background decides light or dark, which websites
     /// are told), and light-only websites made dark when the look is dark,
     /// unless that was switched off. The shortcuts start Gamblium this way.
     #[arg(long)]
@@ -867,6 +898,60 @@ fn main() {
         }
         Cmd::Cli { args } => std::process::exit(sessions::run(&args)),
         Cmd::LinkOptions => println!("{}", sessions::link_options()),
+        Cmd::LinkRule { url } => println!("{}", sessions::link_rule_for(&url).map(|c| serde_json::json!({ "choice": c })).unwrap_or_else(|| serde_json::json!({}))),
+        Cmd::LinkRuleSet { url, choice } => match sessions::set_link_rule(&url, &choice) {
+            Ok(v) => println!("{v}"),
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(2);
+            }
+        },
+        Cmd::Ocr { file } => match std::fs::read(&file).map_err(|e| e.to_string()).and_then(|b| ocr::recognise(&b)) {
+            Ok((text, lang)) => println!("{}", serde_json::json!({ "language": lang, "text": text })),
+            Err(e) => {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        },
+        Cmd::Phone { what } => match what.as_str() {
+            "serve" => {
+                if let Err(e) = phone::serve() {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
+            "start" => match phone::start() {
+                Ok(v) => println!("{v}"),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            },
+            "status" => println!("{}", phone::status()),
+            "stop" => println!("{}", phone::stop()),
+            _ => {
+                eprintln!("error: serve, start, status or stop");
+                std::process::exit(2);
+            }
+        },
+        Cmd::Vpn { what } => match what.as_str() {
+            "up" => match tor::vpn_up() {
+                Ok(port) => println!("{}", serde_json::json!({ "state": "on", "port": port })),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            },
+            "status" => println!("{}", tor::vpn_status()),
+            "down" => {
+                tor::stop_kind(tor::Kind::Vpn);
+                println!("{}", serde_json::json!({ "state": "off" }));
+            }
+            other => {
+                eprintln!("error: '{other}': vpn up | status | down");
+                std::process::exit(2);
+            }
+        },
         Cmd::PermitAsk { what } => match dialog::permit_ask(&what) {
             Ok(true) => {}
             Ok(false) | Err(_) => std::process::exit(1),
@@ -1648,7 +1733,9 @@ fn run_launch(mut a: LaunchArgs) -> Result<(), String> {
     let mut dark_look = if theme_name.ends_with("-auto") { !launch::windows_apps_are_light() } else { !theme_name.ends_with("-light") };
     if a.auto_dark {
         if let Some((accent, bg)) = rebrand::own_colours() {
-            dark_look = rebrand::apply_own_colours(&mut preset, accent, bg, dark_look);
+            // A Look of Dark or Light is the person's choice; the background decides only under Auto.
+            let theme_decides = theme_name.ends_with("-dark") || theme_name.ends_with("-light");
+            dark_look = rebrand::apply_own_colours(&mut preset, accent, bg, dark_look, theme_decides);
             println!("your own colours: the browser is {} and tells websites so", if dark_look { "dark" } else { "light" });
         }
     }

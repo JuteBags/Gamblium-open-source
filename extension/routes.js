@@ -14,6 +14,7 @@ export const PAGES = {
   history: 'ui/history.html',
   downloads: 'ui/downloads.html',
   sessions: 'ui/sessions.html',
+  phone: 'ui/phone.html',
   security: 'ui/security.html',
   settings: 'ui/settings.html',
   shortcuts: 'ui/shortcuts.html',
@@ -43,7 +44,7 @@ export const BROWSER = {
 
 /** What each name is, for lists that offer them. */
 export const TITLES = {
-  tabs: 'Tabs and memory', history: 'History', downloads: 'Downloads', sessions: 'Sessions', security: 'Security check-up', settings: 'Settings',
+  tabs: 'Tabs and memory', history: 'History', downloads: 'Downloads', sessions: 'Sessions', phone: 'Send to phone', security: 'Security check-up', settings: 'Settings',
   shortcuts: 'Keyboard shortcuts', welcome: 'Welcome', gpu: 'Graphics details', flags: 'Experiments', version: 'Version', extensions: 'Extensions',
   bookmarks: 'Bookmarks', passwords: 'Passwords', browser: 'Browser settings', search: 'Search engine', privacy: 'Privacy and security',
   import: 'Import from another browser', about: 'About', system: 'System details', net: 'Network internals', newtab: 'New tab',

@@ -199,6 +199,23 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         // Shows this browser's own profile folder in Explorer. Only that folder:
         // a page cannot pass a path.
         "open-folder" => {
+            // A file the phone sent: its folder with the file selected. Only inside the phone
+            // drop's received folder, so a page cannot open Explorer anywhere it likes.
+            if let Some(path) = req.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()) {
+                let file = crate::phone::received_file(path).ok_or("not a file the phone sent")?;
+                // canonicalize gives \\?\C:\...; Explorer wants the plain form.
+                let plain = file.to_string_lossy().trim_start_matches(r"\\?\").to_owned();
+                let mut cmd = std::process::Command::new("explorer.exe");
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.raw_arg(crate::dl::select_arg(&plain));
+                }
+                #[cfg(not(windows))]
+                cmd.arg(crate::dl::select_arg(&plain));
+                cmd.spawn().map_err(|e| e.to_string())?;
+                return Ok(json!({ "opened": true }));
+            }
             let folder = profile_of(browser_pid).map(std::path::PathBuf::from).or_else(crate::launch::default_user_data_dir).ok_or("the profile folder is not known")?;
             if !folder.is_dir() {
                 return Err("the profile folder is not there".into());
@@ -257,6 +274,31 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             }
             Ok(json!({ "applying": true }))
         }
+        // Gamblium's VPN (tor.rs): this session's traffic through the shared Tor. The extension sets
+        // the proxy once the status says "on"; the browser that asks is the one listed.
+        "vpn-on" => {
+            let me = profile_of(browser_pid).ok_or("the browser's profile folder is not known")?;
+            crate::tor::vpn_on(&me)
+        }
+        "vpn-off" => Ok(match profile_of(browser_pid) {
+            Some(me) => crate::tor::vpn_off(&me),
+            None => json!({ "state": "off" }),
+        }),
+        "vpn-status" => Ok(crate::tor::vpn_status()),
+        // Copy text from a picture (ocr.rs): a PNG as base64, at most ~700 KB (one native message).
+        "ocr" => {
+            let png = req["png"].as_str().and_then(decode_base64).ok_or("'png' is missing or not base64")?;
+            let (text, lang) = crate::ocr::recognise(&png)?;
+            Ok(json!({ "text": text, "language": lang }))
+        }
+        // The phone drop (phone.rs): its own small web server on the home network.
+        "phone-start" => crate::phone::start(),
+        "phone-status" => Ok(crate::phone::status()),
+        "phone-stop" => Ok(crate::phone::stop()),
+        // "Always open <site> there" rules (sessions.rs), for Settings.
+        "link-rules" => Ok(crate::sessions::link_rules_view()),
+        "link-rule-remove" => crate::sessions::remove_link_rule(req["host"].as_str().unwrap_or("")),
+        "vpn-renew" => crate::tor::vpn_renew(),
         "open-tor" => {
             // No address: an empty Tor window (the menu's "New Tor window").
             let url = req.get("url").and_then(Value::as_str).unwrap_or("");
@@ -566,7 +608,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             if matches!(args[0].as_str(), "fork") && !args.iter().any(|a| a.starts_with("from=")) {
                 return Err("the page forks a session with from=<its name> (or from=default)".into());
             }
-            if !["list", "create", "open", "hide", "close", "delete", "set", "open-url", "fork", "clone", "rename", "focus"].contains(&args[0].as_str()) {
+            if !["list", "create", "open", "hide", "close", "delete", "set", "open-url", "fork", "clone", "rename", "focus", "shortcut", "shortcut-remove"].contains(&args[0].as_str()) {
                 return Err(format!("'{}' is not something the Sessions page may ask", args[0]));
             }
             // Only a browser a person sits in may ask: an unknown caller (this helper run from a
@@ -1201,8 +1243,14 @@ pub fn run() -> io::Result<()> {
         reply["id"] = req["id"].clone();
         send(&out, &reply)?;
     }
+    // Only our own file: it is named after the browser, and a helper that took over (the
+    // extension restarted on a profile's first start) has written its own there meanwhile.
+    // Removing that one left the session "running but not taking commands" for a minute
+    // (Fable's review, Dec 18 2026).
     if let Some(f) = bridge_file {
-        let _ = std::fs::remove_file(f);
+        if bridge_file_is_ours(&f, std::process::id()) {
+            let _ = std::fs::remove_file(f);
+        }
     }
     // The lyrics window ends with this connection: its input closes, and it is stopped if it lingers.
     if let Some((mut child, input)) = lyrics.take() {
@@ -1245,6 +1293,11 @@ fn start_lyrics(out: &Out) -> Result<(std::process::Child, std::process::ChildSt
         let _ = send(&out, &json!({ "type": "lyrics-event", "what": "closed" }));
     });
     Ok((child, input))
+}
+
+/// Is this bridge file (still) the one this helper wrote? A missing or unreadable one is not.
+fn bridge_file_is_ours(file: &std::path::Path, my_pid: u32) -> bool {
+    std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).is_some_and(|v| v["hostPid"].as_u64() == Some(my_pid as u64))
 }
 
 // ---- The client side: `gamblium ctl` -----------------------------------------------
@@ -1561,6 +1614,12 @@ mod tests {
     #[test]
     fn unknown_and_incomplete_requests_are_errors_not_panics() {
         assert!(handle(&json!({ "type": "nope" }), None).is_err());
+        // A helper's bridge file is removed only by the helper that wrote it.
+        let f = std::env::temp_dir().join(format!("gamblium-bridge-{}.json", std::process::id()));
+        std::fs::write(&f, json!({ "port": 1, "token": "t", "hostPid": 4242, "browserPid": 7 }).to_string()).unwrap();
+        assert!(bridge_file_is_ours(&f, 4242) && !bridge_file_is_ours(&f, 4243));
+        std::fs::remove_file(&f).ok();
+        assert!(!bridge_file_is_ours(&f, 4242));
         assert!(handle(&json!({}), None).is_err());
         assert!(handle(&json!({ "type": "audit" }), None).unwrap_err().contains("'url' is missing"));
         assert!(handle(&json!({ "type": "scope-add", "entry": "*" }), None).is_err());

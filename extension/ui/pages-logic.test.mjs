@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   fmtMb, fmtPct, fmtSize, fmtAgo, fmtDelay, clampInt, hostOf, countStates, statesLine, stateShares, tabPill, sortTabs,
-  meterPct, weightOf, freeLevel, cpuLevel, kindRows, siteLabel, sessionFrom, reasonRows, cleanHost, parseHosts, hostListed, toggleHost, siteScheme, flipSiteScheme, schemeHost, checkpointName, sessionSize, savedLine,
+  meterPct, weightOf, freeLevel, cpuLevel, kindRows, siteLabel, sessionFrom, reasonRows, cleanHost, parseHosts, hostListed, toggleHost, siteScheme, flipSiteScheme, schemeHost, downloadAddress, vpnLook, checkpointName, sessionSize, savedLine,
   restoredLine, exportFileName, downloadView, anyInProgress, ruleFromFields, rulesFromRows, proxyLocked, bridgeLine,
 } from './pages-logic.js';
 
@@ -600,4 +600,22 @@ test('the right-click moon/sun: which way a site shows, and flipping it per host
   assert.equal(schemeHost('http://localhost:3000/'), 'localhost');
   assert.equal(schemeHost('file:///C:/a.pdf'), '');
   assert.equal(schemeHost('chrome://settings'), '');
+});
+
+test('the Downloads box takes an address the way people type it', () => {
+  assert.deepEqual(downloadAddress('example.com/file.zip'), { url: 'https://example.com/file.zip' });
+  assert.deepEqual(downloadAddress(' http://a.b/c '), { url: 'http://a.b/c' });
+  assert.deepEqual(downloadAddress('magnet:?xt=urn:btih:abc'), { url: 'magnet:?xt=urn:btih:abc', magnet: true });
+  assert.deepEqual(downloadAddress('mirror.local:8080/iso/x.iso'), { url: 'https://mirror.local:8080/iso/x.iso' });
+  for (const bad of ['', 'just words', 'file:///C:/x', 'javascript:alert(1)', 'nodot/x']) assert.ok(downloadAddress(bad).error, bad);
+});
+
+test('the VPN switch: one look per state, the exit address when on', () => {
+  assert.deepEqual([vpnLook(null).state, vpnLook({ state: 'weird' }).state], ['off', 'off']);
+  const on = vpnLook({ state: 'on', port: 5, exit: { ip: '192.42.116.48', tor: true } });
+  assert.equal(on.state, 'on'); assert.equal(on.renew, true); assert.match(on.title, /192\.42\.116\.48/);
+  assert.match(vpnLook({ state: 'on', exit: { ip: '1.2.3.4', tor: false } }).title, /not seen as Tor/);
+  assert.equal(vpnLook({ state: 'starting', progress: 45 }).text, '45%');
+  assert.equal(vpnLook({ state: 'starting', progress: 140 }).text, '100%');
+  assert.match(vpnLook({ state: 'error', error: 'blocked' }).title, /blocked/);
 });

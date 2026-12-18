@@ -15,18 +15,25 @@
 <header class="bar">
   <img class="mark" alt="" width="22" height="22">
   <span class="product">Gamblium</span>
+  <!-- The same pages, in the same order, on every page (Fable's review, Dec 18 2026). -->
   <nav aria-label="Gamblium pages">
     <a href="dashboard.html">Tabs and memory</a>
     <a href="sessions.html" aria-current="page">Sessions</a>
+    <a href="downloads.html">Downloads</a>
+    <a href="history.html">History</a>
     <a href="security.html">Security</a>
     <a href="settings.html">Settings</a>
   </nav>
 </header>
 
-<main class="page sessions">
+<main class="page sessions sx">
+  <!-- Sessions (design, Dec 18 2026): the page answers "which browser am I in, and how do I get to
+       another?". Switching is the frequent job, so the list leads; making a session is one button. -->
   <div class="title">
     <div class="titlerow">
-      <h1>Session manager</h1>
+      <h1>Sessions</h1>
+      <input id="nq" type="search" placeholder="Find a session or a tab" aria-label="Find a session or a tab: a name, an address, a title" autocomplete="off" spellcheck="false">
+      <button type="button" class="primary" id="newBtn" aria-expanded="false" aria-controls="named">New session</button>
       <button type="button" class="iconlink retired" id="sGear" aria-expanded="false" aria-controls="sSettings" title="Session settings" aria-label="Session settings"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M6.9 1.6h2.2l.4 1.8 1.3.7 1.7-.7 1.1 1.9-1.3 1.2v1.5l1.3 1.2-1.1 1.9-1.7-.7-1.3.7-.4 1.8H6.9l-.4-1.8-1.3-.7-1.7.7-1.1-1.9 1.3-1.2V6.5L2.4 5.3l1.1-1.9 1.7.7 1.3-.7z"/><circle cx="8" cy="8" r="2"/></svg></button>
     </div>
   </div>
@@ -42,86 +49,77 @@
       <input type="file" id="file" accept="application/json,.json" hidden>
       <button type="button" id="importBtn">Import tabs from a file</button>
     </div>
-    <details class="keeps">
-      <summary>What putting tabs away keeps, and what it cannot</summary>
-      <div class="keepgrid">
-        <div>
-          <h3>Kept</h3>
-          <p>Each window with its place and size. Every tab in order with its address, pin, group, mute and zoom. Scroll position and the text typed into forms, if you leave that on. Gamblium's settings as they were.</p>
-        </div>
-        <div>
-          <h3>Not kept</h3>
-          <p>What lives only in a page's memory: an unsaved document in an editor, a game in progress. A tab's Back and Forward history. Passwords and card numbers.</p>
-        </div>
-        <div>
-          <h3>Files</h3>
-          <p>An exported set of tabs opens in another profile or on another computer. The file holds page addresses and any form text that was kept, so treat it as private.</p>
-        </div>
-      </div>
-    </details>
   </section>
 
   <div id="said" class="notice" role="status" hidden></div>
 
-  <section class="panel named" id="named" aria-label="New session" hidden>
-    <div id="namedSaid" class="notice" role="status" hidden></div>
+  <!-- New session: opened by the button by the title, closed after it is made or by Cancel / Esc. -->
+  <section class="panel named" id="named" aria-labelledby="namedTitle" hidden>
+    <h2 id="namedTitle">New session</h2>
+    <p class="hint">A browser of its own: its own sign-ins, tabs and extensions.</p>
     <form id="namedForm" class="namedform" autocomplete="off">
-      <label class="sr" for="namedName">Name for a new session</label>
-      <input type="text" id="namedName" maxlength="40" spellcheck="false" placeholder="New session: a name, e.g. research">
+      <label for="namedName">Name</label>
+      <input type="text" id="namedName" maxlength="40" spellcheck="false" placeholder="e.g. research">
       <label class="sr" for="namedProxy">Its proxy, if any</label>
       <input type="text" id="namedProxy" spellcheck="false" placeholder="Proxy: socks5://127.0.0.1:9050" hidden>
-      <button type="button" class="quiet" id="namedProxyShow" aria-controls="namedProxy" aria-expanded="false">Proxy…</button>
-      <button type="submit" class="primary" id="namedOpen">Create and open</button>
-      <button type="submit" class="quiet" id="namedHidden" title="Create it and keep it running with no window">without a window</button>
+      <div class="namedbtns">
+        <button type="button" class="quiet" id="namedProxyShow" aria-controls="namedProxy" aria-expanded="false">Proxy…</button>
+        <span class="grow"></span>
+        <button type="button" class="quiet" id="namedCancel">Cancel</button>
+        <button type="submit" class="quiet" id="namedHidden" title="Make it and keep it running with no window">Start without a window</button>
+        <button type="submit" class="primary" id="namedOpen">Open in a window</button>
+      </div>
     </form>
-    <div class="sfilter seg retired" id="sfilter" role="group" aria-label="Show">
-      <button type="button" data-filter="all" aria-pressed="true">All</button>
-      <button type="button" data-filter="named" aria-pressed="false">Named</button>
-      <button type="button" data-filter="unnamed" aria-pressed="false">Unnamed</button>
-      <button type="button" data-filter="sets" aria-pressed="false">Saved tab sets</button>
-    </div>
+  </section>
+  <div id="namedSaid" class="notice" role="status" hidden></div>
+
+  <div class="sfilter seg retired" id="sfilter" role="group" aria-label="Show">
+    <button type="button" data-filter="all" aria-pressed="true">All</button>
+    <button type="button" data-filter="named" aria-pressed="false">Named</button>
+    <button type="button" data-filter="unnamed" aria-pressed="false">Unnamed</button>
+    <button type="button" data-filter="sets" aria-pressed="false">Saved tab sets</button>
+  </div>
+
+  <section class="panel sxlist" aria-label="Sessions">
     <div class="namedtools" id="namedTools" hidden>
-      <input id="nq" type="search" placeholder="Find a session or a tab: a name, an address, a title" aria-label="Find a session or a tab" autocomplete="off" spellcheck="false">
       <div class="picked" id="namedPicked" role="group" aria-label="Selected sessions" hidden></div>
     </div>
-  </section>
-
-  <section class="panel now" id="ownCard" aria-labelledby="now-title">
-    <div class="nowmain">
-      <header>
-        <h2 id="now-title">This Gamblium <span class="kind">your own, every window you open normally</span> <button type="button" id="mainRename" class="quiet later" hidden>Rename</button></h2>
-        <p id="nowLine" class="lead num"></p>
-      </header>
-      <ul id="nowWins" class="wins" aria-label="Your open windows, one row each"></ul>
-      <p id="nowNone" class="empty" hidden>Nothing here can be saved: only browser pages are open.</p>
-    </div>
-    <form id="saveForm" class="saveform" autocomplete="off">
-      <div class="savebar">
-        <label class="sr" for="name">Name for a fork or clone</label>
-        <input type="text" id="name" maxlength="60" spellcheck="false" placeholder="Name for a fork or clone (optional)">
+    <h2 class="grouphead" id="activeHead">Open now <span id="activeCount" class="n num"></span></h2>
+    <!-- The browser this page runs in: the first row, marked as where you are. -->
+    <div class="nsess here" id="ownCard">
+      <span aria-hidden="true"></span>
+      <div class="nmain">
+        <div class="ntop">
+          <h3 id="now-title">This Gamblium <span class="kind"></span></h3>
+          <span class="heretag">You are here</span>
+          <button type="button" id="mainRename" class="quiet later" hidden>Rename</button>
+        </div>
+        <p class="nline"><span class="status" data-state="window"><i class="dot" aria-hidden="true"></i>In a window</span><span id="nowLine" class="num"></span></p>
+        <ul id="nowWins" class="wins" aria-label="Your open windows, one row each"></ul>
+        <p id="nowNone" class="empty" hidden>Only browser pages are open here.</p>
+      </div>
+      <form id="saveForm" class="sacts heresacts" autocomplete="off">
+        <label class="sr retired" for="name">Name for a fork or clone</label>
+        <input type="text" id="name" class="retired" maxlength="60" spellcheck="false">
         <div class="seg retired" role="group" aria-label="What to save">
           <button type="button" data-scope="all" aria-pressed="true">Every window</button>
           <button type="button" data-scope="window" aria-pressed="false">Only this window</button>
         </div>
         <button type="submit" class="primary retired" id="saveKeep">Save these tabs</button>
-        <button type="submit" class="retired" id="saveClose" title="Closing them gives their memory back; one empty window stays open.">Save and close</button>
-        <button type="button" id="forkNow" title="A child session in its own window, signed in everywhere this one is, with none of these tabs.">Fork</button>
-        <button type="button" id="cloneNow" title="A new main session in its own window: the same sign-ins and these same tabs, to grow on its own.">Clone</button>
-      </div>
-    </form>
-  </section>
-  <h2 class="sechead" id="activeHead">Active sessions <span id="activeCount" class="n num"></span></h2>
-  <p id="activeNone" class="empty sechint">No other session is open.</p>
-  <ul id="activeRows" class="namedlist panel" aria-label="Sessions open now" hidden></ul>
+        <button type="submit" class="retired" id="saveClose">Save and close</button>
+        <button type="button" class="quiet" id="forkNow" title="A child session in its own window, signed in everywhere this one is, with none of these tabs.">Fork</button>
+        <button type="button" class="quiet" id="cloneNow" title="A new session in its own window: the same sign-ins and these same tabs, to grow on its own.">Clone</button>
+      </form>
+    </div>
+    <p id="activeNone" class="empty" hidden></p>
+    <ul id="activeRows" class="namedlist" aria-label="Other sessions open now" hidden></ul>
 
-  <section class="panel sesspanel" aria-labelledby="list-title">
-    <header>
-      <h2 id="list-title">Inactive sessions <span id="inactCount" class="n num"></span></h2>
-    </header>
-    <ul id="namedRows" class="namedlist"></ul>
-    <p id="namedNomatch" class="empty" hidden>No session has a name like that.</p>
-    <p id="namedNone" class="empty" hidden></p>
-    <p id="inactNone" class="empty" hidden>Nothing inactive.</p>
+    <h2 class="grouphead" id="stoppedHead">Stopped <span id="inactCount" class="n num"></span></h2>
+    <ul id="namedRows" class="namedlist" aria-label="Stopped sessions"></ul>
+    <p id="namedNomatch" class="empty" hidden></p>
+    <p id="namedNone" class="empty" hidden>No other sessions yet. A session is a browser of its own, with its own sign-ins. <button type="button" class="quiet" id="newBtn2">New session</button></p>
+    <p id="inactNone" class="empty" hidden>Nothing is stopped.</p>
+    <div id="listDown" class="blockerr" role="alert" hidden><span>Couldn't reach Gamblium's helper, so other sessions can't be listed.</span> <button type="button" class="quiet" id="listRetry">Retry</button></div>
   </section>
 
   <!-- Saved tab sets ("Tabs put away") are snapshots of tabs, not browsers: their own list

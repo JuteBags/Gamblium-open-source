@@ -3,7 +3,7 @@
 // the page is showing. Otherwise it is read on load and after each action.
 import { $, send, el, td, button, say, whileVisible } from './page.js';
 import { DOWNLOAD_DEFAULTS, OWN_DEFAULTS } from '../download-rules.js';
-import { fmtAgo, downloadView, anyInProgress, rulesFromRows, DOWNLOAD_ACTION_NAMES, WHENS, FILE_KINDS, filterDownloads, fileKind, baseName, dlFold, dlView, dlActive, DL_ACTION_NAMES, dlDetail, fmtSize } from './pages-logic.js';
+import { downloadAddress, fmtAgo, downloadView, anyInProgress, rulesFromRows, DOWNLOAD_ACTION_NAMES, WHENS, FILE_KINDS, filterDownloads, fileKind, baseName, dlFold, dlView, dlActive, DL_ACTION_NAMES, dlDetail, fmtSize } from './pages-logic.js';
 
 // ---- The list -------------------------------------------------------------------
 
@@ -34,7 +34,8 @@ function renderFilters() {
 
 function render() {
   const shown = filterDownloads(list, filter).filter((d) => !leaving.has('b:' + d.id));
-  $('none').hidden = list.length > 0;
+  // Empty here while Gamblium's downloader card above has files: no "nothing downloaded" under it.
+  $('none').hidden = list.length > 0 || jobs.length > 0;
   // Nothing to filter yet: no search box and no date or kind chips.
   $('dq').parentElement.hidden = list.length === 0; // the search box and the date chips share one row
   $('kinds').hidden = list.length === 0;
@@ -155,6 +156,7 @@ function paintLine() {
 function renderJobs(available) {
   paintLine();
   $('fast').hidden = !jobs.length; // the card is for its jobs; what it does is in Settings
+  $('none').hidden = list.length > 0 || jobs.length > 0; // whichever of the two draws last
   if ($('jobs').contains(document.activeElement)) return; // someone is tabbing through the buttons
   $('jobs').replaceChildren(...jobs.filter((j) => !leaving.has(j.id)).map((j) => {
     const v = dlView(j);
@@ -327,17 +329,19 @@ async function actNow(id, action) {
 
 $('startForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const url = $('url').value.trim();
-  const magnet = /^magnet:\?\S+$/i.test(url);
-  if (!magnet && !/^https?:\/\/\S+$/i.test(url)) return say($('said'), 'bad', 'Paste a full address that starts with http:// or https://, or a magnet link.');
-  if (magnet && !fast) return say($('said'), 'bad', 'Magnet links need Gamblium\'s downloader, which is not answering.');
+  const asked = downloadAddress($('url').value);
+  if (asked.error) return say($('addSaid'), 'bad', asked.error);
+  const { url, magnet } = asked;
+  if (magnet && !fast) return say($('addSaid'), 'bad', 'Magnet links need Gamblium\'s downloader, which is not answering.');
   // What is pasted here goes to our own downloader when it is there; the browser's otherwise.
   const r = fast ? await send({ type: 'native', request: { type: 'dl-start', url } }) : await send({ type: 'downloads-start', url });
-  if (r.ok === false) return say($('said'), 'bad', r.error);
-  say($('said'), '', '');
+  if (r.ok === false) return say($('addSaid'), 'bad', r.error);
+  say($('addSaid'), '', '');
   $('url').value = '';
   refresh();
 });
+// A complaint about the address goes as soon as it is being corrected.
+$('url').addEventListener('input', () => say($('addSaid'), '', ''));
 
 
 // A download started from a page, not from here, should show up too.

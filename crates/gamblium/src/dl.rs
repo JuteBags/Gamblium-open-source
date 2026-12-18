@@ -373,13 +373,23 @@ pub fn action(id: &str, what: &str, profile: &str) -> Result<Value, String> {
             let (_, state, _, _) = one(id)?;
             // While it is still arriving, "show" points at the half-finished file.
             let part = state["path"].as_str().map(|p| format!("{p}.part"));
-            let path = state["path"].as_str().map(str::to_owned).filter(|p| Path::new(p).is_file())
+            // A torrent of several files is a folder: shown and opened like a file.
+            let path = state["path"].as_str().map(str::to_owned).filter(|p| Path::new(p).exists())
                 .or(part.filter(|p| what == "show" && Path::new(p).is_file()))
                 .ok_or("the file is not there any more")?;
             let path = path.as_str();
             let mut cmd = std::process::Command::new("explorer.exe");
             if what == "show" {
-                cmd.arg(format!("/select,{path}"));
+                // Passed as written: an argument with a space is quoted whole by Rust
+                // ("/select,C:\a b\f"), which Explorer does not take as /select and opens its own
+                // default folder instead (owner, Dec 18 2026: "Show in folder opens whatever folder").
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.raw_arg(select_arg(path));
+                }
+                #[cfg(not(windows))]
+                cmd.arg(select_arg(path));
             } else {
                 cmd.arg(path);
             }
@@ -388,6 +398,12 @@ pub fn action(id: &str, what: &str, profile: &str) -> Result<Value, String> {
         }
         other => Err(format!("'{other}' is not something a download can do yet")),
     }
+}
+
+/// Explorer's own form for "open the folder with this item selected": the switch bare, the path
+/// quoted after the comma.
+pub fn select_arg(path: &str) -> String {
+    format!("/select,\"{}\"", path.trim_matches('"'))
 }
 
 /// Refuses a download of another profile, as if it were not there.
@@ -483,6 +499,12 @@ pub fn forget(id: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn show_in_folder_hands_explorer_the_switch_bare_and_the_path_quoted() {
+        assert_eq!(select_arg(r"C:\Users\a\Downloads\Gamblium agents\Work\x y.mp4"), r#"/select,"C:\Users\a\Downloads\Gamblium agents\Work\x y.mp4""#);
+        assert_eq!(select_arg(r#""C:\a\b.zip""#), r#"/select,"C:\a\b.zip""#);
+    }
 
     #[test]
     fn only_web_addresses_and_plain_names_reach_the_downloader() {

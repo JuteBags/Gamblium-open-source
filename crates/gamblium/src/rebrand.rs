@@ -241,10 +241,13 @@ pub fn set_own_colours(colours: &serde_json::Value) -> Result<(), String> {
 }
 
 /// Lays the user's colours over a theme preset. The accent seeds the browser's
-/// frame, tabs and menus; the background decides light or dark, which is also
-/// what websites are told (prefers-color-scheme). Returns true if the look is dark.
-pub fn apply_own_colours(preset: &mut crate::launch::Preset, accent: Option<u32>, bg: Option<u32>, theme_is_dark: bool) -> bool {
-    let dark = bg.map(is_dark).unwrap_or(theme_is_dark);
+/// frame, tabs and menus. Light or dark, which is also what websites are told
+/// (prefers-color-scheme): a Look of Dark or Light decides (`theme_decides`); only
+/// with Auto does the background decide (issue #5, Dec 18 2026: Look = Dark with a
+/// lavender background came back Light at every start, over the person's choice).
+/// Returns true if the look is dark.
+pub fn apply_own_colours(preset: &mut crate::launch::Preset, accent: Option<u32>, bg: Option<u32>, theme_is_dark: bool, theme_decides: bool) -> bool {
+    let dark = if theme_decides { theme_is_dark } else { bg.map(is_dark).unwrap_or(theme_is_dark) };
     if let Some(seed) = accent.or(bg) {
         // Chromium stores the seed as a signed 32-bit colour with full opacity.
         preset.preferences.insert("browser.theme.user_color2".into(), serde_json::json!((0xFF00_0000u32 | seed) as i32));
@@ -664,16 +667,27 @@ mod tests {
         assert!(is_dark(0x030304));
         assert!(!is_dark(0xEEF0F3));
         let mut p = crate::launch::builtin("lean").unwrap();
-        // A light background on a dark theme: the browser turns light and says so to websites.
-        assert!(!apply_own_colours(&mut p, Some(0x8C1C3A), Some(0xF3F1E7), true));
+        // A light background with Look = Auto: the browser turns light and says so to websites.
+        assert!(!apply_own_colours(&mut p, Some(0x8C1C3A), Some(0xF3F1E7), true, false));
         assert_eq!(p.preferences["browser.theme.color_scheme2"], 1);
         assert_eq!(p.local_state["brave.dark_mode"], 2);
         assert_eq!(p.preferences["browser.theme.user_color2"], (0xFF8C1C3Au32) as i32);
         assert_eq!(p.preferences["brave.new_tab_page.background"]["selected_value"], "#F3F1E7");
         // Only an accent: the theme's own light or dark stands.
         let mut p = crate::launch::builtin("lean").unwrap();
-        assert!(apply_own_colours(&mut p, Some(0x1FC98A), None, true));
+        assert!(apply_own_colours(&mut p, Some(0x1FC98A), None, true, false));
         assert_eq!(p.preferences["browser.theme.color_scheme2"], 2);
+        // Issue #5: Look = Dark with a light (lavender) background stays dark; the background
+        // still colours the frame and the New Tab page.
+        let mut p = crate::launch::builtin("lean").unwrap();
+        assert!(!is_dark(0x9A9ABC));
+        assert!(apply_own_colours(&mut p, None, Some(0x9A9ABC), true, true));
+        assert_eq!(p.preferences["browser.theme.color_scheme2"], 2);
+        assert_eq!(p.local_state["brave.dark_mode"], 1);
+        assert_eq!(p.preferences["browser.theme.user_color2"], (0xFF9A9ABCu32) as i32);
+        // And Look = Light with a dark background stays light.
+        let mut p = crate::launch::builtin("lean").unwrap();
+        assert!(!apply_own_colours(&mut p, None, Some(0x2A2A3A), false, true));
     }
 
     #[test]

@@ -160,6 +160,23 @@ $('restartNow').addEventListener('click', async () => {
 });
 for (const b of document.querySelectorAll('#engine button')) b.addEventListener('click', () => chrome.tabs.create({ url: b.dataset.open.startsWith('ui/') ? chrome.runtime.getURL(b.dataset.open) : b.dataset.open }));
 
+// ---- Sites that always open in one place (links from other programs; Dec 18 2026) ----
+async function loadLinkRules() {
+  const r = await helper({ type: 'link-rules' });
+  if (!r || r.ok === false) return; // an older helper: nothing to show
+  $('linkRulesField').hidden = false;
+  const rules = r.rules || [];
+  $('linkRules').replaceChildren(...rules.map((x) => el('li', {}, [
+    el('span', { className: 'host', textContent: x.host }),
+    el('span', { className: x.gone ? 'to gone' : 'to', textContent: `→ ${x.name}` }),
+    Object.assign(el('button', { type: 'button', className: 'quiet', textContent: 'Remove' }), {
+      onclick: async () => { await helper({ type: 'link-rule-remove', host: x.host }); loadLinkRules(); },
+    }),
+  ])));
+  $('linkRules').hidden = !rules.length;
+}
+loadLinkRules();
+
 // ---- Name and logo ----------------------------------------------------------------
 
 async function loadBrand() {

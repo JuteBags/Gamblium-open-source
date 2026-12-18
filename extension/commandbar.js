@@ -5,6 +5,7 @@
 export const ACTIONS = [
   { id: 'tabs', title: 'Tabs and memory', words: 'dashboard memory cpu processes', do: { page: 'tabs' } },
   { id: 'downloads', title: 'Downloads', words: 'files', do: { page: 'downloads' } },
+  { id: 'watching', title: 'Watched pages', words: 'watch monitor changes alert notify', do: { page: 'watching' } },
   { id: 'history', title: 'History', words: 'visited library', do: { page: 'history' } },
   { id: 'sessions', title: 'Sessions', words: 'saved named agents', do: { page: 'sessions' } },
   { id: 'security', title: 'Security', words: 'check-up ports requests jwt decode base64', do: { page: 'security' } },
@@ -16,6 +17,9 @@ export const ACTIONS = [
   { id: 'space-new', title: 'New space', words: 'group workspace', do: { message: { type: 'space-new' } } },
   { id: 'space-next', title: 'Next space', words: 'switch group workspace', do: { message: { type: 'space-next' } } },
   { id: 'container', title: 'Move this space into its own container', words: 'cookies logins separate profile', do: { container: true } },
+  { id: 'split', title: 'Split view: this tab beside the last one', words: 'side by side two tabs tile', do: { message: { type: 'split-last' } } },
+  { id: 'unsplit', title: 'Leave split view', words: 'side by side unsplit single', do: { message: { type: 'unsplit' } } },
+  { id: 'lyrics-now', title: 'Lyrics for this song (or close them)', words: 'lyrics song music karaoke floating words', do: { message: { type: 'toggle-lyrics' } } },
   { id: 'pip-now', title: 'Pop out this video (or bring it back)', words: 'picture in picture pip float mini player', do: { message: { type: 'pip-toggle' } } },
   { id: 'pip-off', title: 'Stop popping out videos', words: 'picture in picture pip', do: { set: { popOutVideo: false } } },
   { id: 'pip-on', title: 'Pop out videos when leaving their tab', words: 'picture in picture pip', do: { set: { popOutVideo: true } } },

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phone · Gamblium</title>
+<link rel="icon" href="icons/icon-32.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<script src="scheme.js"></script>
+<script src="../content/menu.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <img class="mark" alt="" width="22" height="22">
+  <span class="product">Gamblium</span>
+  <nav aria-label="Gamblium pages">
+    <a href="dashboard.html">Tabs and memory</a>
+    <a href="sessions.html">Sessions</a>
+    <a href="downloads.html">Downloads</a>
+    <a href="history.html">History</a>
+    <a href="security.html">Security</a>
+    <a href="settings.html">Settings</a>
+  </nav>
+</header>
+
+<!-- Phone (design, Dec 18 2026): files, text and links between this laptop and a phone on the same
+     Wi-Fi. The page answers "is my phone connected, and did it get what I sent?". -->
+<main class="page px">
+  <div class="title">
+    <div class="titlerow">
+      <h1>Phone</h1>
+      <p class="pstate" id="pstate" role="status"><span class="status" data-state="off"><i class="dot" aria-hidden="true"></i><span id="pword">Starting…</span></span></p>
+      <button type="button" class="quiet" id="stopBtn" hidden>Turn off</button>
+    </div>
+  </div>
+
+  <div class="pgrid">
+    <!-- Left: how the phone joins. Large while no phone is connected; a small line once one is. -->
+    <section class="panel pjoin" id="join" aria-labelledby="joinTitle">
+      <h2 id="joinTitle">Connect your phone</h2>
+      <div class="qr" id="qr" aria-label="QR code with this laptop's address"></div>
+      <ol class="steps">
+        <li>Open your phone's camera and point it at the code.</li>
+        <li>Open the link it shows. No app is needed.</li>
+      </ol>
+      <p class="hint" id="wifi">Your phone must be on the same Wi-Fi as this laptop.</p>
+      <p class="hint" id="firewall" hidden>The first time, Windows asks whether Gamblium may use private networks. Choose Allow, or the phone can't reach this laptop.</p>
+      <p class="linkline"><span class="num" id="addr"></span> <button type="button" class="quiet" id="newCode">New code</button></p>
+      <div class="blockerr" id="joinErr" role="alert" hidden><span id="joinErrText"></span> <button type="button" class="quiet" id="startBtn">Try again</button></div>
+    </section>
+    <section class="panel pjoin pjoined" id="joined" aria-label="Connected phone" hidden>
+      <p class="phone"><span class="status" data-state="on"><i class="dot" aria-hidden="true"></i><span id="agent">Phone</span></span></p>
+      <p class="hint" id="seen"></p>
+      <button type="button" class="quiet" id="showCode">Show the code again</button>
+    </section>
+
+    <!-- Right: sending, then everything sent and received. The whole page takes a dropped file. -->
+    <section class="panel pex" aria-labelledby="exTitle">
+      <h2 id="exTitle" class="sr">Send and receive</h2>
+      <form id="textForm" class="psend" autocomplete="off">
+        <label class="sr" for="text">Text or a link to send</label>
+        <textarea id="text" rows="2" placeholder="Text or a link for your phone"></textarea>
+        <div class="psendbtns">
+          <button type="button" class="quiet" id="pickBtn">Send a file…</button>
+          <input type="file" id="files" multiple hidden>
+          <button type="button" class="quiet" id="clipBtn">Send clipboard</button>
+          <span class="grow"></span>
+          <button type="submit" class="primary" id="sendBtn">Send</button>
+        </div>
+      </form>
+      <div id="said" class="notice" role="status" hidden></div>
+      <h3 class="grouphead">Sent and received <span class="n num" id="count"></span></h3>
+      <ul class="plist" id="list" aria-label="Sent and received, newest first"></ul>
+      <p class="empty" id="none">Nothing sent yet. Drop a file anywhere on this page, or send text.</p>
+      <p class="hint" id="folder" hidden></p>
+    </section>
+  </div>
+
+  <div class="dropveil" id="veil" hidden><p>Drop to send to your phone</p></div>
+</main>
+
+<script type="module" src="phone.js"></script>
+</body>
+</html>

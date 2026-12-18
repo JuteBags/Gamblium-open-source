@@ -112,7 +112,7 @@ A stopped session starts by itself, hidden, when you send it a command.
   target is refused, the person must add it to their scope file. The full
   Pentest workbench (the standalone window, the `$N.field` identity language
   for N-token BOLA, detectors, Site audit, Export report, Tor) is documented
-  in [docs/pentest.md](../../../docs/pentest.md).
+  in [docs/pentest.md](https://github.com/JuteBags/Gamblium-open-source/blob/main/docs/pentest.md).
 - **Agents open web addresses only** (http, https, about:blank). `file:` and
   browser pages are refused on purpose.
 - **Close what you started.** `gamblium-cli close <name>` at the end of a

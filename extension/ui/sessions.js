@@ -41,7 +41,7 @@ const icon = (t, size = 16) => {
 function windowRow(win, limit, hits = null) {
   const { icons, more } = stripOf(win, limit);
   const li = el('li', { className: 'win' }, [
-    el('span', { className: 'wcount num', textContent: String(win.tabs), title: plural(win.tabs, 'tab') }),
+    el('span', { className: 'wcount num', textContent: plural(win.tabs, 'tab'), title: plural(win.tabs, 'tab') }),
     el('span', { className: 'strip' }, [...icons.map((t) => {
       const chip = icon(t);
       if (hits) chip.dataset[hits.has(urlKey(t.url)) ? 'hit' : 'miss'] = '';
@@ -53,13 +53,16 @@ function windowRow(win, limit, hits = null) {
 
 // ---- Named sessions: a browser of its own each ---------------------------------------
 // The helper keeps them (gamblium-cli makes the same ones): named-sessions ["list"] and
-// ["create" | "open" | "hide" | "close" | "delete" | "set", name, ...]. Starting, opening and
-// hiding restart a browser and take a few seconds, so the card says it is busy meanwhile.
-// A helper without them answers ok:false and this part of the page stays away.
+// ["create" | "open" | "hide" | "close" | "delete" | "set" | "rename" | "focus" | "fork" | "clone"
+// | "shortcut" | "shortcut-remove", name, ...]. Starting, opening and hiding restart a browser and
+// take a few seconds, so the row says it is busy meanwhile.
+// Layout (design, Dec 18 2026): one list, "Open now" then "Stopped"; each row is a name, a status
+// (dot and word), its tabs, one action in a fixed column, and the rest under More.
 
 let named = [];
 let mainGamblium = null; // the owner's own Gamblium, as the helper lists it ("default")
 let mainSets = []; // its saved tab sets, mirrored (cli-view.sealed)
+let listOk = null; // null: not read yet; false: the helper did not answer
 // The session this page runs in, if it is one (owner, Nov 16 2026: opened in the Work window the
 // page called Work "This Gamblium" and listed it again under Active, and the owner's own Gamblium
 // was nowhere).
@@ -72,6 +75,8 @@ let busy = null; // the name being started, opened, hidden or stopped
 let editing = null; // the name whose proxy is being changed
 let namedConfirm = null; // the name whose Delete was pressed once
 let namedShown = null; // the session whose tabs are listed
+let menuFor = null; // the row whose More menu is open
+let rowErr = null; // { name, text, retry }: an action that failed, said under its row
 
 // Sessions are sent to the helper by id (#k3f9qa), never by name: an id is exact and never changes.
 const idOf = (name) => { const s = named.find((x) => x.name === name); return s?.id ? `#${s.id}` : name; };
@@ -79,152 +84,204 @@ const byId = (args) => (args[0] === 'create' ? args : args.map((a, i) => (i === 
 const namedCall = (...args) => (demo ? DEMO_NAMED(args) : send({ type: 'native', request: { type: 'named-sessions', args: byId(args) } }));
 
 async function readNamed() {
-  const r = await namedCall('list');
+  const r = await namedCall('list', 'tabs=true').catch(() => null); // this page is in the person's own browser: no question
   const ok = r?.ok !== false && Array.isArray(r?.sessions);
   const showTests = new URLSearchParams(location.search).has('tests');
-  named = ok ? r.sessions.filter((s) => (showTests || !s.test) && !s.temp) : [];
-  temps = ok ? r.sessions.filter((s) => s.temp) : [];
-  mainGamblium = ok ? r.default || null : null;
-  mainSets = ok && Array.isArray(r.tabSets) ? r.tabSets : [];
-  // No answer at all: the panel stays away. An answer that fails after it was there keeps it, to show why.
-  if (ok) $('named').hidden = false;
+  listOk = ok;
+  if (ok) {
+    named = r.sessions.filter((s) => (showTests || !s.test) && !s.temp);
+    temps = r.sessions.filter((s) => s.temp);
+    mainGamblium = r.default || null;
+    mainSets = Array.isArray(r.tabSets) ? r.tabSets : [];
+  }
   renderNamed();
 }
 
-// With many sessions the list gets a name filter and a checkbox per row; the row's other
-// actions show on hover or keyboard focus, so one quiet primary per row is what stays.
 let namedQuery = '';
 const picked = new Set(); // names ticked for deleting together
 let pickedConfirm = false;
 
+const STATUS = { window: 'In a window', hidden: 'No window', stopped: 'Stopped', private: 'Private window' };
+function statusEl(state, word = STATUS[state], title = '') {
+  const s = el('span', { className: 'status', title }, [el('i', { className: 'dot', ariaHidden: 'true' }), word]);
+  s.dataset.state = state;
+  return s;
+}
+
 function renderNamed() {
-  $('namedNone').hidden = true;
   for (const n of [...picked]) if (!named.some((s) => s.name === n)) picked.delete(n);
-  $('namedTools').hidden = named.length < 1;
+  $('namedTools').hidden = picked.size === 0;
   renderPicked();
   if ($('namedRows').contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox') return; // someone is typing a proxy
+  if ($('activeRows').contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox') return;
   const shown = filterNamed(named, namedQuery);
-  $('namedNomatch').hidden = !(named.length && !shown.length);
+  const down = listOk === false;
+  $('listDown').hidden = !down;
   $('namedRows').classList.toggle('picking', picked.size > 0);
-  const want = (s) => filter === 'all' || (filter === 'named' && s.named !== false) || (filter === 'unnamed' && s.named === false);
+  $('activeRows').classList.toggle('picking', picked.size > 0);
   const me = mySession();
   // A No session window is not the owner's own Gamblium either: theirs is listed like a session's.
   const neutral = me ? null : myTemp();
   const here = me || neutral;
-  const active = shown.filter((s) => s.state !== 'stopped' && want(s) && s !== me);
-  // In a session, the owner's own Gamblium is another browser that is running: listed here.
-  const own = here && mainGamblium?.state === 'running' && filter === 'all' ? [mainRow(mainGamblium)] : [];
-  // Closed, it is an inactive session like any other (owner, Nov 16 2026: it vanished from the list).
-  const ownClosed = here && mainGamblium && mainGamblium.state !== 'running' && filter === 'all' && filterNamed([{ name: mainGamblium.named ? mainGamblium.name : 'Your Gamblium', tabs: (mainGamblium.windows || []).flatMap((w) => w.tabs || []) }], namedQuery).length ? [mainRow(mainGamblium)] : [];
-  const inactive = shown.filter((s) => s.state === 'stopped' && want(s));
-  const anon = privateWindows > 0 && filter === 'all' ? [el('li', { className: 'nsess anon' }, [
-    el('span', { ariaHidden: 'true' }),
-    el('div', { className: 'nmain' }, [el('div', { className: 'ntop' }, [el('h3', { textContent: 'Anonymous session' }), el('span', { className: 'live num', title: 'A private window: nothing of it is listed, saved or kept' }, [el('i', { className: 'dot', ariaHidden: 'true' })])])]),
-  ])] : [];
-  $('activeRows').hidden = active.length + anon.length + own.length === 0;
-  $('activeNone').hidden = active.length + anon.length + own.length > 0;
-  $('activeRows').replaceChildren(...own, ...anon, ...active.map(namedLi));
-  $('namedRows').replaceChildren(...ownClosed, ...inactive.map(namedLi));
-  $('inactCount').textContent = inactive.length + ownClosed.length ? String(inactive.length + ownClosed.length) : '';
-  $('inactNone').hidden = inactive.length + ownClosed.length > 0 || !!namedQuery;
+  const active = shown.filter((s) => s.state !== 'stopped' && s !== me);
+  // In a session, the owner's own Gamblium is another browser: listed with the others.
+  const ownMatches = here && mainGamblium && filterNamed([{ name: mainGamblium.named ? mainGamblium.name : 'Your Gamblium', tabs: (mainGamblium.windows || []).flatMap((w) => w.tabs || []) }], namedQuery).length;
+  const own = ownMatches && mainGamblium.state === 'running' ? [mainRow(mainGamblium)] : [];
+  // Closed, it is a stopped session like any other (owner, Nov 16 2026: it vanished from the list).
+  const ownClosed = ownMatches && mainGamblium.state !== 'running' ? [mainRow(mainGamblium)] : [];
+  const inactive = shown.filter((s) => s.state === 'stopped');
+  const anon = privateWindows > 0 && !namedQuery ? [rowLi({
+    key: 'anon',
+    title: el('h3', { textContent: 'Anonymous session' }),
+    status: statusEl('private', `${plural(privateWindows, 'private window')}`, 'Nothing of it is listed, saved or kept'),
+  })] : [];
   const nActive = active.length + anon.length + own.length;
-  $('activeCount').textContent = nActive ? String(nActive) : '';
-  // The card on top is the browser this page is in: a session by its name, or the owner's own.
+  $('activeRows').hidden = nActive === 0;
+  $('activeRows').replaceChildren(...own, ...anon, ...active.map(namedLi));
+  $('activeCount').textContent = String(nActive + 1);
+  const nStopped = inactive.length + ownClosed.length;
+  $('namedRows').replaceChildren(...ownClosed, ...inactive.map(namedLi));
+  $('inactCount').textContent = nStopped ? String(nStopped) : '';
+  const nothingAtAll = listOk && named.length === 0 && !(here && mainGamblium);
+  $('namedNone').hidden = !nothingAtAll || !!namedQuery;
+  $('stoppedHead').hidden = down || nothingAtAll;
+  $('inactNone').hidden = down || nothingAtAll || nStopped > 0 || !!namedQuery;
+  const noMatch = !!namedQuery && nActive + nStopped === 0;
+  $('namedNomatch').hidden = !noMatch;
+  $('namedNomatch').textContent = noMatch ? `No other session or tab matches "${namedQuery.trim()}".` : '';
+  // The first row is the browser this page is in: a session by its name, or the owner's own.
   const mainName = mainGamblium?.named ? mainGamblium.name : null;
-  $('now-title').firstChild.textContent = me ? `${me.name} ` : neutral ? `${neutral.name} ` : `${mainName || 'This Gamblium'} `;
-  $('now-title').querySelector('.kind').textContent = me ? `this session (#${me.id}), its own sign-ins` : neutral ? 'not a session: removed after you close it' : mainName ? 'this Gamblium: every window you open normally' : 'your own, every window you open normally';
+  $('now-title').firstChild.textContent = me ? `${me.name} ` : neutral ? `${neutral.name} ` : `${mainName || 'Your Gamblium'} `;
+  $('now-title').querySelector('.kind').textContent = me ? `#${me.id}` : neutral ? 'not a session: gone once you close it' : 'every window you open normally';
   $('mainRename').hidden = !!here || !mainGamblium;
-  $('ownCard').hidden = filter !== 'all';
   render();
+  if (menuFor) document.querySelector(`.rmenu [role="menuitem"]`)?.focus();
 }
 
-/** The owner's own Gamblium as a row: its windows' tabs, read-only (commands do not go to it). */
-function mainRow(m) {
-  const wins = (Array.isArray(m.windows) ? m.windows : []).map((w) => {
-    const tabs = (w.tabs || []).filter((t) => /^https?:/i.test(t.url || ''));
-    return { tabs: tabs.length, icons: tabs.map((t) => ({ url: t.url, title: t.title || t.url, icon: t.icon })) };
-  }).filter((w) => w.tabs > 0);
-  const all = (Array.isArray(m.windows) ? m.windows : []).flatMap((w) => w.tabs || []).filter((t) => /^https?:/i.test(t.url || ''));
-  const name = m.named ? m.name : 'Your Gamblium';
-  const showing = namedShown === 'default';
-  // The same buttons as any other session (owner, Nov 16 2026: it had none).
-  const acts = [
-    button(m.state === 'running' ? 'Go to session' : 'Start in a window', () => send({ type: 'native', request: { type: 'start-main' } }).then(() => setTimeout(readNamed, 2500)), 'reopen'),
-    Object.assign(button('Fork', () => namedDo('fork', freeName(`${name}-child`), 'from=default', '--window'), 'quiet later'), { title: 'A child session: the same sign-ins, none of the tabs (asks in that window first)' }),
-    button('Rename', () => { renaming = 'default'; renderNamed(); $('activeRows')?.querySelector('.renameedit input')?.select(); }, 'quiet later'),
-    ...(all.length ? [button(showing ? 'Hide tabs' : 'Show tabs', () => { namedShown = showing ? null : 'default'; renderNamed(); }, 'quiet later')] : []),
-  ];
-  const list = showing ? el('ul', { className: 'ntabs' }, all.map((t) => el('li', {}, [icon({ url: t.url, title: t.title || t.url, icon: t.icon }), el('span', { className: 'ttitle', textContent: t.title || t.url }), el('span', { className: 'thost', textContent: t.url.replace(/^https?:\/\/(www\.)?/, '') })]))) : null;
-  return el('li', { className: 'nsess own' }, [
-    el('span', { ariaHidden: 'true' }),
+/**
+ * One row: [tick] [name, status line, tabs] [one action] [More].
+ * `primary` is the one action; `menu` the rest, as [label, fn, cls?]; Delete goes last.
+ */
+function rowLi({ key, title, chips = [], status: st, line = [], strip = null, list = null, primary = null, menu = [], tick = null, asking = null, isBusy = false }) {
+  const menuOpen = menuFor === key && !asking;
+  const more = menu.length ? el('button', { type: 'button', className: 'quiet rmore', textContent: 'More', ariaHaspopup: 'menu', ariaExpanded: String(menuOpen), ariaLabel: `More for ${key === 'default' ? 'your Gamblium' : key}` }) : null;
+  if (more) {
+    more.disabled = isBusy;
+    more.addEventListener('click', (e) => { e.stopPropagation(); menuFor = menuOpen ? null : key; renderNamed(); if (!menuOpen) document.querySelector('.rmenu [role="menuitem"]')?.focus(); });
+  }
+  const pop = menuOpen ? menuEl(key, menu, more) : null;
+  const err = rowErr?.name === key ? el('p', { className: 'rowerr', role: 'alert' }, [rowErr.text, ' ', ...(rowErr.retry ? [button('Retry', () => { const r = rowErr.retry; rowErr = null; r(); }, 'quiet')] : []), button('Dismiss', () => { rowErr = null; renderNamed(); }, 'quiet')]) : null;
+  const acts = asking ?? [...(primary ? [primary] : []), ...(more ? [el('span', { className: 'morewrap' }, [more, ...(pop ? [pop] : [])])] : [])];
+  if (primary) primary.disabled = isBusy;
+  const li = el('li', { className: 'nsess' }, [
+    tick ?? el('span', { ariaHidden: 'true' }),
     el('div', { className: 'nmain' }, [
-      el('div', { className: 'ntop' }, [
-        renaming === 'default' ? renameEditor(name, 'default') : el('h3', { textContent: name }),
-        ...(m.state === 'running' ? [el('span', { className: 'live num', title: 'Running' }, [el('i', { className: 'dot', ariaHidden: 'true' }), m.pid ? String(m.pid) : ''])] : [el('span', { className: 'pill', textContent: 'Stopped' })]),
-        el('span', { className: 'kind', textContent: 'every window you open normally' }),
-      ]),
-      ...(wins.length ? [el('ul', { className: 'wins' }, wins.map((w) => windowRow(w, 22)))] : []),
+      el('div', { className: 'ntop' }, [title, ...chips]),
+      el('p', { className: 'nline' }, [st, ...line.filter(Boolean).map((t) => (typeof t === 'string' ? el('span', { textContent: t }) : t))]),
+      ...(strip ? [strip] : []),
       ...(list ? [list] : []),
+      ...(err ? [err] : []),
     ]),
     el('div', { className: 'sacts' }, acts),
   ]);
+  if (isBusy) li.dataset.busy = '';
+  if (asking) li.dataset.asking = '';
+  return li;
+}
+
+// The More menu: a short list under its button. Arrows move, Esc and Tab close, a choice closes it.
+function menuEl(key, items, opener) {
+  const close = (refocus) => { menuFor = null; renderNamed(); if (refocus) document.querySelector(`[aria-label="${opener.getAttribute('aria-label')}"]`)?.focus(); };
+  const m = el('div', { className: 'rmenu', role: 'menu' }, items.map(([label, fn, cls = '']) => {
+    const b = el('button', { type: 'button', role: 'menuitem', className: cls, textContent: label });
+    b.addEventListener('click', (e) => { e.stopPropagation(); menuFor = null; fn(); });
+    return b;
+  }));
+  m.addEventListener('keydown', (e) => {
+    const all = [...m.querySelectorAll('[role="menuitem"]')];
+    const i = all.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); all[(i + 1) % all.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); all[(i - 1 + all.length) % all.length].focus(); }
+    else if (e.key === 'Home') { e.preventDefault(); all[0].focus(); }
+    else if (e.key === 'End') { e.preventDefault(); all.at(-1).focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(true); }
+    else if (e.key === 'Tab') close(false);
+  });
+  return m;
+}
+document.addEventListener('click', (e) => { if (menuFor && !e.target.closest('.rmenu')) { menuFor = null; renderNamed(); } });
+
+const webTabs = (tabs) => (tabs || []).filter((t) => /^https?:/i.test(t.url || ''));
+const tabList = (web) => el('ul', { className: 'ntabs' }, web.map((t) => el('li', {}, [icon({ url: t.url, title: t.title || t.url, icon: t.icon }), el('span', { className: 'ttitle', textContent: t.title || t.url }), el('span', { className: 'thost', textContent: t.url.replace(/^https?:\/\/(www\.)?/, '') })])));
+const iconStrip = (web, name) => (web.length ? el('ul', { className: 'wins', ariaLabel: `The tabs of ${name}` }, [windowRow({ tabs: web.length, icons: web.map((t) => ({ url: t.url, title: t.title || t.url, icon: t.icon, asleep: t.asleep })) }, 14)]) : null);
+
+/** The owner's own Gamblium as a row, seen from a session. */
+function mainRow(m) {
+  const all = webTabs((Array.isArray(m.windows) ? m.windows : []).flatMap((w) => w.tabs || []));
+  const nWin = (Array.isArray(m.windows) ? m.windows : []).filter((w) => webTabs(w.tabs).length).length;
+  const name = m.named ? m.name : 'Your Gamblium';
+  const showing = namedShown === 'default';
+  const running = m.state === 'running';
+  return rowLi({
+    key: 'default',
+    title: renaming === 'default' ? renameEditor(name, 'default') : el('h3', { textContent: name }),
+    status: statusEl(running ? 'window' : 'stopped', running ? STATUS.window : STATUS.stopped, m.pid ? `Process ${m.pid}` : ''),
+    line: [all.length ? `${plural(all.length, 'tab')}${nWin > 1 ? ` · ${plural(nWin, 'window')}` : ''}` : '', 'every window you open normally'],
+    strip: iconStrip(all, name),
+    list: showing && all.length ? tabList(all) : null,
+    primary: button(running ? 'Go to it' : 'Start', () => send({ type: 'native', request: { type: 'start-main' } }).then(() => setTimeout(readNamed, 2500)), 'reopen'),
+    menu: [
+      ...(all.length ? [[showing ? 'Hide its tabs' : 'Show its tabs', () => { namedShown = showing ? null : 'default'; renderNamed(); }]] : []),
+      ['Rename…', () => { renaming = 'default'; renderNamed(); document.querySelector('.renameedit input')?.select(); }],
+      ['Fork: same sign-ins, no tabs', () => namedDo('fork', freeName(`${name}-child`), 'from=default', '--window')],
+      [m.shortcut ? 'Remove from desktop' : 'Add to desktop', () => namedDo(m.shortcut ? 'shortcut-remove' : 'shortcut', 'default', name)],
+    ],
+  });
 }
 
 function namedLi(s) {
-  {
-    const v = namedView(s);
-    const isBusy = busy === v.name;
-    const asking = namedConfirm === v.name;
-    const acts = asking
-      ? [el('span', { className: 'ask', textContent: namedDeleteQuestion([v.name]) }), button('Delete', () => namedDo('delete', v.name), 'danger'), button('Keep it', () => { namedConfirm = null; renderNamed(); }, 'quiet')]
-      : v.actions.map((a, i) => {
-        const b = button(namedActionLabel(a, v.state), () => (a === 'delete' ? (namedConfirm = v.name, renderNamed(), $('namedRows').querySelector('.nsess[data-asking] .sacts .quiet')?.focus()) : namedDo(a, v.name)), i === 0 ? 'reopen' : a === 'delete' ? 'quiet ending' : 'quiet');
-        b.disabled = isBusy;
-        if (i > 0) b.classList.add('later');
-        return b;
-      });
-    const proxyRow = editing === v.name ? proxyEditor(v) : el('p', { className: 'nfacts' }, [
-      ...v.facts.map((f) => el('span', { textContent: f, title: / extensions?$/.test(f) && v.extensions.length ? v.extensions.join(', ') : '' })),
-      Object.assign(button(v.proxy ? 'Change' : 'Set a proxy', () => { editing = v.name; renderNamed(); $('namedRows').querySelector('.proxyedit input')?.focus(); }, 'quiet later'), { disabled: isBusy }),
-      Object.assign(button('Fork', () => namedDo('fork', freeName(`${v.name}-child`), `from=${v.name}`, '--window'), 'quiet later'), { disabled: isBusy, title: 'A child session: the same sign-ins, none of the tabs' }),
-      Object.assign(button('Clone', () => namedDo('clone', v.name, freeName(`${v.name}-copy`), '--window'), 'quiet later'), { disabled: isBusy, title: 'The same sign-ins and tabs, as a session of its own' }),
-      Object.assign(button('Rename', () => { renaming = v.name; renderNamed(); $('namedRows').querySelector('.renameedit input')?.select(); }, 'quiet later'), { disabled: isBusy }),
-    ]);
-    const web = (s.tabs || []).filter((t) => /^https?:/i.test(t.url || ''));
-    const strip = web.length ? el('ul', { className: 'wins', ariaLabel: `The tabs of ${v.name}` }, [windowRow({ tabs: web.length, icons: web.map((t) => ({ url: t.url, title: t.title || t.url, icon: t.icon })) }, 26)]) : null;
-    const showing = namedShown === v.name;
-    const list = showing && web.length ? el('ul', { className: 'ntabs' }, web.map((t) => el('li', {}, [icon({ url: t.url, title: t.title || t.url, icon: t.icon }), el('span', { className: 'ttitle', textContent: t.title || t.url }), el('span', { className: 'thost', textContent: t.url.replace(/^https?:\/\/(www\.)?/, '') })]))) : null;
-    const showBtn = web.length ? button(showing ? 'Hide tabs' : 'Show tabs', () => { namedShown = showing ? null : v.name; renderNamed(); }, 'quiet later') : null;
-    const tick = el('input', { type: 'checkbox', className: 'npick', checked: picked.has(v.name), ariaLabel: `Select ${v.name}` });
-    tick.addEventListener('change', () => { tick.checked ? picked.add(v.name) : picked.delete(v.name); pickedConfirm = false; renderNamed(); });
-    const li = el('li', { className: 'nsess' }, [
-      tick,
-      el('div', { className: 'nmain' }, [
-        el('div', { className: 'ntop' }, [
-          renaming === v.name ? renameEditor(v.name) : el('h3', { textContent: v.name }),
-          ...(s.id ? [idChip(s.id)] : []),
-          ...(s.pid ? [live(s.pid)] : []),
-          el('span', { className: 'kind', textContent: s.kind === 'child' ? `Child of ${s.parent || 'your Gamblium'}` : 'Main', title: s.clonedFrom ? `A clone of ${s.clonedFrom}` : '' }),
-          ...(s.named === false ? [el('span', { className: 'kind', textContent: 'unnamed', title: 'Made by the menu with a made-up name. Rename it to keep it.' })] : []),
-          el('span', { className: `pill ${v.cls}`.trim(), textContent: isBusy ? 'One moment…' : v.word }),
-        ]),
-        ...(strip ? [strip] : []),
-        ...(list ? [list] : []),
-        proxyRow,
-      ]),
-      el('div', { className: 'sacts' }, [...acts, ...(showBtn && !asking ? [showBtn] : [])]),
-    ]);
-    li.dataset.state = v.state;
-    if (isBusy) li.dataset.busy = '';
-    if (asking) li.dataset.asking = '';
-    if (picked.has(v.name)) li.dataset.picked = '';
-    return li;
-  }
-}
-
-// Running: a green dot and the browser's process id, small.
-function live(pid) {
-  return el('span', { className: 'live num', title: `Running, process ${pid}` }, [el('i', { className: 'dot', ariaHidden: 'true' }), String(pid)]);
+  const v = namedView(s);
+  const isBusy = busy === v.name;
+  const asking = namedConfirm === v.name
+    ? [el('span', { className: 'ask', textContent: namedDeleteQuestion([v.name]) }), button('Delete', () => namedDo('delete', v.name), 'danger'), button('Keep it', () => { namedConfirm = null; renderNamed(); }, 'quiet')]
+    : null;
+  const [first, ...rest] = v.actions;
+  const web = webTabs(s.tabs);
+  const showing = namedShown === v.name;
+  const tick = el('input', { type: 'checkbox', className: 'npick', checked: picked.has(v.name), ariaLabel: `Select ${v.name}` });
+  tick.addEventListener('change', () => { tick.checked ? picked.add(v.name) : picked.delete(v.name); pickedConfirm = false; renderNamed(); });
+  const chips = [
+    ...(s.id ? [idChip(s.id)] : []),
+    ...(s.kind === 'child' ? [el('span', { className: 'kind', textContent: `child of ${s.parent || 'your Gamblium'}` })] : []),
+    ...(s.named === false ? [el('span', { className: 'kind', textContent: 'unnamed', title: 'Made by the menu with a made-up name. Rename it to keep it.' })] : []),
+  ];
+  const tabCount = web.length || s.tabCount || 0;
+  const li = rowLi({
+    key: v.name,
+    title: renaming === v.name ? renameEditor(v.name) : el('h3', { textContent: v.name }),
+    chips,
+    status: statusEl(v.state, isBusy ? 'One moment…' : STATUS[v.state], s.pid ? `Process ${s.pid}` : ''),
+    line: [tabCount ? plural(tabCount, 'tab') : '', ...v.facts.filter((f) => f !== 'No proxy' && f !== 'No extensions of its own')],
+    strip: editing === v.name ? proxyEditor(v) : iconStrip(web, v.name),
+    list: showing && web.length ? tabList(web) : null,
+    primary: first ? button(namedActionLabel(first, v.state), () => namedDo(first, v.name), 'reopen') : null,
+    menu: [
+      ...rest.filter((a) => a !== 'delete').map((a) => [namedActionLabel(a, v.state), () => namedDo(a, v.name)]),
+      ...(web.length ? [[showing ? 'Hide its tabs' : 'Show its tabs', () => { namedShown = showing ? null : v.name; renderNamed(); }]] : []),
+      ['Rename…', () => { renaming = v.name; renderNamed(); document.querySelector('.renameedit input')?.select(); }],
+      [v.proxy ? 'Change the proxy…' : 'Set a proxy…', () => { editing = v.name; renderNamed(); document.querySelector('.proxyedit input')?.focus(); }],
+      ['Fork: same sign-ins, no tabs', () => namedDo('fork', freeName(`${v.name}-child`), `from=${v.name}`, '--window')],
+      ['Clone: same sign-ins and tabs', () => namedDo('clone', v.name, freeName(`${v.name}-copy`), '--window')],
+      [s.shortcut ? 'Remove from desktop' : 'Add to desktop', () => namedDo(s.shortcut ? 'shortcut-remove' : 'shortcut', v.name, v.name)],
+      ['Delete…', () => { namedConfirm = v.name; renderNamed(); document.querySelector('.nsess[data-asking] .sacts .quiet')?.focus(); }, 'ending'],
+    ],
+    tick,
+    asking,
+    isBusy,
+  });
+  li.dataset.state = v.state;
+  if (picked.has(v.name)) li.dataset.picked = '';
+  return li;
 }
 
 // The session's id, small: a click copies it, for telling an agent which session (gamblium-cli #id ...).
@@ -250,13 +307,14 @@ let renaming = null;
 function renameEditor(name, as = name) {
   const input = el('input', { type: 'text', value: name, spellcheck: false, ariaLabel: `New name for ${name}` });
   const form = el('form', { className: 'renameedit' }, [input, el('button', { type: 'submit', textContent: 'Rename' }), button('Cancel', () => { renaming = null; renderNamed(); }, 'quiet')]);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { renaming = null; renderNamed(); } });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const to = input.value.trim();
     renaming = null;
     if (!to || to === name) return renderNamed();
     const bad = namedNameError(to, named.map((s) => s.name));
-    if (bad) { renderNamed(); return say($('namedSaid'), 'bad', bad); }
+    if (bad) { rowErr = { name: as, text: bad }; return renderNamed(); }
     await namedDo('rename', as, to);
   });
   return form;
@@ -270,7 +328,19 @@ function renderPicked() {
   const running = names.filter((n) => named.find((s) => s.name === n)?.state !== 'stopped').length;
   box.replaceChildren(...(pickedConfirm
     ? [el('span', { className: 'ask', textContent: namedDeleteQuestion(names) }), button(running ? `Stop and delete ${names.length}` : 'Delete', deletePicked, 'danger'), button('Keep them', () => { pickedConfirm = false; renderNamed(); }, 'quiet')]
-    : [el('span', { className: 'n num', textContent: `${names.length} selected` }), button('Delete…', () => { pickedConfirm = true; renderNamed(); box.querySelector('.quiet')?.focus(); }, 'quiet ending'), button('Clear', () => { picked.clear(); pickedConfirm = false; renderNamed(); }, 'quiet')]));
+    : [el('span', { className: 'n num', textContent: `${names.length} selected` }), ...(running ? [button(`Stop ${running}`, stopPicked, 'quiet')] : []), button('Delete…', () => { pickedConfirm = true; renderNamed(); box.querySelector('.quiet')?.focus(); }, 'quiet ending'), button('Clear', () => { picked.clear(); pickedConfirm = false; renderNamed(); }, 'quiet')]));
+}
+
+async function stopPicked() {
+  const names = [...picked].filter((n) => named.find((s) => s.name === n)?.state !== 'stopped');
+  for (const name of names) {
+    busy = name;
+    renderNamed();
+    await namedCall('close', name);
+  }
+  busy = null;
+  say($('namedSaid'), 'ok', `${plural(names.length, 'session')} stopped. Their sign-ins and tabs are kept.`);
+  await readNamed();
 }
 
 async function deletePicked() {
@@ -296,10 +366,11 @@ $('nq').addEventListener('input', () => { namedQuery = $('nq').value; renderName
 function proxyEditor(v) {
   const input = el('input', { type: 'text', value: v.proxy ?? '', spellcheck: false, placeholder: 'socks5://127.0.0.1:9050, or empty for none', ariaLabel: `Proxy for ${v.name}` });
   const form = el('form', { className: 'proxyedit' }, [input, el('button', { type: 'submit', textContent: 'Use it' }), button('Cancel', () => { editing = null; document.activeElement?.blur(); renderNamed(); }, 'quiet')]);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { editing = null; renderNamed(); } });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const addr = proxyAddress(input.value);
-    if (!addr.ok) return say($('namedSaid'), 'bad', addr.error);
+    if (!addr.ok) { rowErr = { name: v.name, text: addr.error }; return renderNamed(); }
     editing = null;
     document.activeElement?.blur();
     await namedDo('set', v.name, `proxy=${addr.value}`);
@@ -309,19 +380,41 @@ function proxyEditor(v) {
 
 async function namedDo(action, name, ...more) {
   namedConfirm = null;
+  rowErr = null;
   busy = name;
   renderNamed();
-  const r = await namedCall(action, name, ...more);
+  const r = await namedCall(action, name, ...(action === 'shortcut' || action === 'shortcut-remove' ? [] : more)).catch((e) => ({ ok: false, error: String(e?.message || e) }));
   busy = null;
+  const label = more[0] || name;
   const done = {
     focus: `"${name}" is in front.`,
-    fork: `"${name}" is open in its own window, signed in like ${String(more[0] || '').replace('from=', '')}.`,
+    fork: `"${name}" is open in its own window, signed in like ${String(more[0] || '').replace('from=', '').replace(/^default$/, 'your Gamblium')}.`,
     clone: `"${more[0]}" is open: a copy of ${name} with its sign-ins and ${r?.tabs ?? 0} tabs.`,
     rename: `"${name}" is now "${more[0]}".`,
-    open: `"${name}" is open in a window.`, hide: `"${name}" is working with no window.`, close: `"${name}" is stopped. Its logins and tabs are kept.`, delete: `"${name}" and everything in it is deleted.`, set: `"${name}" uses ${r?.session?.applies?.proxy ?? 'no proxy'} from now on.`, create: `"${name}" is made.` }[action];
-  say($('namedSaid'), r?.ok === false ? 'bad' : 'ok', r?.ok === false ? r.error || 'That did not work.' : done);
+    shortcut: `A shortcut to "${label}" is on your desktop: double-click it to open the session.`,
+    'shortcut-remove': `The desktop shortcut of "${label}" is gone.`,
+    open: `"${name}" is open in a window.`, hide: `"${name}" is running with no window.`, close: `"${name}" is stopped. Its sign-ins and tabs are kept.`, delete: `"${name}" and everything in it is deleted.`, set: `"${name}" uses ${r?.session?.applies?.proxy ?? 'no proxy'} from now on.`, create: `"${name}" is made.` }[action];
+  if (r?.ok === false) {
+    // Said under the row it is about, with a way to try again (a new session has no row yet).
+    const where = action === 'create' || action === 'fork' ? null : action === 'clone' ? name : name;
+    if (where && (named.some((s) => s.name === where) || where === 'default')) rowErr = { name: where, text: r.error || 'That did not work.', retry: () => namedDo(action, name, ...more) };
+    else say($('namedSaid'), 'bad', r.error || 'That did not work.');
+  } else say($('namedSaid'), 'ok', done);
   await readNamed();
 }
+
+// New session: the button by the title opens the form; Cancel, Esc or making one closes it.
+function newOpen(open) {
+  $('named').hidden = !open;
+  $('newBtn').setAttribute('aria-expanded', String(open));
+  if (open) $('namedName').focus();
+  else $('newBtn').focus();
+}
+$('newBtn').addEventListener('click', () => newOpen($('named').hidden));
+$('newBtn2').addEventListener('click', () => newOpen(true));
+$('namedCancel').addEventListener('click', () => newOpen(false));
+$('named').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); newOpen(false); } });
+$('listRetry').addEventListener('click', () => { listOk = null; renderNamed(); readNamed(); });
 
 $('namedForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -333,7 +426,7 @@ $('namedForm').addEventListener('submit', async (e) => {
   const args = [name, ...(addr.value === 'none' ? [] : [`proxy=${addr.value}`]), ...(e.submitter === $('namedOpen') ? ['--window'] : [])];
   $('namedName').value = '';
   $('namedProxy').value = '';
-  document.activeElement?.blur();
+  newOpen(false);
   named = [{ name, state: 'stopped', applies: { proxy: addr.value === 'none' ? null : addr.value, always: true } }, ...named];
   await namedDo('create', ...args);
 });
@@ -358,6 +451,8 @@ async function readNow() {
   if (demo) {
     now = DEMO_NOW();
     currentWindow = now.shape[0]?.id ?? null;
+    privateWindows = DEMO === 'empty' ? 0 : 1;
+    renderNamed();
   } else {
     const [all, groups, win] = await Promise.all([chrome.tabs.query({}), chrome.tabGroups ? chrome.tabGroups.query({}) : [], chrome.windows.getCurrent()]);
     currentWindow = win.id;
@@ -393,8 +488,7 @@ $('mainRename').addEventListener('click', () => {
 function renderNow() {
   const mine = now.shape.filter((w) => scope === 'all' || w.id === currentWindow);
   const tabs = mine.reduce((n, w) => n + w.tabs, 0);
-  const parts = [tabs ? `${plural(tabs, 'tab')} in ${plural(mine.length, 'window')}` : 'Nothing to save'];
-  if (now.skipped) parts.push(`${plural(now.skipped, 'browser page')} left out`);
+  const parts = [tabs ? `${plural(tabs, 'tab')}${mine.length > 1 ? ` · ${plural(mine.length, 'window')}` : ''}` : ''];
   $('nowLine').textContent = parts.join(' · ');
   $('nowNone').hidden = now.shape.length > 0;
   $('nowWins').hidden = now.shape.length === 0;
@@ -429,7 +523,6 @@ async function matchNow(mine, parts) {
     render();
   }
   if (m) {
-    $('nowLine').textContent = [...parts, `the tabs of "${m.name}": saving updates it`].join(' · ');
     if (!nameTyped) {
       $('name').value = m.name;
       nameOffered = m.name;
@@ -467,7 +560,7 @@ $('saveForm').addEventListener('submit', async (e) => {
 // Fork: a new session, signed in where this one is, with none of its tabs (background.js sessionFork).
 const hereName = () => mySession()?.name || (mainGamblium?.named ? mainGamblium.name : 'Gamblium');
 $('forkNow').addEventListener('click', async () => {
-  const name = $('name').value.trim() || freeName(`${hereName()}-child`);
+  const name = freeName(`${hereName()}-child`);
   if (demo) return say($('said'), 'ok', `Forked "${name}" (made-up data: nothing was made).`);
   $('forkNow').disabled = true;
   say($('said'), 'ok', `Making "${name}"…`);
@@ -480,7 +573,7 @@ $('forkNow').addEventListener('click', async () => {
 
 // Clone: a new main session with this browser's sign-ins and these same tabs.
 $('cloneNow').addEventListener('click', async () => {
-  const name = $('name').value.trim() || freeName(`${hereName()}-copy`);
+  const name = freeName(`${hereName()}-copy`);
   if (demo) return say($('said'), 'ok', `Cloned "${name}" (made-up data: nothing was made).`);
   $('cloneNow').disabled = true;
   say($('said'), 'ok', `Making "${name}"…`);
@@ -566,7 +659,7 @@ function card(s, t) {
       ]),
       el('div', { className: 'sacts' }, [
         openMatch === s.name
-          ? el('span', { className: 'live num', title: myPid ? `Open now, process ${myPid}` : 'Open now' }, [el('i', { className: 'dot', ariaHidden: 'true' }), myPid ? String(myPid) : 'open'])
+          ? el('span', { className: 'live num', title: myPid ? `Open now, process ${myPid}` : 'Open now' }, [el('i', { className: 'dot', ariaHidden: 'true' }), 'Open now'])
           : button('Reopen', () => restore(s.name), 'reopen'),
         more,
       ]),
@@ -726,22 +819,29 @@ document.addEventListener('visibilitychange', () => {
 
 const SITES = ['https://github.com/', 'https://www.wikipedia.org/', 'https://www.youtube.com/', 'https://www.bbc.com/news', 'https://developer.mozilla.org/', 'https://news.ycombinator.com/', 'https://stackoverflow.com/', 'https://www.openstreetmap.org/', 'https://example.com/'];
 const fake = (n, start, extra = () => ({})) => Array.from({ length: n }, (_, i) => ({ url: SITES[(start + i * 2 + (i % 3)) % SITES.length], pinned: false, color: null, ...extra(i) }));
-let demoNamed = [
-  { name: 'research', state: 'hidden', by: 'cli', applies: { proxy: 'socks5://127.0.0.1:9050', always: true, extensions: ['JSON viewer', 'Zotero Connector', 'uBlock filters'] } },
-  { name: 'work', state: 'window', by: 'page', applies: { proxy: null, always: true, extensions: ['Bitwarden', 'Claude'] } },
-  { name: 'bank', state: 'stopped', by: 'page', applies: { proxy: null, always: true, extensions: [] } },
-  { name: 'pen-test-lab', state: 'stopped', by: 'cli', applies: { proxy: 'http://127.0.0.1:8080', always: true, extensions: ['Wappalyzer'] } },
-  { name: 'shopping', state: 'stopped', by: 'page', applies: { proxy: null, always: true, extensions: [] } },
-  { name: 'scraper-1', state: 'stopped', by: 'cli', applies: { proxy: null, always: true, extensions: [] } },
-  { name: 'scraper-2', state: 'stopped', by: 'cli', applies: { proxy: null, always: true, extensions: [] } },
+const DEMO = new URLSearchParams(location.search).get('demo') || '';
+const dtabs = (n, start) => fake(n, start).map((t, i) => ({ url: t.url, title: ['Pull requests', 'Release checklist', 'Notes', 'Docs', 'Search'][i % 5], asleep: i > 3 }));
+let demoNamed = DEMO === 'empty' ? [] : [
+  { id: 'k3f9qa', name: 'research', state: 'hidden', by: 'cli', pid: 5120, tabs: dtabs(9, 1), applies: { proxy: 'socks5://127.0.0.1:9050', always: true, extensions: ['JSON viewer', 'Zotero Connector', 'uBlock filters'] } },
+  { id: 'w0rk22', name: 'work', state: 'window', by: 'page', person: true, pid: 4242, shortcut: true, tabs: dtabs(12, 4), applies: { proxy: null, always: true, extensions: ['Bitwarden', 'Claude'] } },
+  { id: 'c4ild1', name: 'work-child', kind: 'child', parent: 'work', state: 'window', by: 'page', pid: 4310, tabs: dtabs(2, 0), applies: { proxy: null, always: true, extensions: [] } },
+  { id: 'b4nk00', name: 'bank', state: 'stopped', by: 'page', person: true, tabs: dtabs(3, 2), applies: { proxy: null, always: true, extensions: [] } },
+  { id: 'p3nt3s', name: 'pen-test-lab', state: 'stopped', by: 'cli', tabs: dtabs(5, 6), applies: { proxy: 'http://127.0.0.1:8080', always: true, extensions: ['Wappalyzer'] } },
+  { id: 'sh0pp1', name: 'shopping', state: 'stopped', by: 'page', tabs: [], applies: { proxy: null, always: true, extensions: [] } },
+  { id: 'qz81mm', name: 'quiet-otter', named: false, state: 'stopped', by: 'page', tabs: dtabs(1, 3), applies: { proxy: null, always: true, extensions: [] } },
 ];
+if (DEMO === 'insession') myPid = 4242; // the page opened inside the Work window
 async function DEMO_NAMED([action, name, ...more]) {
-  if (action === 'list') return { ok: true, sessions: demoNamed };
+  if (DEMO === 'down') return { ok: false, error: 'no helper' };
+  if (action === 'list') return { ok: true, sessions: demoNamed, default: { name: 'default', named: false, state: DEMO === 'insession-closed' ? 'stopped' : 'running', windows: [{ tabs: dtabs(6, 0) }, { tabs: dtabs(3, 5) }] } };
   await new Promise((r) => setTimeout(r, 900));
+  if (DEMO === 'fail') return { ok: false, error: `Could not ${action} ${name}: its browser did not answer within 20 s.` };
   const proxy = more.find((m) => m.startsWith('proxy='))?.slice(6);
-  if (action === 'create') demoNamed = [{ name, state: more.includes('--window') ? 'window' : 'hidden', by: 'page', applies: { proxy: proxy ?? null, always: true, extensions: [] } }, ...demoNamed];
+  if (action === 'create') demoNamed = [{ id: Math.random().toString(36).slice(2, 8), name, state: more.includes('--window') ? 'window' : 'hidden', by: 'page', tabs: [], applies: { proxy: proxy ?? null, always: true, extensions: [] } }, ...demoNamed];
   else if (action === 'delete') demoNamed = demoNamed.filter((s) => s.name !== name);
-  else demoNamed = demoNamed.map((s) => (s.name !== name ? s : action === 'set' ? { ...s, applies: { ...s.applies, proxy: proxy === 'none' ? null : proxy } } : { ...s, state: { open: 'window', hide: 'hidden', close: 'stopped' }[action] }));
+  else if (action === 'rename') demoNamed = demoNamed.map((s) => (s.name === name ? { ...s, name: more[0] } : s));
+  else if (action === 'shortcut' || action === 'shortcut-remove') demoNamed = demoNamed.map((s) => (s.name === name ? { ...s, shortcut: action === 'shortcut' } : s));
+  else demoNamed = demoNamed.map((s) => (s.name !== name ? s : action === 'set' ? { ...s, applies: { ...s.applies, proxy: proxy === 'none' ? null : proxy } } : { ...s, state: { open: 'window', hide: 'hidden', close: 'stopped' }[action] ?? s.state }));
   return { ok: true, session: demoNamed.find((s) => s.name === name) ?? null };
 }
 function DEMO_NOW() {

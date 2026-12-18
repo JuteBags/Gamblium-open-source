@@ -17,8 +17,12 @@
 <header class="bar">
   <img class="mark" alt="" width="22" height="22">
   <span class="product">Gamblium</span>
+  <!-- The same pages, in the same order, on every page (Fable's review, Dec 18 2026). -->
   <nav aria-label="Gamblium pages">
     <a href="dashboard.html">Tabs and memory</a>
+    <a href="sessions.html">Sessions</a>
+    <a href="downloads.html">Downloads</a>
+    <a href="history.html">History</a>
     <a href="security.html">Security</a>
     <a href="settings.html" aria-current="page">Settings</a>
   </nav>
@@ -174,8 +178,11 @@
           </div>
           <div class="field" id="darkPagesField" hidden>
             <label class="check"><input type="checkbox" id="darkPages"> Make light-only websites dark</label>
-            <label class="check" title="Shift + right-click always gives the browser's own menu. Pages you already have open change when they are reloaded."><input type="checkbox" id="ownRightClick"> Use Gamblium's right-click menu</label>
-            <p class="hint">Photos are left alone. Applies at the next start.</p>
+            <p class="hint">Photos are left alone. Applies at the next start. One site the other way: right-click it, the moon or sun.</p>
+          </div>
+          <div class="field">
+            <label class="check"><input type="checkbox" id="ownRightClick"> Use Gamblium's right-click menu</label>
+            <p class="hint">Shift + right-click always gives the browser's own menu. Open pages change when reloaded.</p>
           </div>
           <div class="field" id="brandField" hidden>
             <label class="check"><input type="checkbox" id="brandOfficial"> Show Brave's own name and logo</label>
@@ -308,6 +315,11 @@
             <label for="ownBangs" class="name">Your own, one per line: the bang, then the address with %s for the words</label>
             <textarea id="ownBangs" rows="3" spellcheck="false" placeholder="jira https://acme.atlassian.net/issues/?jql=text~%22%s%22"></textarea>
           </div>
+          <div class="field" id="linkRulesField" hidden>
+            <span class="name">Sites that always open in one place</span>
+            <ul id="linkRules" class="linkrules"></ul>
+            <p class="hint" id="linkRulesHint">A link from another program asks where to open; tick "Always open … there" in that question to skip it for that site.</p>
+          </div>
         </div>
       </section>
 
@@ -346,7 +358,7 @@
           </div>
           <details class="how">
             <summary>How it works</summary>
-            <p class="hint">Logged-in downloads go with your login. Private windows stay with the browser.</p>
+            <p class="hint">Logged-in downloads go with your login. A private window's downloads are forgotten when they end.</p>
             <p class="hint">Torrents and magnet links open in Gamblium.</p>
           </details>
         </div>

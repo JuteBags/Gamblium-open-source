@@ -1,3 +1,4 @@
+import { discardTab } from "./discard.js";
 import { partsForScroller } from "./shot.js";
 import { encodeGif, toBase64 } from "./gif.js";
 // Commands for AI agents and scripts, sent with `gamblium ctl <op> key=value ...`.
@@ -98,6 +99,7 @@ export const OPS = {
   audit: ["security", "url=<address> [cve=true]", "passive check of a page's security headers, cookies and CORS"],
   scan: ["security", "target=<host> [ports=80,443,8000-8100]", "TCP port scan"],
   cve: ["security", "product=<name> version=<version>", "known vulnerabilities for a software version"],
+  trace: ["security", "host=<host>", "the network path to a host (traceroute; in scope only)"],
 
   settings: ["settings", "", "Gamblium's settings in this profile"],
   "settings-set": ["settings", "<key>=<value> ...", "change settings: enabled, delaySec, lowMemoryDelaySec, lowMemoryMb, allowlist, lightSites, routingEnabled, profileLabel"],
@@ -1782,7 +1784,7 @@ export function makeCtl(deps) {
       const slept = [];
       for (const id of tabIds(c)) {
         try {
-          await chrome.tabs.discard(id);
+          await discardTab(id);
           slept.push(id);
         } catch {
           // The showing tab of a window cannot sleep.
@@ -1801,7 +1803,7 @@ export function makeCtl(deps) {
       for (const t of tabs) {
         if (t.audible || t.pinned) continue;
         try {
-          await chrome.tabs.discard(t.id);
+          await discardTab(t.id);
           slept.push(t.id);
         } catch {
           // Could not sleep this one.
@@ -2250,6 +2252,7 @@ export function makeCtl(deps) {
     audit: async (c) => (need(c, "url"), deps.native({ type: "audit", url: String(c.url), cve: c.cve === true })),
     scan: async (c) => (need(c, "target"), deps.native({ type: "scan", target: String(c.target), ...(c.ports !== undefined ? { ports: String(c.ports) } : {}) })),
     cve: async (c) => (need(c, "product", "version"), deps.native({ type: "cve", product: String(c.product), version: String(c.version) })),
+    trace: async (c) => (need(c, "host"), deps.native({ type: "trace", host: String(c.host) })),
 
     // ---- settings
     settings: async () => ({ ok: true, settings: await deps.settingsGet() }),

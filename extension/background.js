@@ -1,3 +1,6 @@
+import { discardTab } from "./discard.js";
+import { volumeLevel, volumeInPage } from "./volume.js";
+import { WATCH_MAX, dueWatches, makeWatch, afterCheck } from "./watch.js";
 import {
   DEFAULTS, effectiveDelaySec, freezeReason, hostOf, isAllowlisted, keepReason, lightSiteMatches, menuInkOfTheme, schemeOfTheme, tabsToFreeze, nextFreezeDue, holdForLoading,
   sleepPlan, tabsToSleep, tabsToWake, tempOf, MAX_TEMP, trimPlan, trimWaiting,
@@ -66,7 +69,7 @@ async function sleep(tabs) {
   for (const t of tabs) {
     if (calls.has(t.id)) continue; // in a call or sharing: never put to sleep by a rule
     try {
-      await chrome.tabs.discard(t.id);
+      await discardTab(t.id);
       n++;
     } catch {
       // The tab closed or became active in the meantime.
@@ -104,7 +107,9 @@ async function check(timed = false) {
     // an agent's tabs, with nobody to see it, it is put to sleep (it cost an
     // idle session 3% of one core, half of it in the graphics process).
     for (const t of tabs) {
-      if (!t.active && !t.discarded && /^chrome:\/\/newtab\//.test(t.url || "")) chrome.tabs.discard(t.id).catch(() => {});
+      // Taken to an empty page, not discarded: a discard of our own page ends the extension's
+      // process and its worker with it (discard.js).
+      if (!t.active && !t.discarded && /^chrome:\/\/newtab\//.test(t.url || "")) chrome.tabs.update(t.id, { url: "about:blank" }).catch(() => {});
     }
     if (NO_WINDOW) for (const t of tabs) t.active = false;
     s.freezeDelaySec = Math.max(s.freezeDelaySec, AGENT_IDLE_SEC);
@@ -854,7 +859,7 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
     // A tab the browser brings back at its start: asleep until opened, never loaded in turn.
     await new Promise((r) => setTimeout(r, 300));
     const t = await chrome.tabs.get(d.tabId).catch(() => null);
-    if (t && !t.active && !t.audible && !t.discarded && tempOf(t, await settings()) < MAX_TEMP) chrome.tabs.discard(d.tabId).catch(() => {});
+    if (t && !t.active && !t.audible && !t.discarded && tempOf(t, await settings()) < MAX_TEMP) discardTab(d.tabId).catch(() => {});
     return;
   }
   if (isShown(d.tabId) || newestInWindow(d.tabId)) return;
@@ -870,7 +875,7 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
   if (await automationActive()) return;
   try {
     // A tab that is put to sleep can come back under a new id.
-    const slept = await chrome.tabs.discard(d.tabId);
+    const slept = await discardTab(d.tabId);
     const id = slept && typeof slept.id === "number" ? slept.id : d.tabId;
     loadingNow.delete(d.tabId);
     loadQueue.push(id);
@@ -935,7 +940,7 @@ async function sleepRestored() {
     if (!/^https?:/.test(t.url || t.pendingUrl || "")) continue;
     if (tempOf(t, s) >= MAX_TEMP) continue;
     if (await inCall(t.id)) continue;
-    chrome.tabs.discard(t.id).catch(() => {});
+    discardTab(t.id).catch(() => {});
   }
 }
 // A browser start, known by its session storage being empty (onStartup does not reach every
@@ -1002,6 +1007,7 @@ chrome.alarms.onAlarm.addListener((a) => {
   updateOnStart().catch(() => {}); // only if the start's own ask did not get through
   enforceGroupLimits().catch(() => {});
   bridgeEnsure(); // reconnect if the helper went away
+  vpnKeep().catch(() => {});
 });
 
 // ---- Downloads -------------------------------------------------------------
@@ -1214,8 +1220,9 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {
     chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: pipCloseMain }).catch(() => {});
     void pipOutSet(tabId, false);
   }
-  // Back to the tab whose lyrics float: they go, as the pop-out window does.
-  if (lyricsNow && lyricsNow.tabId === tabId) stopLyrics();
+  // Back to the tab whose lyrics float: they go, as the pop-out window does; lyrics asked for
+  // on demand stay until closed or asked again.
+  if (lyricsNow && lyricsNow.tabId === tabId && !lyricsNow.kept) stopLyrics();
   if (!prev || prev === tabId || launchFreeze !== true || !chrome.debugger) return;
   const p = await chrome.tabs.get(prev).catch(() => null);
   if (!p || p.windowId !== windowId) return;
@@ -1304,14 +1311,18 @@ async function popOutVideoOf(tabId) {
 // The connection ending closes the window. The playing tab reports its song and position
 // (lyrics.js, lyricsWatch); on YouTube the video's own timed captions are the lyrics when it has
 // any, else the lyrics window looks the song up on LRCLIB.
-let lyricsNow = null; // { tabId, port, title }
+let lyricsNow = null; // { tabId, port, title, kept }
 
-async function startLyrics(tabId) {
+// `kept`: asked for on demand (Alt+L, the popup, the right-click menu, the command bar, the button on
+// YouTube's player), so they stay while you watch the tab too (Fable's review, Dec 18 2026: the only
+// way in was play, leave the tab, wait for the pop-out, then its Lyrics button).
+async function startLyrics(tabId, { kept = false } = {}) {
   if (lyricsNow && lyricsNow.tabId !== tabId) stopLyrics();
+  if (lyricsNow && kept) lyricsNow.kept = true;
   if (!lyricsNow) {
     let port;
     try { port = chrome.runtime.connectNative(NATIVE_HOST); } catch { return false; }
-    lyricsNow = { tabId, port, title: null };
+    lyricsNow = { tabId, port, title: null, kept };
     port.onMessage.addListener((m) => void onLyricsMessage(m));
     port.onDisconnect.addListener(() => {
       if (lyricsNow && lyricsNow.port === port) {
@@ -1323,6 +1334,208 @@ async function startLyrics(tabId) {
   }
   await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: lyricsWatch }).catch(() => {});
   return true;
+}
+
+// ---- Split view (Dec 18 2026) ----------------------------------------------------------
+// Two tabs side by side in one window: the browser's own split view (Chromium's tabs.createSplit),
+// from the right-click menu and the command bar.
+async function splitWith(tab, url) {
+  if (!chrome.tabs.createSplit) return { ok: false, error: "This browser has no split view." };
+  if (typeof tab.splitViewId === "number" && tab.splitViewId >= 0) await chrome.tabs.unsplit(tab.splitViewId).catch(() => {});
+  let other;
+  if (url) {
+    if (!/^https?:\/\//i.test(url)) return { ok: false, error: "Only web addresses open in split view." };
+    other = await chrome.tabs.create({ url, windowId: tab.windowId, index: tab.index + 1, active: false });
+  } else {
+    // The tab used before this one in the same window.
+    const tabs = (await chrome.tabs.query({ windowId: tab.windowId })).filter((t) => t.id !== tab.id && !t.pinned);
+    other = tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))[0];
+    if (!other) return { ok: false, error: "No other tab in this window to split with." };
+  }
+  try {
+    const id = await chrome.tabs.createSplit([tab.id, other.id]);
+    return { ok: true, splitViewId: id };
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+}
+async function unsplitTab(tab) {
+  if (!(typeof tab.splitViewId === "number" && tab.splitViewId >= 0)) return { ok: true, split: false };
+  await chrome.tabs.unsplit(tab.splitViewId).catch(() => {});
+  return { ok: true, split: false };
+}
+async function frontTab(windowId) {
+  const [t] = await chrome.tabs.query(windowId ? { active: true, windowId } : { active: true, lastFocusedWindow: true });
+  return t;
+}
+
+// ---- Page watcher (owner, Dec 18 2026) ----------------------------------------------------
+// "Tell me when this page, or this part of it, changes." Each watch is fetched on its own interval
+// with this profile's cookies (so pages behind a login work), read in an offscreen document that
+// never runs the page's scripts, and compared as text. A change: a Windows notification, and the
+// Watching page shows what changed. Checked by a 5-minute alarm, at most 3 at a time.
+// ---- Copy text from a picture or video frame (crates/gamblium/src/ocr.rs) -----------------
+// What is on screen in `rect` (CSS pixels of the tab's viewport) is cut out of a capture of the
+// visible tab: drawing a picture from another site into a canvas would be refused, a capture is not.
+async function ocrRegion(tabId, rect) {
+  const tab = await chrome.tabs.get(tabId);
+  const [{ result: dpr } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: () => devicePixelRatio }).catch(() => []);
+  const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+  const bmp = await createImageBitmap(await (await fetch(shot)).blob());
+  const k = dpr || 1;
+  const x = Math.max(0, Math.round(rect.x * k)), y = Math.max(0, Math.round(rect.y * k));
+  const w = Math.min(bmp.width - x, Math.round(rect.w * k)), h = Math.min(bmp.height - y, Math.round(rect.h * k));
+  if (w < 8 || h < 8) return { ok: false, error: "That picture is not on screen." };
+  const canvas = new OffscreenCanvas(w, h);
+  canvas.getContext("2d").drawImage(bmp, x, y, w, h, 0, 0, w, h);
+  const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < png.length; i += 0x8000) bin += String.fromCharCode(...png.subarray(i, i + 0x8000));
+  const r = await native({ type: "ocr", png: btoa(bin) });
+  if (r?.ok === false || r?.error) return { ok: false, error: r.error || "Text recognition failed." };
+  return { ok: true, text: r.text || "", language: r.language || "" };
+}
+
+// ---- Per-tab volume (volume.js) ------------------------------------------------------------
+// Levels live for the browser session only (a tab id means nothing after a restart).
+const volumeLevels = async () => (await chrome.storage.session.get({ volumes: {} })).volumes || {};
+
+async function volumeApply(tabId, level) {
+  const runs = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, world: "MAIN", func: volumeInPage, args: [level] }).catch(() => []);
+  const r = runs.map((x) => x.result).filter(Boolean);
+  return { audible: r.some((x) => x.audible), capped: r.some((x) => x.capped), boosted: r.some((x) => x.boosted) };
+}
+
+async function volumeSet(tabId, value) {
+  const level = volumeLevel(value);
+  const all = await volumeLevels();
+  if (level === 1 && !all[tabId]) return { ok: true, level, audible: false };
+  all[tabId] = level;
+  await chrome.storage.session.set({ volumes: all });
+  return { ok: true, level, ...(await volumeApply(tabId, level)) };
+}
+
+async function volumeGet(tabId) {
+  const level = (await volumeLevels())[tabId] ?? 1;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  return { ok: true, level, audible: !!tab?.audible };
+}
+
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status !== "complete") return;
+  volumeLevels().then((all) => { if (all[tabId] && all[tabId] !== 1) volumeApply(tabId, all[tabId]); }).catch(() => {});
+});
+chrome.tabs.onRemoved.addListener((tabId) => {
+  volumeLevels().then((all) => { if (tabId in all) { delete all[tabId]; chrome.storage.session.set({ volumes: all }); } }).catch(() => {});
+});
+
+const WATCH_ALARM = "gamblium-watch";
+const WATCH_PAGE = chrome.runtime.getURL("ui/watching.html");
+let watchQueue = Promise.resolve();
+const watchList = async () => (await chrome.storage.local.get({ watches: [] })).watches || [];
+// Changes to the list one after the other, so a check finishing never writes back an older list.
+function watchEdit(fn) {
+  const run = watchQueue.then(async () => {
+    const ws = await watchList();
+    const next = await fn(ws);
+    if (next) await chrome.storage.local.set({ watches: next });
+    return next || ws;
+  });
+  watchQueue = run.catch(() => {});
+  return run;
+}
+
+async function watchReader() {
+  const have = await chrome.runtime.getContexts({ contextTypes: ["OFFSCREEN_DOCUMENT"] }).catch(() => []);
+  if (!have.length) await chrome.offscreen.createDocument({ url: "watch/read.html", reasons: ["DOM_PARSER"], justification: "Read a watched page's text without running it" }).catch(() => {});
+}
+
+async function watchRead(w) {
+  try {
+    const r = await fetch(w.url, { credentials: "include", cache: "no-store", redirect: "follow" });
+    if (!r.ok) return { error: `the site answered ${r.status}` };
+    const type = r.headers.get("content-type") || "";
+    if (!/html|text|xml|json/i.test(type)) return { error: `not a page (${type || "unknown type"})` };
+    const html = (await r.text()).slice(0, 3 * 1024 * 1024);
+    if (/json/i.test(type)) return { text: html };
+    await watchReader();
+    const read = await chrome.runtime.sendMessage({ type: "watch-read", html, selector: w.selector || "" });
+    return read || { error: "the page could not be read" };
+  } catch (e) {
+    return { error: String(e?.message || e) };
+  }
+}
+
+async function watchCheck(ids) {
+  const now = Date.now();
+  const all = await watchList();
+  const todo = ids ? all.filter((w) => ids.includes(w.id)) : dueWatches(all, now);
+  if (!todo.length) return { ok: true, checked: 0 };
+  const results = [];
+  for (const w of todo) results.push([w.id, await watchRead(w)]);
+  let changed = [];
+  await watchEdit((ws) => ws.map((w) => {
+    const hit = results.find(([id]) => id === w.id);
+    if (!hit) return w;
+    const r = afterCheck(w, hit[1], Date.now());
+    if (r.changed) changed.push(r.watch);
+    return r.watch;
+  }));
+  for (const w of changed) {
+    chrome.notifications?.create("watch:" + w.id, {
+      type: "basic", iconUrl: "ui/icons/icon-128.png", title: `Changed: ${w.label}`,
+      message: w.change?.after ? `Now: ${w.change.after}` : "The page you watch has changed.", priority: 1,
+    }).catch?.(() => {});
+  }
+  // Nothing more to read for now: the offscreen document goes.
+  chrome.offscreen?.closeDocument?.().catch(() => {});
+  return { ok: true, checked: todo.length, changed: changed.length };
+}
+
+async function watchAdd(input) {
+  const all = await watchList();
+  if (all.length >= WATCH_MAX) return { ok: false, error: `At most ${WATCH_MAX} watches: remove one on the Watching page.` };
+  if (all.some((w) => w.url === input.url && (w.selector || "") === (input.selector || ""))) return { ok: true, already: true };
+  const made = makeWatch(input, Date.now(), Math.random().toString(36).slice(2, 10));
+  if (made.error) return { ok: false, error: made.error };
+  await watchEdit((ws) => [...ws, made.watch]);
+  // The first check is the baseline, now, so a part that cannot be found is said at once.
+  await watchCheck([made.watch.id]);
+  const w = (await watchList()).find((x) => x.id === made.watch.id);
+  if (w?.error) {
+    // Nothing to watch there (the part is not in the page, the site refused): not kept.
+    await watchEdit((ws) => ws.filter((x) => x.id !== w.id));
+    return { ok: false, error: w.error };
+  }
+  return { ok: true, id: made.watch.id };
+}
+
+chrome.alarms.get(WATCH_ALARM).then((a) => { if (!a) chrome.alarms.create(WATCH_ALARM, { periodInMinutes: 5 }); }).catch(() => {});
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === WATCH_ALARM) watchCheck().catch(() => {}); });
+chrome.notifications?.onClicked.addListener((nid) => {
+  if (!nid.startsWith("watch:")) return;
+  chrome.tabs.create({ url: `${WATCH_PAGE}#${nid.slice(6)}` }).catch(() => {});
+  chrome.notifications.clear(nid).catch(() => {});
+});
+
+/** Lyrics for this tab's song on demand, or away again if they float for it already. */
+async function lyricsToggle(tabId, windowId) {
+  if (typeof tabId !== "number") {
+    const [t] = await chrome.tabs.query(windowId ? { active: true, windowId } : { active: true, lastFocusedWindow: true });
+    tabId = t && t.id;
+  }
+  if (typeof tabId !== "number") return { ok: false, error: "No tab to take the song from." };
+  if (lyricsNow && lyricsNow.tabId === tabId) {
+    stopLyrics();
+    return { ok: true, lyrics: false };
+  }
+  // Its video out in the pop-out window: back in first, the lyrics take its place.
+  const { pipOut = [] } = await chrome.storage.session.get({ pipOut: [] }).catch(() => ({ pipOut: [] }));
+  if (pipOut.includes(tabId)) {
+    await chrome.scripting.executeScript({ target: { tabId }, world: "MAIN", func: pipCloseMain }).catch(() => {});
+    void pipOutSet(tabId, false);
+  }
+  return (await startLyrics(tabId, { kept: true })) ? { ok: true, lyrics: true } : { ok: false, error: "The lyrics window could not start (is the helper running?)." };
 }
 
 function lyricsSend(msg) {
@@ -2198,7 +2411,7 @@ async function sleepTabs(tabIds) {
     if (t.discarded) { out.already++; continue; }
     if (t.active) { out.showing++; continue; }
     try {
-      await chrome.tabs.discard(id);
+      await discardTab(id);
       out.slept++;
     } catch {
       const now = await chrome.tabs.get(id).catch(() => null);
@@ -2217,7 +2430,7 @@ async function sleepSoon(tabId) {
     try {
       const t = await chrome.tabs.get(tabId);
       if (t.active || t.discarded) return;
-      await chrome.tabs.discard(tabId);
+      await discardTab(tabId);
       return;
     } catch {
       // Not ready to sleep yet, or already closed; try again or give up.
@@ -2324,7 +2537,7 @@ const NATIVE_HOST = "com.gamblium.host";
 const NATIVE_TYPES = new Set([
   "closed-all", "open-in-main", "lyrics-style-get", "lyrics-style-set", "lyrics-knob-upload",
   "session-fork", "fork-cookies", "fork-done", "fork-ask", "fork-ask-done", "cli-view",
-  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "audit", "scan", "cve",
+  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "link-rules", "link-rule-remove", "audit", "scan", "cve",
 ]);
 
 async function native(request) {
@@ -2552,7 +2765,7 @@ async function enforceGroupLimits() {
   if (!stats.ok) return;
   const tabGroups = await chrome.tabGroups.query({}).catch(() => []);
   const plan = groupLimitPlan(stats.tabs, tabGroups, groupLimits, new Set(await awakeTabs()));
-  for (const id of plan.sleep) if (!(await inCall(id))) await chrome.tabs.discard(id).catch(() => null);
+  for (const id of plan.sleep) if (!(await inCall(id))) await discardTab(id).catch(() => null);
   for (const id of plan.freeze) await setLifecycle(id, "frozen");
   if (plan.sleep.length || plan.freeze.length) await chrome.storage.local.set({ groupLimitLog: { at: new Date().toISOString(), ...plan } });
 }
@@ -2573,6 +2786,125 @@ async function proxySet(input) {
   else await chrome.proxy.settings.set({ value: r.config, scope: "regular" });
   return proxyGet();
 }
+
+// ---- VPN over Tor (owner, Dec 18 2026) -------------------------------------------
+// "A built-in VPN using the Tor Brave provides, rerouted so it can be used in a normal session."
+// The helper runs one shared Tor (tor.rs, Brave's own client) for every session that switches the
+// VPN on; this profile's proxy then points at it (SOCKS5: names are looked up through Tor too).
+// While on: WebRTC may not go around the proxy and the browser does not look names up ahead of
+// time, so neither leaks the real address. If Tor stops, pages fail rather than go out directly;
+// the 1-minute alarm starts it again. Not perfect anonymity: a login or the browser's fingerprint
+// can still say who you are, and exit nodes see plain http. Switching off puts back the proxy that
+// was set before.
+const VPN_POLL_MS = 1000;
+const VPN_WAIT_MS = 100000;
+let vpnPolling = null;
+
+async function vpnShown(st) {
+  const on = st?.state === "on";
+  const text = on ? "VPN" : st?.state === "starting" ? `${st.progress ?? 0}%` : "";
+  // An update that is ready keeps its mark: "Restart to update" matters more.
+  if ((await chrome.action.getBadgeText({}).catch(() => "")) === "\u2191") return;
+  chrome.action.setBadgeText({ text }).catch(() => {});
+  if (on || st?.state === "starting") chrome.action.setBadgeBackgroundColor({ color: on ? "#16A34A" : "#D97706" }).catch(() => {});
+}
+
+async function vpnApply(port) {
+  await chrome.proxy.settings.set({ scope: "regular", value: { mode: "fixed_servers", rules: { singleProxy: { scheme: "socks5", host: "127.0.0.1", port }, bypassList: ["<local>"] } } });
+  await chrome.privacy.network.webRTCIPHandlingPolicy.set({ value: "disable_non_proxied_udp" }).catch(() => {});
+  await chrome.privacy.network.networkPredictionEnabled.set({ value: false }).catch(() => {});
+  await chrome.storage.local.set({ vpnPort: port });
+  // Where the traffic comes out now (asked of the Tor Project through the VPN itself).
+  const exit = await fetch("https://check.torproject.org/api/ip", { cache: "no-store" }).then((r) => r.json()).catch(() => null);
+  await chrome.storage.local.set({ vpnExit: exit && typeof exit.IP === "string" ? { ip: exit.IP, tor: exit.IsTor === true, at: Date.now() } : null });
+}
+
+// Waits for the shared Tor to connect, then routes this profile through it.
+function vpnWait() {
+  if (vpnPolling) return vpnPolling;
+  vpnPolling = (async () => {
+    const until = Date.now() + VPN_WAIT_MS;
+    try {
+      while (Date.now() < until) {
+        const { vpnWanted } = await chrome.storage.local.get({ vpnWanted: false });
+        if (!vpnWanted) return { state: "off" };
+        const st = await native({ type: "vpn-status" }).catch(() => null);
+        await chrome.storage.local.set({ vpnLast: st });
+        await vpnShown(st);
+        if (st?.state === "on") {
+          await vpnApply(st.port);
+          await vpnShown(st);
+          return st;
+        }
+        if (st?.state === "error") return st;
+        if (st?.state === "off") {
+          const again = await native({ type: "vpn-on" }).catch(() => null);
+          if (again?.ok === false) return { state: "error", error: again.error };
+        }
+        await new Promise((r) => setTimeout(r, VPN_POLL_MS));
+      }
+      return { state: "error", error: "Tor did not connect in time (a blocked network?)" };
+    } finally {
+      vpnPolling = null;
+    }
+  })();
+  return vpnPolling;
+}
+
+async function vpnOn() {
+  const before = await chrome.proxy.settings.get({ incognito: false });
+  if (before.levelOfControl === "controlled_by_other_extensions" || before.levelOfControl === "not_controllable") {
+    return { ok: false, error: "This window's proxy is set by the browser's start (a pen-test session?), so the VPN cannot change it." };
+  }
+  const { vpnWanted, vpnBefore } = await chrome.storage.local.get({ vpnWanted: false, vpnBefore: null });
+  // The proxy that was set before the VPN, to put back on switching off (only the first time).
+  if (!vpnWanted || !vpnBefore) await chrome.storage.local.set({ vpnBefore: before.levelOfControl === "controlled_by_this_extension" ? before.value : { mode: "system" } });
+  const r = await native({ type: "vpn-on" }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+  if (!r || r.ok === false) return { ok: false, error: r?.error || "The helper did not answer." };
+  await chrome.storage.local.set({ vpnWanted: true });
+  return { ok: true, ...(await vpnWait()) };
+}
+
+async function vpnOff() {
+  await chrome.storage.local.set({ vpnWanted: false });
+  const { vpnBefore } = await chrome.storage.local.get({ vpnBefore: null });
+  if (vpnBefore && vpnBefore.mode && vpnBefore.mode !== "system") await chrome.proxy.settings.set({ scope: "regular", value: vpnBefore });
+  else await chrome.proxy.settings.clear({ scope: "regular" });
+  await chrome.privacy.network.webRTCIPHandlingPolicy.clear({}).catch(() => {});
+  await chrome.privacy.network.networkPredictionEnabled.clear({}).catch(() => {});
+  await chrome.storage.local.remove(["vpnBefore", "vpnPort", "vpnExit", "vpnLast"]);
+  await native({ type: "vpn-off" }).catch(() => null);
+  await vpnShown({ state: "off" });
+  return { ok: true, state: "off" };
+}
+
+// A new exit for everyone on the VPN: Tor starts again with new circuits.
+async function vpnRenew() {
+  const { vpnWanted } = await chrome.storage.local.get({ vpnWanted: false });
+  if (!vpnWanted) return { ok: false, error: "The VPN is off." };
+  const r = await native({ type: "vpn-renew" }).catch(() => null);
+  if (r?.ok === false) return r;
+  return { ok: true, ...(await vpnWait()) };
+}
+
+async function vpnState() {
+  const { vpnWanted, vpnLast, vpnExit } = await chrome.storage.local.get({ vpnWanted: false, vpnLast: null, vpnExit: null });
+  if (!vpnWanted) return { ok: true, state: "off" };
+  const st = vpnPolling ? vpnLast : await native({ type: "vpn-status" }).catch(() => null);
+  return { ok: true, ...(st || { state: "starting", progress: 0 }), exit: vpnExit };
+}
+
+// At every worker start, and each minute: a VPN that was on is kept on (a new port after Tor
+// started again; Tor stopped by a crash is started again).
+async function vpnKeep() {
+  const { vpnWanted, vpnPort } = await chrome.storage.local.get({ vpnWanted: false, vpnPort: null });
+  if (!vpnWanted || vpnPolling) return;
+  const st = await native({ type: "vpn-status" }).catch(() => null);
+  if (st?.state === "on" && st.port === vpnPort) return vpnShown(st);
+  if (st?.state !== "on") await native({ type: "vpn-on" }).catch(() => null);
+  vpnWait();
+}
+vpnKeep();
 
 // ---- Agent bridge ---------------------------------------------------------------
 // When switched on, a long-lived connection to the helper lets `gamblium ctl`
@@ -2725,6 +3057,7 @@ async function bridgeEnsure() {
   bridgePort.onMessage.addListener(async (msg) => {
     if (msg.type === "bridge-started") {
       bridgeInfo = { connected: !!msg.ok, port: msg.port || null, error: msg.ok ? null : msg.error };
+      if (msg.ok) bridgeRetry = 0;
       return;
     }
     if (msg.type !== "ctl") return;
@@ -2736,12 +3069,20 @@ async function bridgeEnsure() {
     }
     if (bridgePort) bridgePort.postMessage({ type: "ctl-reply", id: msg.id, result });
   });
+  const mine = bridgePort;
   bridgePort.onDisconnect.addListener(() => {
+    if (bridgePort !== mine) return;
     bridgePort = null;
     bridgeInfo = { connected: false, port: null, error: chrome.runtime.lastError ? chrome.runtime.lastError.message : null };
+    // Back at once, then with growing pauses, not at the next 1-minute alarm: an agent's commands
+    // were refused for a minute when the helper went away on a profile's first start (Fable's
+    // review, Dec 18 2026).
+    bridgeRetry = Math.min(bridgeRetry ? bridgeRetry * 2 : 250, 15000);
+    setTimeout(() => void bridgeEnsure(), bridgeRetry);
   });
   bridgePort.postMessage({ type: "bridge-start" });
 }
+let bridgeRetry = 0;
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.agentBridge) bridgeEnsure();
@@ -2875,6 +3216,7 @@ async function menuOpen(sender, msg) {
   const sHost = schemeHost(tab.url);
   const scheme = sHost ? siteScheme(sHost, await schemeState()) : "";
   return {
+    split: typeof tab.splitViewId === "number" && tab.splitViewId >= 0,
     scheme, schemeHost: sHost,
     ok: true, focused, pinned: !!tab.pinned, muted: !!tab.mutedInfo?.muted, awakeTab: !!a.tab, awakeSite: !!a.site, host: a.host || "",
     bookmarked: marks.length > 0, tools: MENU.map((m) => ({ id: m.id, title: m.title })), sessions, spaces, inSpace: tab.groupId !== -1,
@@ -2893,7 +3235,11 @@ async function menuDo(msg, sender) {
   if (!tab) return { ok: false };
   const next = { index: tab.index + 1, openerTabId: tab.id, windowId: tab.windowId };
   switch (msg.what) {
+    case "split": return splitWith(tab, msg.url);
+    case "watch": return isHttp(tab.url) ? watchAdd({ url: tab.url, selector: String(msg.selector || ""), label: String(msg.label || "") }) : { ok: false, error: "Only web pages can be watched." };
+    case "unsplit": return unsplitTab(tab);
     case "pip": return popOutToggle(tab.id);
+    case "lyrics": return lyricsToggle(tab.id);
     case "pentest": return pentestOpen(tab.id);
     case "site-scheme": return schemeFlip(tab);
     case "browser-tool": {
@@ -2998,7 +3344,7 @@ async function menuDo(msg, sender) {
       let slept = 0;
       for (const t of await allTabs()) {
         if (t.groupId !== tab.groupId || t.active || t.discarded || t.audible || (await inCall(t.id))) continue;
-        if (await chrome.tabs.discard(t.id).catch(() => null)) slept++;
+        if (await discardTab(t.id).catch(() => null)) slept++;
       }
       return { ok: true, slept };
     }
@@ -3232,6 +3578,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       })
     : msg.type === "update-state" ? native({ type: "update-status" })
     : msg.type === "update-check" ? updateCheck(true)
+    : msg.type === "vpn-state" ? vpnState()
+    : msg.type === "vpn-set" ? (msg.on ? vpnOn() : vpnOff())
+    : msg.type === "vpn-renew" ? vpnRenew()
     : msg.type === "update-restart" ? updateRestart()
     : msg.type === "closed-groups" ? chrome.storage.local.get({ closedGroups: [] }).then((r) => ({ ok: true, groups: r.closedGroups }))
     : msg.type === "group-reopen" ? reopenGroup(String(msg.id || ""), _sender.tab?.windowId)
@@ -3239,6 +3588,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "sleep-now" ? sleepNow(msg.scope, msg.windowId).then((slept) => ({ slept }))
     : msg.type === "sleep-tabs" ? sleepTabs(msg.tabIds)
     : msg.type === "pip-toggle" ? popOutToggle(msg.tabId)
+    : msg.type === "toggle-lyrics" ? lyricsToggle(msg.tabId, msg.windowId)
+    : msg.type === "watch-add" ? watchAdd({ url: String(msg.url || ""), selector: String(msg.selector || ""), label: String(msg.label || ""), every: msg.every })
+    : msg.type === "ocr-region" ? ocrRegion(Number(msg.tabId ?? sender.tab?.id), msg.rect || {})
+    : msg.type === "volume-set" ? volumeSet(Number(msg.tabId), msg.level)
+    : msg.type === "volume-get" ? volumeGet(Number(msg.tabId))
+    : msg.type === "watch-list" ? watchList().then((watches) => ({ ok: true, watches }))
+    : msg.type === "watch-check" ? watchCheck(msg.id ? [String(msg.id)] : undefined)
+    : msg.type === "watch-remove" ? watchEdit((ws) => ws.filter((w) => w.id !== msg.id)).then(() => ({ ok: true }))
+    : msg.type === "watch-set" ? watchEdit((ws) => ws.map((w) => (w.id !== msg.id ? w : { ...w, ...(msg.every ? { every: Number(msg.every) } : {}), ...(typeof msg.paused === "boolean" ? { paused: msg.paused } : {}), ...(msg.seen ? { unseen: false } : {}) }))).then(() => ({ ok: true }))
+    : msg.type === "split-last" ? frontTab(msg.windowId).then((t) => (t ? splitWith(t) : { ok: false, error: "no tab" }))
+    : msg.type === "unsplit" ? frontTab(msg.windowId).then((t) => (t ? unsplitTab(t) : { ok: true }))
+    : msg.type === "floating-lyrics-now" ? Promise.resolve({ ok: true, tabId: lyricsNow ? lyricsNow.tabId : null })
     : msg.type === "peek-frame" ? peekFrame(_sender)
     : msg.type === "peek-done" ? peekDone(_sender)
     : msg.type === "peek-esc" ? (_sender?.tab ? chrome.tabs.sendMessage(_sender.tab.id, { type: "peek-close" }, { frameId: 0 }).then(() => ({ ok: true }), () => ({ ok: false })) : Promise.resolve({ ok: false }))

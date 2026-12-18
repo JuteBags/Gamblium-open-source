@@ -41,11 +41,11 @@ test('a plain right-click: the strip, Keep this tab awake, Screenshot, the three
 
 test('the everyday entries are on the first level, under a line saying what was clicked', () => {
   const link = menuFor({ link: 'https://www.b.example/x/y?id=7' });
-  assert.deepEqual(ids(link).slice(4), ['link-tab', 'link-window', 'link-private', 'link-tor', 'link-copy']);
+  assert.deepEqual(ids(link).slice(4), ['link-tab', 'link-split', 'link-window', 'link-private', 'link-tor', 'link-copy']);
   assert.deepEqual(heads(link), [['Link', 'b.example/x/y?id=7']]);
   assert.deepEqual(ids(menuFor({ link: 'mailto:someone@example.com' })).slice(4), ['link-copy']);
   assert.deepEqual(ids(menuFor({ link: 'magnet:?xt=urn:btih:abc' })).slice(4), ['link-torrent', 'link-copy']);
-  assert.deepEqual(ids(menuFor({ link: 'https://b.example/files/big.iso' })).slice(4), ['link-tab', 'link-window', 'link-private', 'link-tor', 'link-download', 'link-copy']);
+  assert.deepEqual(ids(menuFor({ link: 'https://b.example/files/big.iso' })).slice(4), ['link-tab', 'link-split', 'link-window', 'link-private', 'link-tor', 'link-download', 'link-copy']);
   const pic = menuFor({ image: 'https://b.example/p.png', imageSize: '120 × 90' });
   assert.deepEqual(ids(pic).slice(4), ['image-tab', 'image-save', 'image-copy', 'image-address']);
   assert.deepEqual(heads(pic), [['Picture', '120 × 90']]);
@@ -64,7 +64,7 @@ test('the everyday entries are on the first level, under a line saying what was 
 
 test('a link that carries tracking is offered clean; the full one is one step down', () => {
   const m = menuFor({ link: 'https://shop.example/item?id=7&utm_source=mail&fbclid=abc' });
-  assert.deepEqual(ids(m).slice(4), ['link-tab', 'link-window', 'link-private', 'link-tor', 'link-copy-clean']);
+  assert.deepEqual(ids(m).slice(4), ['link-tab', 'link-split', 'link-window', 'link-private', 'link-tor', 'link-copy-clean']);
   assert.ok(subs(m).More.includes('link-copy'));
   assert.deepEqual(heads(m), [['Link', 'shop.example/item?id=7']]);
   assert.equal(cleanLink('https://shop.example/item?id=7&utm_source=mail&fbclid=abc'), 'https://shop.example/item?id=7');
@@ -77,11 +77,11 @@ test('a link that carries tracking is offered clean; the full one is one step do
 
 test('the rest is one step down, and follows the tab', () => {
   const plain = subs(menuFor({ page: 'https://a.example/' }));
-  assert.deepEqual(plain.More, ['page-copy', 'page-markdown', 'page-print', 'page-save', 'page-source', 'open-settings']);
-  assert.deepEqual(plain['This tab'], ['focus', 'tab-duplicate', 'tab-pin', 'tab-mute', 'sleep-others']);
+  assert.deepEqual(plain.More, ['page-copy', 'page-markdown', 'watch-page', 'page-print', 'page-save', 'page-source', 'open-settings']);
+  assert.deepEqual(plain['This tab'], ['focus', 'tab-duplicate', 'tab-pin', 'tab-mute', 'tab-split', 'sleep-others']);
   const m = menuFor({ image: 'https://b.example/p.png', state: { pinned: true, muted: true, awakeTab: true, awakeSite: false, host: 'a.example', bookmarked: true, tools: [{ id: 'audit', title: 'Audit this page' }] } });
   const tab = m.find((i) => i.label === 'This tab').sub;
-  assert.deepEqual(tab.filter((i) => i.id).map((i) => [i.label, i.check]), [['Focus on this tab', undefined], ['Duplicate', undefined], ['Unpin', undefined], ['Unmute', undefined], ['Always keep a.example awake', false], ['Put the other tabs to sleep', undefined]]);
+  assert.deepEqual(tab.filter((i) => i.id).map((i) => [i.label, i.check]), [['Focus on this tab', undefined], ['Duplicate', undefined], ['Unpin', undefined], ['Unmute', undefined], ['Split with the last tab', undefined], ['Always keep a.example awake', false], ['Put the other tabs to sleep', undefined]]);
   assert.ok(!subs(m).More.includes('image-address') && ids(m).includes('image-address')); // on the first level now
   assert.deepEqual(subs(m).Tools, ['pentest', 'tool:audit', 'open-dashboard']);
   assert.equal(m[0].strip[3].on, true);
@@ -149,4 +149,18 @@ test('Inspect is on the first level, last, in every profile', () => {
     assert.equal(m.at(-1).id, 'inspect');
     assert.ok(!subs(m).More.includes('inspect'));
   }
+});
+
+test('a video offers floating lyrics first, then the pop-out, with their keys', () => {
+  const v = menuFor({ video: 'https://www.youtube.com/watch?v=x', state: {} });
+  const i = v.findIndex((x) => x.head === 'Video');
+  assert.deepEqual(v.slice(i + 1, i + 3).map((x) => [x.id, x.keys]), [['video-lyrics', 'Alt+L'], ['video-pip', 'Alt+P']]);
+});
+
+test('split view: a link opens beside this tab; a tab already split offers to leave it', () => {
+  const tab = (st) => menuFor({ state: st }).find((i) => i.label === 'This tab').sub.filter((i) => i.id).map((i) => i.id);
+  assert.ok(tab({}).includes('tab-split') && !tab({}).includes('tab-unsplit'));
+  assert.ok(tab({ split: true }).includes('tab-unsplit') && !tab({ split: true }).includes('tab-split'));
+  const link = menuFor({ link: 'https://a.example/x', state: {} });
+  assert.ok(link.some((i) => i.id === 'link-split'));
 });
