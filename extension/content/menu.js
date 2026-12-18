@@ -83,7 +83,7 @@
       group('Link', destination(ctx.link), items);
     }
     if (ctx.image) {
-      group('Picture', ctx.imageSize || '', [{ id: 'image-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'image-save', label: 'Save picture', icon: 'download' }, { id: 'image-copy', label: 'Copy picture', icon: 'copy' }, { id: 'image-address', label: 'Copy picture address', icon: 'link' }, { id: 'image-ocr', label: 'Copy text from picture', icon: 'ocr' }]);
+      group('Picture', ctx.imageSize || '', [{ id: 'image-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'image-save', label: 'Save picture', icon: 'download' }, { id: 'image-copy', label: 'Copy picture', icon: 'copy' }, { id: 'image-address', label: 'Copy picture address', icon: 'link' }, { id: 'image-ocr', label: 'Extract text', icon: 'ocr' }, ...(isWeb(ctx.image) ? [{ id: 'image-ocr-open', label: 'Open and extract text', icon: 'tab' }] : [])]);
     }
     // A video under the pointer (players often lay a layer over it): its frame's text, as on a picture.
     if (!ctx.video && ctx.frameVideo) group('Video', '', [{ id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }]);
@@ -580,12 +580,19 @@
   // The menu is gone first (it would be in the picture). The result opens in a small panel by the
   // picture: the text in an editable box, because code can lose a dash or a symbol, and Copy.
   let ocrHost = null;
-  async function readText(node, kind) {
+  async function readText(node, kind, src = '') {
     if (!node?.isConnected) return tip(innerWidth / 2 - 120, 80, `That ${kind} is no longer on the page.`);
     const b = node.getBoundingClientRect();
     const rect = { x: Math.max(0, b.left), y: Math.max(0, b.top), w: Math.min(innerWidth, b.right) - Math.max(0, b.left), h: Math.min(innerHeight, b.bottom) - Math.max(0, b.top) };
     if (rect.w < 8 || rect.h < 8) return tip(Math.max(8, b.left), Math.max(8, b.top), `Scroll the ${kind} into view first.`);
     ocrClose();
+    // A picture is read from its own file at full size; a drawing (SVG) or a frame from the screen.
+    if (src && isWeb(src)) {
+      const pending = tip(Math.max(8, rect.x), Math.max(8, rect.y + rect.h + 8), 'Reading the text…');
+      const own = await send('ocr-image', { url: src });
+      pending?.();
+      if (!own?.useScreen) return ocrPanel(rect, kind, own);
+    }
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); // the menu has left the screen
     const r = await send('ocr', { rect });
     ocrPanel(rect, kind, r);
@@ -686,6 +693,7 @@
     const gone = () => { h.remove(); removeEventListener('pointerdown', gone, true); };
     setTimeout(gone, 4500);
     addEventListener('pointerdown', gone, true);
+    return gone;
   }
 
   async function act(id, item) {
@@ -727,7 +735,8 @@
       case 'image-save': return send('save', { url: c.image });
       case 'image-copy': return copyImage(c.image);
       case 'image-address': return copyText(c.image);
-      case 'image-ocr': return readText(c.imageEl, 'picture');
+      case 'image-ocr': return readText(c.imageEl, 'picture', c.image);
+      case 'image-ocr-open': return send('image-text', { url: c.image });
       case 'video-ocr': return readText(c.videoEl, 'frame');
       case 'video-pip': return send('pip');
       case 'video-lyrics': return send('lyrics');
@@ -763,7 +772,9 @@
   function contextOf(e) {
     const el = e.composedPath()[0] instanceof Element ? e.composedPath()[0] : e.target;
     const a = el.closest?.('a[href], area[href]');
-    const img = el instanceof HTMLImageElement ? el : null;
+    // A tab showing a picture on its own: a right-click anywhere in it is about that picture.
+    const bare = /^image\//.test(document.contentType || '') ? document.querySelector('body > img') : null;
+    const img = el instanceof HTMLImageElement ? el : bare;
     const vid = el instanceof HTMLVideoElement ? el : null;
     const field = el.closest?.('textarea, input, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
     const typed = field && (!(field instanceof HTMLInputElement) || /^(text|search|url|email|tel|password|number|)$/i.test(field.getAttribute('type') || ''));

@@ -1443,3 +1443,39 @@ tr.limitedit td { white-space: normal; }
 .cpuadd select { min-width: 0; }
 .cpulim .notice { margin: 8px 0 0; }
 .cpulim #cpuNone { margin: 0 0 8px; }
+/* ---- Open and extract text (design, Dec 18 2026): the picture large on the left, its text on
+   the right. One bar on top; no side nav (a tool page opened from a picture). ---- */
+body.itx { height: 100vh; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+.itbar { display: flex; align-items: center; gap: 12px; padding: 12px 20px; }
+.itbar h1 { font-size: 20px; line-height: 26px; margin: 0; }
+.itbar .src { margin-left: 4px; font-size: 13px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.itmain { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; padding: 0 20px 20px; min-height: 0; }
+.itpic, .ittext { display: grid; min-height: 0; border-radius: var(--r-card); background: var(--card); }
+.itpic { grid-template-rows: auto minmax(0, 1fr) auto; }
+.ittools { display: flex; align-items: center; gap: 4px; padding: 8px 10px; }
+.ittools .grow, .itacts .grow { flex: 1; }
+.ittools button { min-width: 32px; height: 30px; }
+.itx .dim { font-size: 12px; color: var(--text-muted); }
+.itstage { position: relative; overflow: hidden; display: grid; place-items: center; margin: 0 10px 10px; border-radius: 12px; background: var(--nested); outline: none; }
+.itstage:focus-visible { box-shadow: 0 0 0 2px var(--focus, #6ea8ff); }
+.itstage.zoomed { cursor: grab; }
+.itstage.zoomed:active { cursor: grabbing; }
+.itstage img { display: block; max-width: none; user-select: none; -webkit-user-drag: none; image-rendering: auto; box-shadow: 0 0 0 1px var(--rim); }
+.itpic .blockerr { margin: 0 10px 10px; }
+.ittext { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.ittext textarea { flex: 1 1 auto; }
+.ithead { display: flex; align-items: baseline; gap: 10px; }
+.ithead h2 { margin: 0; font-size: 16px; }
+.itstate { margin: 0; font-size: 14px; color: var(--text-muted); }
+.itstate[hidden] { display: none; }
+.ittext textarea { width: 100%; min-height: 160px; resize: none; padding: 12px 14px; border-radius: 12px; font: 14px/1.55 var(--font-ui); white-space: pre-wrap; }
+.ittext .hint { margin: 0; font-size: 12px; color: var(--text-muted); }
+.ittext .blockerr { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 14px; border-radius: var(--r-control); background: var(--nested); font-size: 14px; }
+.ittext .blockerr[hidden], .ittext .hint[hidden], .ittext textarea[hidden] { display: none; }
+.itacts { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 860px) {
+  body.itx { height: auto; min-height: 100vh; overflow: auto; }
+  .itmain { grid-template-columns: minmax(0, 1fr); }
+  .itstage { height: 56vh; }
+  .ittext textarea { min-height: 220px; }
+}
