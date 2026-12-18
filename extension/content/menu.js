@@ -86,8 +86,8 @@
       group('Picture', ctx.imageSize || '', [{ id: 'image-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'image-save', label: 'Save picture', icon: 'download' }, { id: 'image-copy', label: 'Copy picture', icon: 'copy' }, { id: 'image-address', label: 'Copy picture address', icon: 'link' }, { id: 'image-ocr', label: 'Extract text', icon: 'ocr' }, ...(isWeb(ctx.image) ? [{ id: 'image-ocr-open', label: 'Open and extract text', icon: 'tab' }] : [])]);
     }
     // A video under the pointer (players often lay a layer over it): its frame's text, as on a picture.
-    if (!ctx.video && ctx.frameVideo) group('Video', '', [{ id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }]);
-    if (ctx.video) group('Video', '', [{ id: 'video-lyrics', label: 'Floating lyrics', icon: 'lyrics', keys: 'Alt+L' }, { id: 'video-pip', label: 'Pop out video', icon: 'tab', keys: 'Alt+P' }, { id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }, { id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
+    if (!ctx.video && ctx.frameVideo) group('Video', '', [{ id: 'video-save', label: 'Download video…', icon: 'download' }, { id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }]);
+    if (ctx.video) group('Video', '', [{ id: 'video-lyrics', label: 'Floating lyrics', icon: 'lyrics', keys: 'Alt+L' }, { id: 'video-pip', label: 'Pop out video', icon: 'tab', keys: 'Alt+P' }, { id: 'video-save', label: 'Download video…', icon: 'download' }, { id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }, { id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
     if (ctx.editable) {
       // The usual edit commands in their usual places; Cut and Copy stay, greyed, when nothing is selected.
       // A password field first offers a strong password (owner, Nov 15 2026: the browser's own
@@ -678,6 +678,50 @@
     .ocr .row button:focus-visible { outline: 2px solid rgba(110,168,255,.8); outline-offset: 2px; }
   `;
 
+  // ---- Download video…: the choice sheet (ui/mediasave.html) in a frame over the page ------------
+  // Our own page in a frame: the page cannot read or restyle it. It says how tall it is and when to
+  // close; Esc and a click outside close it too. yt-dlp works from the page's address, so that is
+  // what is sent, except for a tab that is the video file itself.
+  let mediaHost = null;
+  async function mediaSheet(c) {
+    mediaHost?.remove();
+    // A one-time ticket for this tab and address: the sheet is web-accessible, so any website
+    // could frame it with an address of its choosing; without our ticket it does nothing.
+    const ticket = await chrome.runtime.sendMessage({ type: 'media-ticket', url: location.href }).then((r) => r?.ticket).catch(() => null);
+    if (!ticket) return;
+    const v = c.videoEl;
+    const r = v?.isConnected ? v.getBoundingClientRect() : null;
+    const url = location.href;
+    const host = document.createElement('gamblium-menu');
+    const root = host.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = `:host { all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
+      iframe { position: fixed; width: min(400px, calc(100vw - 16px)); height: 120px; border: 0; background: transparent; color-scheme: normal; pointer-events: auto; border-radius: 16px; }`;
+    const frame = document.createElement('iframe');
+    frame.src = chrome.runtime.getURL(`ui/mediasave.html?url=${encodeURIComponent(url)}&t=${encodeURIComponent(ticket)}`);
+    frame.setAttribute('allowtransparency', 'true');
+    frame.title = 'Save video';
+    // Over the video's top right corner, kept on screen.
+    const w = Math.min(400, innerWidth - 16);
+    frame.style.left = `${Math.max(8, Math.min((r ? r.right - w - 12 : innerWidth - w - 16), innerWidth - w - 8))}px`;
+    frame.style.top = `${Math.max(8, Math.min(r ? r.top + 12 : 16, innerHeight - 200))}px`;
+    root.append(style, frame);
+    const done = () => { host.remove(); mediaHost = null; removeEventListener('message', onMsg); removeEventListener('keydown', onKey, true); removeEventListener('pointerdown', onOut, true); };
+    const onMsg = (e) => {
+      if (e.source !== frame.contentWindow) return;
+      if (e.data?.type === 'gamblium-media-close') done();
+      if (e.data?.type === 'gamblium-media-size') frame.style.height = `${Math.min(innerHeight - 16, Math.max(80, Number(e.data.height) || 0))}px`;
+    };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); done(); } };
+    const onOut = (e) => { if (!e.composedPath().includes(host)) done(); };
+    addEventListener('message', onMsg);
+    addEventListener('keydown', onKey, true);
+    addEventListener('pointerdown', onOut, true);
+    frame.addEventListener('load', () => { frame.focus(); frame.contentWindow?.postMessage({ type: 'gamblium-media-focus' }, '*'); });
+    document.documentElement.append(host);
+    mediaHost = host;
+  }
+
   function tip(x, y, text) {
     const h = document.createElement('gamblium-menu');
     const r = h.attachShadow({ mode: 'closed' });
@@ -739,6 +783,7 @@
       case 'image-ocr-open': return send('image-text', { url: c.image });
       case 'video-ocr': return readText(c.videoEl, 'frame');
       case 'video-pip': return send('pip');
+      case 'video-save': return mediaSheet(c);
       case 'video-lyrics': return send('lyrics');
       case 'video-tab': return send('open', { url: c.video, where: 'tab' });
       case 'video-copy': return copyText(c.video);
@@ -788,7 +833,8 @@
       canBack: globalThis.navigation?.canGoBack, canForward: globalThis.navigation?.canGoForward, x: e.clientX, y: e.clientY,
       // What was right-clicked, for "Watch this part": something smaller than the whole page.
       imageEl: img, videoEl: vid || (OURS ? null : document.elementsFromPoint(e.clientX, e.clientY).find((n) => n instanceof HTMLVideoElement) || null),
-      frameVideo: !vid && !OURS && document.elementsFromPoint(e.clientX, e.clientY).some((n) => n instanceof HTMLVideoElement),
+      // A video with no address of its own yet (or under a player's layer) still gets its entries.
+      frameVideo: !OURS && !(vid && (vid.currentSrc || vid.src)) && (!!vid || document.elementsFromPoint(e.clientX, e.clientY).some((n) => n instanceof HTMLVideoElement)),
       node: e.target, part: !!(e.target && e.target.nodeType === 1 && e.target !== document.body && e.target !== document.documentElement && (e.target.textContent || '').trim()),
     };
     if (!OURS) return base;

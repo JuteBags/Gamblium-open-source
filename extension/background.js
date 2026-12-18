@@ -1449,6 +1449,30 @@ async function mediaCookies(url) {
 }
 // What the sheet shows before asking: whether the person is signed in to the site, and whether
 // they already said "always" for it.
+// Tickets for the save sheet (ui/mediasave.html). The sheet must be web-accessible to sit in a
+// page's frame, so a website could load it with any address; the media requests that come from
+// inside a tab are honoured only with a ticket our own right-click menu got for that very tab and
+// address. Requests from our own pages outside tabs (Settings) need none.
+const mediaTickets = new Map(); // ticket -> { tabId, url, until }
+function mediaTicket(sender, url) {
+  if (!sender?.tab?.id || !/^https?:/.test(url) || (sender.url && sender.url !== url && sender.tab.url !== url)) return { ok: false, error: "no ticket for this page" };
+  const ticket = crypto.randomUUID();
+  const now = Date.now();
+  for (const [k, v] of mediaTickets) if (v.until < now) mediaTickets.delete(k);
+  mediaTickets.set(ticket, { tabId: sender.tab.id, url, until: now + 30 * 60000 });
+  chrome.storage.session.set({ mediaTickets: Object.fromEntries(mediaTickets) }).catch(() => {});
+  return { ok: true, ticket };
+}
+// The worker may have been stopped between the menu and the sheet: tickets are read back.
+const mediaTicketsLoaded = chrome.storage.session.get({ mediaTickets: {} }).then((r) => { for (const [k, v] of Object.entries(r.mediaTickets || {})) if (!mediaTickets.has(k)) mediaTickets.set(k, v); }).catch(() => {});
+async function mediaAllowed(msg, sender) {
+  if (!sender?.tab) return true; // our own page, not inside a website's tab
+  await mediaTicketsLoaded;
+  const t = mediaTickets.get(String(msg.ticket || ""));
+  return !!t && t.until > Date.now() && t.tabId === sender.tab.id && t.url === String(msg.url || "")
+    && String(sender.url || "").startsWith(chrome.runtime.getURL("ui/mediasave.html"));
+}
+
 async function mediaLoginState(url) {
   const site = mediaSite(url);
   const always = !!(await mediaAlways())[site];
@@ -3542,7 +3566,7 @@ async function menuDo(msg, sender) {
 const OUR_ORIGIN = new URL(chrome.runtime.getURL("")).origin;
 // dl-card / dl-card-do: the download card that background.js itself puts into the page.
 // peek / peek-open: Peek's own script in pages (content/peek.js) and its "Open as tab".
-const FROM_A_PAGE = new Set(["menu-open", "menu-do", "dl-card", "dl-card-do", "peek-frame", "peek-done", "peek-open", "peek-esc"]);
+const FROM_A_PAGE = new Set(["menu-open", "menu-do", "dl-card", "dl-card-do", "peek-frame", "peek-done", "peek-open", "peek-esc", "media-ticket"]);
 
 // ---- Closed tab groups (owner, Nov 14 2026) ------------------------------------------
 // The browser's own "recently closed" list has tabs and windows, not groups. So the extension
@@ -3753,10 +3777,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "pip-toggle" ? popOutToggle(msg.tabId)
     : msg.type === "toggle-lyrics" ? lyricsToggle(msg.tabId, msg.windowId)
     : msg.type === "watch-add" ? watchAdd({ url: String(msg.url || ""), selector: String(msg.selector || ""), label: String(msg.label || ""), every: msg.every })
-    : msg.type === "ocr-region" ? ocrRegion(Number(msg.tabId ?? sender.tab?.id), msg.rect || {})
-    : msg.type === "media-login-state" ? mediaLoginState(String(msg.url || ""))
-    : msg.type === "media-info" ? mediaInfo(msg)
-    : msg.type === "media-get" ? mediaGet(msg)
+    : msg.type === "ocr-region" ? ocrRegion(Number(msg.tabId ?? _sender?.tab?.id), msg.rect || {})
+    : msg.type === "media-ticket" ? Promise.resolve(mediaTicket(_sender, String(msg.url || "")))
+    : msg.type === "media-login-state" || msg.type === "media-info" || msg.type === "media-get" ? mediaAllowed(msg, _sender).then((ok) => !ok ? { ok: false, error: "Open this from Gamblium's right-click menu on the video." }
+        : msg.type === "media-login-state" ? mediaLoginState(String(msg.url || ""))
+        : msg.type === "media-info" ? mediaInfo(msg)
+        : mediaGet(msg))
     : msg.type === "media-logins" ? Promise.all([mediaAlways(), native({ type: "media-logins" })]).then(([a, n]) => ({ ok: true, sites: [...new Set([...Object.keys(a), ...(n?.sites || [])])].sort() }))
     : msg.type === "media-login-forget" ? mediaForget(String(msg.site || ""))
     : msg.type === "ocr-image" ? ocrImage(msg.url)

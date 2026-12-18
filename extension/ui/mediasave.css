@@ -1,0 +1,45 @@
+/* The video saver's choice sheet: a small card in a frame over the page. The frame is
+   transparent; the card carries the look (moon tokens from tokens.css). */
+:root { --sh-card: color-mix(in srgb, var(--bg) 88%, var(--text) 12%); --sh-line: color-mix(in srgb, var(--text) 12%, transparent); --sh-soft: color-mix(in srgb, var(--text) 8%, transparent); --sh-bad: #ff7b72; --sh-warn: #d29922; }
+@media (prefers-color-scheme: light) { :root:not([data-scheme="dark"]) { --sh-bad: #cf222e; --sh-warn: #9a6700; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+body { font: 14px/1.45 var(--font-ui); color: var(--text); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+[hidden] { display: none !important; }
+.sheet { width: 100%; padding: 14px 16px 16px; border-radius: 16px; background: var(--sh-card); box-shadow: inset 0 0 0 1px var(--sh-line), 0 18px 48px rgba(0, 0, 0, .45); }
+.top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.top h1 { flex: 1; margin: 0; font: 600 16px/22px var(--font-display); }
+button { font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
+.x { width: 30px; height: 30px; border: 0; border-radius: 999px; background: none; font-size: 18px; line-height: 1; color: var(--text-muted); }
+.x:hover { background: var(--sh-soft); color: var(--text); }
+.line { margin: 0; font-size: 15px; }
+.line.bad { color: var(--sh-bad); }
+.hint { margin: 8px 0 0; font-size: 12px; color: var(--text-muted); }
+.warn { margin: 10px 0 0; font-size: 13px; color: var(--sh-warn); }
+.busy { height: 3px; margin-top: 12px; border-radius: 2px; background: var(--sh-soft); overflow: hidden; }
+.busy i { display: block; width: 35%; height: 100%; border-radius: 2px; background: var(--text-muted); animation: slide 1.1s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .busy i { animation: none; width: 100%; opacity: .4; } }
+.what { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; }
+.what img { width: 96px; height: 54px; object-fit: cover; border-radius: 8px; background: var(--sh-soft); }
+.what img[hidden] + .whattext { grid-column: 1 / -1; }
+.title { margin: 0; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.meta { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
+.num { font-variant-numeric: tabular-nums; }
+.opts { margin: 12px 0 0; padding: 0; border: 0; display: grid; gap: 2px; }
+.opt { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: 10px; cursor: pointer; }
+.opt:hover { background: var(--sh-soft); }
+.opt:has(input:checked) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.opt input { margin: 0; accent-color: var(--text); }
+.oname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.osize { font-size: 13px; color: var(--text-muted); }
+.check { display: flex; align-items: center; gap: 8px; margin: 10px 10px 0; font-size: 13px; }
+.check input { margin: 0; accent-color: var(--text); }
+.btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.btns button { height: 34px; padding: 0 16px; border-radius: 999px; border: 0; background: var(--sh-soft); }
+.btns button:hover { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.btns .primary { background: var(--text); color: var(--bg); }
+.btns .primary:hover { background: color-mix(in srgb, var(--text) 86%, var(--bg)); }
+.btns button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, .opt:has(input:focus-visible) { outline: 2px solid color-mix(in srgb, var(--text) 70%, transparent); outline-offset: 2px; }

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Save video · Gamblium</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mediasave.css">
+<script src="scheme.js"></script>
+</head>
+<body>
+<!-- The video saver's choice sheet (owner, Dec 18 2026): opened by right-click > Download video…
+     over the page, in a frame of its own (content/menu.js). ?url=<page>; ?demo=<state> to look at it. -->
+<main class="sheet" id="sheet" aria-labelledby="h">
+  <header class="top">
+    <h1 id="h">Save video</h1>
+    <button type="button" class="x" id="close" aria-label="Close">×</button>
+  </header>
+
+  <!-- Reading: up to ~25 s on YouTube. -->
+  <section id="reading" class="pane" hidden>
+    <p class="line" role="status">Reading the video…</p>
+    <div class="busy" aria-hidden="true"><i></i></div>
+    <p class="hint" id="slow" hidden>Some sites take up to half a minute to answer.</p>
+  </section>
+
+  <!-- The site's sign-in: asked once per save, or never again with "Always". -->
+  <section id="ask" class="pane" hidden>
+    <p class="line" id="askLine"></p>
+    <p class="hint">Gamblium reads the video with your sign-in, as the site shows it to you. Nothing else is sent.</p>
+    <div class="btns">
+      <button type="button" class="quiet" id="askAlways"></button>
+      <button type="button" class="primary" id="askOnce">Just this once</button>
+    </div>
+  </section>
+
+  <!-- The choices. -->
+  <form id="choose" class="pane" hidden>
+    <div class="what">
+      <img id="thumb" alt="" hidden>
+      <div class="whattext">
+        <p class="title" id="title"></p>
+        <p class="meta num" id="meta"></p>
+      </div>
+    </div>
+    <p class="warn" id="live" hidden>A live stream: saving starts from now and stops when you cancel it.</p>
+    <fieldset class="opts">
+      <legend class="sr">What to save</legend>
+      <div id="opts"></div>
+    </fieldset>
+    <label class="check" id="lyricsRow" hidden><input type="checkbox" id="lyrics" checked> <span id="lyricsText">With synced lyrics (.lrc beside the song)</span></label>
+    <p class="hint" id="big" hidden></p>
+    <div class="btns">
+      <button type="button" class="quiet" id="cancel">Cancel</button>
+      <button type="submit" class="primary" id="save">Save</button>
+    </div>
+  </form>
+
+  <!-- Started: it is a row on the Downloads page now. -->
+  <section id="done" class="pane" hidden>
+    <p class="line" role="status" id="doneLine">Saving. It is on the Downloads page.</p>
+    <div class="btns">
+      <button type="button" class="quiet" id="toDownloads">Show downloads</button>
+      <button type="button" class="primary" id="doneClose">Close</button>
+    </div>
+  </section>
+
+  <!-- Could not: the backend's own words, made for a person. -->
+  <section id="fail" class="pane" hidden>
+    <p class="line bad" role="alert" id="failLine"></p>
+    <div class="btns">
+      <button type="button" class="quiet" id="again">Try again</button>
+      <button type="button" class="primary" id="failClose">Close</button>
+    </div>
+  </section>
+</main>
+<script type="module" src="mediasave.js"></script>
+</body>
+</html>

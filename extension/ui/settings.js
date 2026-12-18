@@ -662,6 +662,27 @@ $('loginForm').addEventListener('submit', async (e) => {
 });
 loginsDraw();
 
+// ---- Sign-ins the video saver may use (media-logins / media-login-forget) -------------------
+async function mediaLoginsDraw() {
+  const r = await send({ type: 'media-logins' });
+  const list = $('mediaLogins');
+  if (!r || r.ok === false || !Array.isArray(r.sites)) {
+    list.replaceChildren(el('li', { className: 'hint', textContent: (r && r.error) || 'The video saver did not answer.' }));
+    return;
+  }
+  list.replaceChildren(...(r.sites.length ? r.sites.map((site) => {
+    const name = typeof site === 'string' ? site : site.site;
+    const forget = el('button', { type: 'button', className: 'quiet', textContent: 'Forget' });
+    forget.addEventListener('click', async () => {
+      const f = await send({ type: 'media-login-forget', site: name });
+      $('mediaLoginsSaid').textContent = f && f.ok === false ? (f.error || 'Not forgotten.') : `${name}: Gamblium asks again next time.`;
+      mediaLoginsDraw();
+    });
+    return el('li', {}, [el('span', { className: 'mono', textContent: name }), el('span', { className: 'hint', textContent: 'used without asking' }), forget]);
+  }) : [el('li', { className: 'hint', textContent: 'None. Gamblium asks each time a save needs a sign-in.' })]));
+}
+mediaLoginsDraw();
+
 // ---- Video pops out when its tab is left ------------------------------------------------
 chrome.storage.local.get({ popOutVideo: true }).then(({ popOutVideo }) => { $('popOutVideo').checked = popOutVideo; });
 $('popOutVideo').addEventListener('change', () => chrome.storage.local.set({ popOutVideo: $('popOutVideo').checked }));
