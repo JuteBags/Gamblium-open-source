@@ -11,6 +11,7 @@ mod update;
 mod install;
 mod keys;
 mod launch;
+mod media;
 mod logins;
 mod ocr;
 mod permit;
@@ -112,6 +113,15 @@ enum Cmd {
     #[command(hide = true)]
     Vpn {
         what: String,
+    },
+    /// The media saver (media.rs): `run <id>` (a save started by the helper), `info <url>`,
+    /// `get <url> [quality]` (a height, best or audio; uses the site's kept login), `logins`,
+    /// `forget <site>`.
+    #[command(hide = true)]
+    Media {
+        what: String,
+        arg: Option<String>,
+        quality: Option<String>,
     },
     /// Limits a page process to a share of one core (procs::cap), or lifts it with "off". For checks.
     #[command(hide = true)]
@@ -917,6 +927,45 @@ fn main() {
                 std::process::exit(2);
             }
         },
+        Cmd::Media { what, arg, quality } => {
+            let out: Result<serde_json::Value, String> = match (what.as_str(), arg.as_deref()) {
+                ("run", Some(id)) => media::run(id).map(|_| serde_json::json!({ "ok": true })),
+                ("info", Some(url)) => media::info(url, None, false),
+                ("get", Some(url)) => {
+                    let q = quality.as_deref().unwrap_or("best");
+                    let q = q.parse::<u64>().map(serde_json::Value::from).unwrap_or_else(|_| serde_json::json!(q));
+                    let folder = std::env::var_os("USERPROFILE").map(|h| std::path::PathBuf::from(h).join("Downloads")).unwrap_or_default();
+                    let started = media::start(&serde_json::json!({ "url": url, "quality": q, "lyrics": q == "audio" }), "cli", &folder);
+                    // From a terminal: wait for it and say where it went.
+                    match started {
+                        Ok(v) => {
+                            let id = v["download"].as_str().unwrap_or("").to_owned();
+                            let file = dl::dir().map(|d| d.join(format!("{id}.json"))).unwrap_or_default();
+                            loop {
+                                std::thread::sleep(std::time::Duration::from_millis(500));
+                                let s: serde_json::Value = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+                                match s["state"].as_str() {
+                                    Some("done") => break Ok(serde_json::json!({ "ok": true, "path": s["path"], "lyrics": s["lyrics"] })),
+                                    Some("error") => break Err(s["error"].as_str().unwrap_or("failed").to_owned()),
+                                    _ => {}
+                                }
+                            }
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
+                ("logins", _) => Ok(serde_json::json!({ "sites": media::login_sites() })),
+                ("forget", Some(site)) => Ok(serde_json::json!({ "forgotten": media::login_forget(site) })),
+                _ => Err("media run <id> | info <url> | get <url> [quality] | logins | forget <site>".into()),
+            };
+            match out {
+                Ok(v) => println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default()),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Cmd::CpuCap { pid, percent } => {
             let p = if percent == "off" { None } else { percent.parse::<f64>().ok() };
             match procs::cap(pid, p) {
