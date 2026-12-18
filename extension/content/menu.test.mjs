@@ -47,7 +47,7 @@ test('the everyday entries are on the first level, under a line saying what was 
   assert.deepEqual(ids(menuFor({ link: 'magnet:?xt=urn:btih:abc' })).slice(4), ['link-torrent', 'link-copy']);
   assert.deepEqual(ids(menuFor({ link: 'https://b.example/files/big.iso' })).slice(4), ['link-tab', 'link-split', 'link-window', 'link-private', 'link-tor', 'link-download', 'link-copy']);
   const pic = menuFor({ image: 'https://b.example/p.png', imageSize: '120 × 90' });
-  assert.deepEqual(ids(pic).slice(4), ['image-tab', 'image-save', 'image-copy', 'image-address']);
+  assert.deepEqual(ids(pic).slice(4), ['image-tab', 'image-save', 'image-copy', 'image-address', 'image-ocr']);
   assert.deepEqual(heads(pic), [['Picture', '120 × 90']]);
   const sel = menuFor({ text: 'hello   world', page: 'https://a.example/' });
   assert.deepEqual(ids(sel).slice(4), ['copy', 'search', 'translate', 'highlight']);

@@ -87,7 +87,7 @@
     }
     // A video under the pointer (players often lay a layer over it): its frame's text, as on a picture.
     if (!ctx.video && ctx.frameVideo) group('Video', '', [{ id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }]);
-    if (ctx.video) group('Video', '', [{ id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }, { id: 'video-lyrics', label: 'Floating lyrics', icon: 'lyrics', keys: 'Alt+L' }, { id: 'video-pip', label: 'Pop out video', icon: 'tab', keys: 'Alt+P' }, { id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
+    if (ctx.video) group('Video', '', [{ id: 'video-lyrics', label: 'Floating lyrics', icon: 'lyrics', keys: 'Alt+L' }, { id: 'video-pip', label: 'Pop out video', icon: 'tab', keys: 'Alt+P' }, { id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }, { id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
     if (ctx.editable) {
       // The usual edit commands in their usual places; Cut and Copy stay, greyed, when nothing is selected.
       // A password field first offers a strong password (owner, Nov 15 2026: the browser's own
