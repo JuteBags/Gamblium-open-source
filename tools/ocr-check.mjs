@@ -6,7 +6,7 @@
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 const require = createRequire(import.meta.url);
@@ -18,7 +18,15 @@ let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'} ${n}${x ? ` (${x})` : ''}`); };
 
 // The "picture" is a canvas drawn as an <img> from another origin, so a canvas read would be refused.
+// A real PNG (a few lines of text drawn by Windows), for the picture-file path.
+function pngOfText() {
+  const out = path.join(tmpdir(), `gamblium-ocr-${process.pid}.png`);
+  execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Drawing; $b=New-Object System.Drawing.Bitmap 640,120; $g=[System.Drawing.Graphics]::FromImage($b); $g.Clear([System.Drawing.Color]::White); $f=New-Object System.Drawing.Font('Segoe UI',20); $g.DrawString('Invoice 7741 paid in full',$f,[System.Drawing.Brushes]::Black,12,20); $g.DrawString('Thank you for your order',$f,[System.Drawing.Brushes]::Black,12,66); $b.Save('${out}'); $g.Dispose(); $b.Dispose()`]);
+  return out;
+}
+const pngFile = pngOfText();
 const img = (q, s) => {
+  if (q.url === '/p.png') { s.writeHead(200, { 'Content-Type': 'image/png' }); return s.end(readFileSync(pngFile)); }
   s.writeHead(200, { 'Content-Type': 'image/svg+xml' });
   s.end(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="120"><rect width="640" height="120" fill="#fff"/><text x="16" y="50" font-family="Segoe UI" font-size="28">Order shipped on Friday</text><text x="16" y="96" font-family="Segoe UI" font-size="28">Tracking number 48213</text></svg>`);
 };
@@ -50,12 +58,18 @@ try {
   } else {
     check('recognition', false, r.error);
   }
+  // The picture's own file (any format), not what is on screen.
+  const src = `http://localhost:${other.address().port}/p.png`;
+  const f = await ui.evaluate((url) => chrome.runtime.sendMessage({ type: 'ocr-image', url }), src);
+  check('the picture file is fetched and redrawn', f.ok || /unknown request type 'ocr'/.test(f.error || ''), JSON.stringify(f));
+  if (f.ok) check('its text comes back', /Order shipped on Friday\s*\n\s*Tracking number 48213/.test(f.text), JSON.stringify(f.text));
 } finally {
   await browser?.disconnect();
   execFileSync(exe, ['close', '--user-data-dir', dir], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 1500));
   rmSync(dir, { recursive: true, force: true });
   site.close(); other.close();
+  rmSync(pngFile, { force: true });
 }
 console.log(`${pass} of ${pass + fail}`);
 process.exit(fail ? 1 : 0);

@@ -1400,6 +1400,37 @@ async function ocrRegion(tabId, rect) {
   return { ok: true, text: r.text || "", language: r.language || "" };
 }
 
+// The picture's own file, at full size (owner, Dec 18 2026: right-click a picture, or open it
+// large, and extract its text). Fetched by the worker with the page's cookies; any format the
+// browser can show (WebP, AVIF, GIF...) is re-drawn as PNG for Windows, at most 4000 px a side.
+async function ocrImage(url) {
+  if (!/^(https?|data|blob):/i.test(String(url || ""))) return { ok: false, error: "Not a picture address." };
+  let blob;
+  try {
+    const r = await fetch(url, { credentials: "include" });
+    if (!r.ok) return { ok: false, error: `The site refused the picture (${r.status}).` };
+    blob = await r.blob();
+  } catch (e) {
+    return { ok: false, error: "Could not fetch the picture: " + (e?.message || e) };
+  }
+  let bmp;
+  // SVG drawings cannot be decoded in the worker: the caller falls back to what is on screen.
+  try { bmp = await createImageBitmap(blob); } catch { return { ok: false, useScreen: true, error: "That picture can only be read from the screen." }; }
+  const k = Math.min(1, 4000 / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+  const canvas = new OffscreenCanvas(w, h);
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#fff"; // transparent pictures: text on white, as they are usually shown
+  g.fillRect(0, 0, w, h);
+  g.drawImage(bmp, 0, 0, w, h);
+  const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < png.length; i += 0x8000) bin += String.fromCharCode(...png.subarray(i, i + 0x8000));
+  const res = await native({ type: "ocr", png: btoa(bin) });
+  if (res?.ok === false || res?.error) return { ok: false, error: res.error || "Text recognition failed." };
+  return { ok: true, text: res.text || "", language: res.language || "", width: bmp.width, height: bmp.height };
+}
+
 // ---- Per-site CPU limit for hidden tabs (cpulimit.js, procs.rs cap) -------------------------
 const cpuLimits = async () => (await chrome.storage.local.get({ cpuLimits: {} })).cpuLimits || {};
 let cpuTimer = null;
@@ -3654,6 +3685,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "toggle-lyrics" ? lyricsToggle(msg.tabId, msg.windowId)
     : msg.type === "watch-add" ? watchAdd({ url: String(msg.url || ""), selector: String(msg.selector || ""), label: String(msg.label || ""), every: msg.every })
     : msg.type === "ocr-region" ? ocrRegion(Number(msg.tabId ?? sender.tab?.id), msg.rect || {})
+    : msg.type === "ocr-image" ? ocrImage(msg.url)
     : msg.type === "cpu-limit-set" ? cpuLimitSet(msg.host, msg.percent)
     : msg.type === "cpu-limit-get" ? Promise.all([cpuLimits(), chrome.storage.session.get({ cpuCapped: {} })]).then(([limits, s]) => ({ ok: true, limits, capped: s.cpuCapped }))
     : msg.type === "volume-set" ? volumeSet(Number(msg.tabId), msg.level)
