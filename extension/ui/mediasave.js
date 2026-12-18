@@ -12,7 +12,9 @@ let login; // undefined (the site's "always" decides), "once" or "always"
 let info = null;
 let slowTimer = null;
 
-const ask = (msg) => (DEMO !== null ? demo(msg) : chrome.runtime.sendMessage(msg).catch((e) => ({ ok: false, error: String(e?.message || e) })));
+// The ticket our right-click menu got for this tab and address (background media-ticket).
+const TICKET = String(q.get('t') || '');
+const ask = (msg) => (DEMO !== null ? demo(msg) : chrome.runtime.sendMessage({ ...msg, ticket: TICKET }).catch((e) => ({ ok: false, error: String(e?.message || e) })));
 
 function show(id) {
   for (const p of document.querySelectorAll('.pane')) p.hidden = p.id !== id;

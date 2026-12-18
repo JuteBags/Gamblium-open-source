@@ -683,8 +683,12 @@
   // close; Esc and a click outside close it too. yt-dlp works from the page's address, so that is
   // what is sent, except for a tab that is the video file itself.
   let mediaHost = null;
-  function mediaSheet(c) {
+  async function mediaSheet(c) {
     mediaHost?.remove();
+    // A one-time ticket for this tab and address: the sheet is web-accessible, so any website
+    // could frame it with an address of its choosing; without our ticket it does nothing.
+    const ticket = await chrome.runtime.sendMessage({ type: 'media-ticket', url: location.href }).then((r) => r?.ticket).catch(() => null);
+    if (!ticket) return;
     const v = c.videoEl;
     const r = v?.isConnected ? v.getBoundingClientRect() : null;
     const url = location.href;
@@ -694,7 +698,7 @@
     style.textContent = `:host { all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
       iframe { position: fixed; width: min(400px, calc(100vw - 16px)); height: 120px; border: 0; background: transparent; color-scheme: normal; pointer-events: auto; border-radius: 16px; }`;
     const frame = document.createElement('iframe');
-    frame.src = chrome.runtime.getURL(`ui/mediasave.html?url=${encodeURIComponent(url)}`);
+    frame.src = chrome.runtime.getURL(`ui/mediasave.html?url=${encodeURIComponent(url)}&t=${encodeURIComponent(ticket)}`);
     frame.setAttribute('allowtransparency', 'true');
     frame.title = 'Save video';
     // Over the video's top right corner, kept on screen.
