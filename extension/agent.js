@@ -1522,6 +1522,11 @@ async function inPage(tab, func, args, world, again = false, limitMs = 10000) {
       if (now) tab = now;
     }
     if (/permission|Cannot access/i.test(msg) && !/^https?:/i.test(tab.url || tab.pendingUrl || "")) {
+      // A new session starts on Gamblium's New Tab page: say what to do instead of why it failed
+      // (Dec 18 2026, trying the CLI as an agent: "text" right after "create" gave the long reason).
+      if (String(tab.url || "").startsWith(chrome.runtime.getURL("newtab/")) || /^chrome:\/\/newtab/.test(tab.url || "")) {
+        return { ok: false, error: "this tab is the New Tab page, which has nothing to read: open a web page first (gamblium-cli <session> open https://...)" };
+      }
       // No extension may script these, in any profile (tester, Nov 14 2026: the advice below was wrong for them).
       return { ok: false, error: "this kind of page (data:, chrome:, file:, the Web Store, other extensions) cannot be scripted by an extension; open its content from an http(s) address. (" + msg + ")" };
     }

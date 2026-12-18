@@ -33,7 +33,10 @@ gamblium ctl  ->  helper (local, token-protected)  ->  Gamblium extension  ->  b
 ## Conventions
 
 - **Form:** `gamblium ctl <command> key=value key=value ...`. Quote values with
-  spaces: `text="hello world"`.
+  spaces: `text="hello world"`. A few commands take their main value on its own:
+  `open https://...`, `navigate https://...`, `fetch https://...`, `window-open https://...`
+  (an address with `://`, or starting `www.`), `eval "<code>"` (JavaScript may contain `=`),
+  `press Enter` and `screenshot <file>.png`.
 - **Answer:** JSON on stdout. Every answer has `"ok": true` or
   `"ok": false, "error": "..."`. The exit code is 0 for ok and 1 otherwise.
 - **Which tab:** page commands take `tab=<id>` (ids come from `tabs` or `open`).

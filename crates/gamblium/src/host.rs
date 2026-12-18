@@ -1466,16 +1466,69 @@ const FLAG_KEYS: &[&str] = &[
     "routingEnabled", "secure", "httpOnly", "real", "full", "mobile", "show", "clear", "stop", "shot", "labels", "clicks", "progress",
 ];
 
-/// "tab=12 url=https://x wait=true" -> {"tab":12,"url":"https://x","wait":true}
+/// The keys commands take besides the typed ones above: a word before `=` that is none of these
+/// is not a key (it is JavaScript such as `a = 1`, or an address with `?q=`).
+const TEXT_KEYS: &[&str] = &[
+    "url", "code", "selector", "text", "value", "key", "ref", "query", "filter", "name", "kind", "format", "out", "files", "title",
+    "color", "pairs", "modifiers", "action", "from", "to", "direction", "until", "untiltext", "viewport", "scroll", "filename",
+    "username", "pattern", "q", "state", "factor", "tabs", "file", "json", "scale", "scroller", "find", "steps", "set", "proxy",
+    "keep", "images", "label", "every", "path", "reason", "type", "id", "site", "host", "mode", "level", "dir", "name",
+];
+
+/// A command's one main value, which may be given on its own (Dec 18 2026, trying the CLI as an
+/// agent would: `open https://x` and `eval "document.title"` answered "is not key=value").
+pub fn main_key(op: &str) -> Option<&'static str> {
+    match op {
+        "open" | "navigate" | "fetch" | "window-open" => Some("url"),
+        "eval" => Some("code"),
+        "press" => Some("key"),
+        "screenshot" => Some("out"),
+        _ => None,
+    }
+}
+
+fn is_key(k: &str) -> bool {
+    NUMBER_KEYS.contains(&k) || FLAG_KEYS.contains(&k) || TEXT_KEYS.contains(&k)
+}
+
+/// "tab=12 url=https://x wait=true" -> {"tab":12,"url":"https://x","wait":true}. A command with a
+/// main value also takes it bare: "open https://x", "eval document.title", "press Enter".
 pub fn parse_ctl_args(op: &str, pairs: &[String]) -> Result<Value, String> {
     // (x, y, real and full are tested in ctl_points_and_flags_are_typed.)
     let mut cmd = serde_json::Map::new();
     cmd.insert("op".into(), json!(op));
     for pair in pairs {
-        let (k, v) = pair.split_once('=').ok_or(format!("'{pair}' is not key=value"))?;
+        let keyed = pair.split_once('=').filter(|(k, _)| is_key(k));
+        let (k, v) = match (keyed, main_key(op)) {
+            (Some(kv), _) => kv,
+            // A bare address must look like one ("open nonsense" stays an error).
+            (None, Some("url")) if !cmd.contains_key("url") && !(pair.contains("://") || pair.starts_with("www.")) => {
+                return Err(format!("'{pair}' is not an address: write {op} https://... or {op} url=<address>"));
+            }
+            // A bare picture file: screenshot <file.png|jpg|jpeg|webp>.
+            (None, Some("out")) if !cmd.contains_key("out") && !["png", "jpg", "jpeg", "webp"].iter().any(|e| pair.to_ascii_lowercase().ends_with(&format!(".{e}"))) => {
+                return Err(format!("'{pair}' is not a picture file: write {op} <name>.png or {op} out=<file>"));
+            }
+            (None, Some(main)) if !cmd.contains_key(main) => (main, pair.as_str()),
+            (None, Some(main)) => return Err(format!("'{pair}' is not key=value ({op} takes one bare {main}, and it has one)")),
+            (None, None) => {
+                let hint = match pair.split_once('=') {
+                    Some((k, _)) => format!("'{k}' is not something {op} takes"),
+                    None => "write it as key=value".into(),
+                };
+                return Err(format!("'{pair}' is not key=value: {hint}. See: gamblium-cli help"));
+            }
+        };
         if k.is_empty() || k == "op" {
             return Err(format!("'{pair}' is not key=value"));
         }
+        let www;
+        let v = if k == "url" && v.starts_with("www.") {
+            www = format!("https://{v}");
+            www.as_str()
+        } else {
+            v
+        };
         // run: its steps from a file (or standard input), never the command line, where a shell
         // would mangle the quotes.
         if op == "run" && k == "file" {
@@ -1577,6 +1630,27 @@ mod tests {
         assert_eq!(decode_base64("AAEC/w==").unwrap(), vec![0, 1, 2, 255]);
         assert_eq!(decode_base64("").unwrap(), Vec::<u8>::new());
         assert!(decode_base64("not base64!").is_none());
+    }
+
+    #[test]
+    fn a_main_value_may_be_given_bare() {
+        let v = parse_ctl_args("open", &["https://example.com/?q=1".into(), "wait=true".into()]).unwrap();
+        assert_eq!(v["url"], "https://example.com/?q=1");
+        assert_eq!(v["wait"], true);
+        let v = parse_ctl_args("eval", &["let a = 1; a + 1".into()]).unwrap();
+        assert_eq!(v["code"], "let a = 1; a + 1");
+        let v = parse_ctl_args("eval", &["code=document.title".into(), "json=true".into()]).unwrap();
+        assert_eq!(v["code"], "document.title");
+        let v = parse_ctl_args("eval", &["[1,2].map(x => x * 2)".into()]).unwrap();
+        assert_eq!(v["code"], "[1,2].map(x => x * 2)");
+        assert_eq!(parse_ctl_args("press", &["Enter".into()]).unwrap()["key"], "Enter");
+        assert_eq!(parse_ctl_args("open", &["www.example.com".into()]).unwrap()["url"], "https://www.example.com");
+        assert!(parse_ctl_args("open", &["nonsense".into()]).unwrap_err().contains("not an address"));
+        assert_eq!(parse_ctl_args("screenshot", &[r"C:\t\a b.png".into(), "full=true".into()]).unwrap()["out"], r"C:\t\a b.png");
+        assert!(parse_ctl_args("screenshot", &["shot".into()]).unwrap_err().contains("not a picture file"));
+        assert!(parse_ctl_args("open", &["https://a".into(), "https://b".into()]).unwrap_err().contains("one bare url"));
+        assert!(parse_ctl_args("click", &["Submit".into()]).unwrap_err().contains("key=value"));
+        assert!(parse_ctl_args("click", &["colour=red".into()]).unwrap_err().contains("'colour' is not something click takes"));
     }
 
     #[test]
