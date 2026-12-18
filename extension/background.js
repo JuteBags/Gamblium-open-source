@@ -1,5 +1,6 @@
 import { discardTab } from "./discard.js";
 import { volumeLevel, volumeInPage } from "./volume.js";
+import { cpuLimitValue, cpuPlan, cpuChanges, hostOf as siteOf } from "./cpulimit.js";
 import { WATCH_MAX, dueWatches, makeWatch, afterCheck } from "./watch.js";
 import {
   DEFAULTS, effectiveDelaySec, freezeReason, hostOf, isAllowlisted, keepReason, lightSiteMatches, menuInkOfTheme, schemeOfTheme, tabsToFreeze, nextFreezeDue, holdForLoading,
@@ -1399,6 +1400,62 @@ async function ocrRegion(tabId, rect) {
   return { ok: true, text: r.text || "", language: r.language || "" };
 }
 
+// ---- Per-site CPU limit for hidden tabs (cpulimit.js, procs.rs cap) -------------------------
+const cpuLimits = async () => (await chrome.storage.local.get({ cpuLimits: {} })).cpuLimits || {};
+let cpuTimer = null;
+let cpuRunning = Promise.resolve();
+
+/** Brings the page processes' limits in line with the tabs now (debounced; one run at a time). */
+function cpuSoon(ms = 400) {
+  clearTimeout(cpuTimer);
+  cpuTimer = setTimeout(() => { cpuRunning = cpuRunning.then(cpuSync).catch(() => {}); }, ms);
+}
+
+async function cpuSync() {
+  const limits = await cpuLimits();
+  const { cpuCapped = {} } = await chrome.storage.session.get({ cpuCapped: {} });
+  if (!Object.keys(limits).length && !Object.keys(cpuCapped).length) return;
+  const tabs = (await chrome.tabs.query({})).filter((t) => !t.discarded && siteOf(t.url || ""));
+  let want = {};
+  if (Object.keys(limits).length && tabs.length) {
+    const reading = await native({ type: "stats" });
+    if (!reading?.ok) return;
+    const mainPid = {};
+    await Promise.all(tabs.map(async (t) => {
+      const f = await chrome.webNavigation.getFrame({ tabId: t.id, frameId: 0 }).catch(() => null);
+      if (f) mainPid[t.id] = f.processId;
+    }));
+    want = cpuPlan(tabs.map((t) => ({ id: t.id, url: t.url, active: t.active })), mainPid, reading.processes, limits);
+  }
+  // A process that has ended needs nothing lifted.
+  const now = {};
+  for (const [pid, pct] of Object.entries(cpuCapped)) now[pid] = pct;
+  const done = { ...now };
+  for (const ch of cpuChanges(now, want)) {
+    const r = await native({ type: "cpu-cap", pids: ch.pids, percent: ch.percent });
+    for (const pid of ch.pids) {
+      if (ch.percent === null || !(r?.pids || []).includes(pid)) delete done[pid];
+      else done[pid] = ch.percent;
+    }
+  }
+  await chrome.storage.session.set({ cpuCapped: done });
+}
+
+async function cpuLimitSet(host, value) {
+  const h = String(host || "").replace(/^www\./, "");
+  if (!h) return { ok: false, error: "no site" };
+  const limits = await cpuLimits();
+  const v = cpuLimitValue(value);
+  if (v === null) delete limits[h]; else limits[h] = v;
+  await chrome.storage.local.set({ cpuLimits: limits });
+  cpuSoon(0);
+  return { ok: true, host: h, limit: v };
+}
+
+chrome.tabs.onActivated.addListener(() => cpuSoon(0));
+chrome.tabs.onRemoved.addListener(() => cpuSoon());
+chrome.webNavigation.onCommitted.addListener((d) => { if (d.frameId === 0) cpuSoon(1500); });
+
 // ---- Per-tab volume (volume.js) ------------------------------------------------------------
 // Levels live for the browser session only (a tab id means nothing after a restart).
 const volumeLevels = async () => (await chrome.storage.session.get({ volumes: {} })).volumes || {};
@@ -2067,7 +2124,7 @@ async function schemeFlip(tab) {
 // On reopening only the tab that was showing is loaded; the others come back
 // asleep and get their scroll position and form text when first opened.
 
-const SETTINGS_KEYS = ["enabled", "delaySec", "lowMemoryDelaySec", "lowMemoryMb", "allowlist", "lightSites", "darkSites", "routingEnabled", "rules", "ui"];
+const SETTINGS_KEYS = ["enabled", "delaySec", "lowMemoryDelaySec", "lowMemoryMb", "allowlist", "lightSites", "darkSites", "cpuLimits", "routingEnabled", "rules", "ui"];
 
 // Saved sessions are stored packed (gzip, about a tenth of the size) and
 // sealed by the helper with the sessions key, which Windows keeps for this
@@ -2540,7 +2597,7 @@ const NATIVE_HOST = "com.gamblium.host";
 const NATIVE_TYPES = new Set([
   "closed-all", "open-in-main", "lyrics-style-get", "lyrics-style-set", "lyrics-knob-upload",
   "session-fork", "fork-cookies", "fork-done", "fork-ask", "fork-ask-done", "cli-view",
-  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "link-rules", "link-rule-remove", "audit", "scan", "cve",
+  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "cpu-cap", "link-rules", "link-rule-remove", "audit", "scan", "cve",
 ]);
 
 async function native(request) {
@@ -3597,6 +3654,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "toggle-lyrics" ? lyricsToggle(msg.tabId, msg.windowId)
     : msg.type === "watch-add" ? watchAdd({ url: String(msg.url || ""), selector: String(msg.selector || ""), label: String(msg.label || ""), every: msg.every })
     : msg.type === "ocr-region" ? ocrRegion(Number(msg.tabId ?? sender.tab?.id), msg.rect || {})
+    : msg.type === "cpu-limit-set" ? cpuLimitSet(msg.host, msg.percent)
+    : msg.type === "cpu-limit-get" ? Promise.all([cpuLimits(), chrome.storage.session.get({ cpuCapped: {} })]).then(([limits, s]) => ({ ok: true, limits, capped: s.cpuCapped }))
     : msg.type === "volume-set" ? volumeSet(Number(msg.tabId), msg.level)
     : msg.type === "volume-get" ? volumeGet(Number(msg.tabId))
     : msg.type === "watch-list" ? watchList().then((watches) => ({ ok: true, watches }))

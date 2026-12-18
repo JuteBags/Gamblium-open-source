@@ -279,6 +279,29 @@ pub fn lift(pid: u32) -> Result<(), String> {
     os::lift(pid)
 }
 
+/// A page process's share of the CPU, as percent of one core (owner, Dec 18 2026: per-tab CPU
+/// limit; Fable: hidden tabs only, a hard cap stutters sound and video). `None` lifts the limit.
+///
+/// Windows job objects with a hard CPU cap. A job is destroyed once nobody holds a handle to it,
+/// and the helper is a new process per request, so a copy of the handle is left inside the page
+/// process itself: the job lives exactly as long as that process, and the next request finds
+/// it again by name (`Local\Gamblium-cpu-<pid>`) to change or lift the cap. A process cannot leave
+/// a job; lifting sets "no limit" on it. Brave's own sandbox job stays outside (nested jobs).
+pub fn cap(pid: u32, percent_of_core: Option<f64>) -> Result<(), String> {
+    os::cap(pid, percent_of_core.map(|p| cpu_rate(p, cores())))
+}
+
+fn cores() -> u32 {
+    std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1)
+}
+
+/// Job CPU rates are 1/100 of a percent of the WHOLE machine: 60% of one core on 12 threads is
+/// 5% of the machine, rate 500.
+pub fn cpu_rate(percent_of_core: f64, cores: u32) -> u32 {
+    let r = (percent_of_core.clamp(1.0, 100.0) * 100.0 / cores.max(1) as f64).round() as u32;
+    r.clamp(1, 10_000)
+}
+
 #[cfg(windows)]
 mod os {
     use super::Counters;
@@ -368,6 +391,58 @@ mod os {
         }
     }
 
+    pub fn cap(pid: u32, rate: Option<u32>) -> Result<(), String> {
+        use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS};
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, OpenJobObjectW, SetInformationJobObject,
+            JobObjectCpuRateControlInformation, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION,
+            JOB_OBJECT_CPU_RATE_CONTROL_ENABLE, JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, PROCESS_DUP_HANDLE, PROCESS_TERMINATE};
+        const JOB_ALL: u32 = 0x1F_001F;
+        let name: Vec<u16> = format!("Local\\Gamblium-cpu-{pid}").encode_utf16().chain(Some(0)).collect();
+        unsafe {
+            let mut job = OpenJobObjectW(JOB_ALL, 0, name.as_ptr());
+            let fresh = job.is_null();
+            if fresh {
+                if rate.is_none() {
+                    return Ok(()); // never limited
+                }
+                job = CreateJobObjectW(std::ptr::null(), name.as_ptr());
+                if job.is_null() {
+                    return Err(format!("could not make a CPU limit for process {pid}"));
+                }
+            }
+            let mut info: JOBOBJECT_CPU_RATE_CONTROL_INFORMATION = std::mem::zeroed();
+            if let Some(r) = rate {
+                info.ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+                info.Anonymous.CpuRate = r;
+            }
+            let set = SetInformationJobObject(job, JobObjectCpuRateControlInformation, &info as *const _ as *const core::ffi::c_void, std::mem::size_of::<JOBOBJECT_CPU_RATE_CONTROL_INFORMATION>() as u32) != 0;
+            if !set {
+                CloseHandle(job);
+                return Err(format!("Windows refused the CPU limit for process {pid}"));
+            }
+            if fresh {
+                let p = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_DUP_HANDLE, 0, pid);
+                if p.is_null() {
+                    CloseHandle(job);
+                    return Err(format!("cannot open process {pid}"));
+                }
+                let mut left: HANDLE = std::ptr::null_mut();
+                let ok = AssignProcessToJobObject(job, p) != 0
+                    && DuplicateHandle(GetCurrentProcess(), job, p, &mut left, 0, 0, DUPLICATE_SAME_ACCESS) != 0;
+                CloseHandle(p);
+                if !ok {
+                    CloseHandle(job);
+                    return Err(format!("could not limit process {pid}"));
+                }
+            }
+            CloseHandle(job);
+            Ok(())
+        }
+    }
+
     pub fn trim(pid: u32) -> Result<(), String> {
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, 0, pid);
@@ -422,6 +497,9 @@ mod os {
     pub fn suspend_resume(_pid: u32, _suspend: bool) -> Result<(), String> {
         Err("only implemented on Windows".into())
     }
+    pub fn cap(_pid: u32, _rate: Option<u32>) -> Result<(), String> {
+        Err("CPU limits need Windows".into())
+    }
     pub fn trim(_pid: u32) -> Result<(), String> {
         Err("only implemented on Windows".into())
     }
@@ -455,5 +533,16 @@ mod tests {
         assert_eq!(classify(&cmd(&["brave.exe", "--type=crashpad-handler"])), "crashpad-handler");
         assert_eq!(client_id(&cmd(&["brave.exe", "--type=renderer", "--renderer-client-id=42"])), Some(42));
         assert_eq!(client_id(&cmd(&["brave.exe", "--type=gpu-process"])), None);
+    }
+}
+
+#[cfg(test)]
+mod cap_tests {
+    #[test]
+    fn rates_are_shares_of_the_whole_machine() {
+        assert_eq!(super::cpu_rate(60.0, 12), 500);
+        assert_eq!(super::cpu_rate(5.0, 12), 42);
+        assert_eq!(super::cpu_rate(0.0, 12), 8); // at least 1% of a core
+        assert_eq!(super::cpu_rate(100.0, 1), 10_000);
     }
 }
