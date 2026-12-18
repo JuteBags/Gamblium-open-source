@@ -6,7 +6,7 @@ import { cpuLimitValue, cpuPlan, cpuChanges, hostOf as siteOf } from "./cpulimit
 import { WATCH_MAX, dueWatches, makeWatch, afterCheck } from "./watch.js";
 import {
   DEFAULTS, effectiveDelaySec, freezeReason, hostOf, isAllowlisted, keepReason, lightSiteMatches, menuInkOfTheme, schemeOfTheme, tabsToFreeze, nextFreezeDue, holdForLoading,
-  sleepPlan, tabsToSleep, tabsToWake, tempOf, MAX_TEMP, trimPlan, trimWaiting,
+  sleepPlan, tabsToSleep, tabsToWake, tempOf, MAX_TEMP, trimPlan, trimWaiting, restoredToSleep,
 } from "./rules.js";
 import { DOWNLOAD_DEFAULTS, OWN_DEFAULTS, isBrowserDownloadsPage, isTorrent, routedFilename, splitPath, stayReason } from "./download-rules.js";
 import { showDownloadCard } from "./dl-card.js";
@@ -862,8 +862,11 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
     // A tab the browser brings back at its start: asleep until opened, never loaded in turn.
     await new Promise((r) => setTimeout(r, 300));
     const t = await chrome.tabs.get(d.tabId).catch(() => null);
-    if (t && !t.active && !t.audible && !t.discarded && tempOf(t, await settings()) < MAX_TEMP) discardTab(d.tabId).catch(() => {});
-    return;
+    if (t && restoredToSleep(t, await settings(), browserStartAt, { awakeTabs: await awakeTabs() })) {
+      discardTab(d.tabId).catch(() => {});
+      return;
+    }
+    // A tab of this run (opened by the person): the usual rules below.
   }
   if (isShown(d.tabId) || newestInWindow(d.tabId)) return;
   const s = await settings();
@@ -935,13 +938,14 @@ async function sleepRestored() {
   if (IS_AGENT_BUILD || (await automationActive())) return;
   const s = await settings();
   const tabs = await chrome.tabs.query({}).catch(() => []);
+  const ctx = { awakeTabs: await awakeTabs() };
   for (const t of tabs) {
-    // Out of the load queue first: a queued tab would be loaded in turn (asleep or not).
+    // A restored tab leaves the load queue first: a queued tab would be loaded in turn (asleep or
+    // not). A tab of this run keeps its place.
+    const ofThisRun = Number.isFinite(t.lastAccessed) && t.lastAccessed >= browserStartAt;
     const i = loadQueue.indexOf(t.id);
-    if (i >= 0 && !t.active) loadQueue.splice(i, 1), saveQueue();
-    if (t.active || t.audible || t.discarded) continue;
-    if (!/^https?:/.test(t.url || t.pendingUrl || "")) continue;
-    if (tempOf(t, s) >= MAX_TEMP) continue;
+    if (i >= 0 && !t.active && !ofThisRun) loadQueue.splice(i, 1), saveQueue();
+    if (!restoredToSleep(t, s, browserStartAt, ctx)) continue;
     if (await inCall(t.id)) continue;
     discardTab(t.id).catch(() => {});
   }

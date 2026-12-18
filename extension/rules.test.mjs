@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describeTemp, freezeReason, menuInkOfTheme, schemeOfTheme, tabsToFreeze, tabsToWake, tempOf, tempPlan, isPageTab } from "./rules.js";
+import { describeTemp, freezeReason, menuInkOfTheme, schemeOfTheme, tabsToFreeze, tabsToWake, tempOf, tempPlan, isPageTab, restoredToSleep } from "./rules.js";
 import { test } from "node:test";
 import { DEFAULTS, effectiveDelaySec, isAllowlisted, keepReason, lightSiteMatches, tabsToSleep } from "./rules.js";
 
@@ -268,4 +268,19 @@ test("PDF tabs are looked after like pages: files, the built-in page, our viewer
   assert.equal(isPageTab("chrome-extension://pbgbdlkcienglhbfadbjolphinilbpia/pdf/viewer.html"), false);
   assert.equal(isPageTab("chrome-extension://pbgbdlkcienglhbfadbjolphinilbpia/ui/settings.html"), false);
   assert.equal(isPageTab("brave://settings"), false);
+});
+
+test("only tabs the browser brought back are put to sleep at its start (issue #29)", () => {
+  const start = 1_000_000;
+  const s = { siteTemps: { "music.example": 273 }, awakeHosts: [] };
+  const tab = (o) => ({ id: 5, url: "https://news.example/", active: false, audible: false, discarded: false, ...o });
+  assert.equal(restoredToSleep(tab({ lastAccessed: start - 60_000 }), s, start), true, "restored, last seen before the start");
+  assert.equal(restoredToSleep(tab({}), s, start), true, "restored, never seen");
+  assert.equal(restoredToSleep(tab({ lastAccessed: start + 5_000 }), s, start), false, "opened or looked at in this run");
+  assert.equal(restoredToSleep(tab({ lastAccessed: start - 1 }), s, start, { awakeTabs: [5] }), false, "marked keep awake");
+  assert.equal(restoredToSleep(tab({ url: "https://music.example/" }), s, start), false, "site never sleeps");
+  assert.equal(restoredToSleep(tab({ active: true }), s, start), false);
+  assert.equal(restoredToSleep(tab({ audible: true }), s, start), false);
+  assert.equal(restoredToSleep(tab({ discarded: true }), s, start), false);
+  assert.equal(restoredToSleep(tab({ url: "chrome://newtab/" }), s, start), false);
 });

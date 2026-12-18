@@ -70,7 +70,7 @@ const check = (name, ok, detail = "") => {
 };
 
 try {
-  execFileSync(GAMBLIUM, ["launch", "--agent", "--user-data-dir", prof, "--", "about:blank"], { encoding: "utf8" });
+  execFileSync(GAMBLIUM, ["launch", "--agent", "--hidden", "--user-data-dir", prof, "--", "about:blank"], { encoding: "utf8" });
 
   // The bridge comes up once the extension has started.
   let info = null;
@@ -149,13 +149,15 @@ try {
 
   // ---- downloads
   const dl = await ctl("download", `url=${site}/file.bin`, "wait=true");
-  check("download starts and finishes", dl.ok && dl.download.state === "complete" && dl.download.totalBytes === 4096, JSON.stringify(dl.download || dl.error));
+  // Every download is gamblium-dl's since Nov 14 2026: its jobs say state "done" and "size" (issue #29).
+check("download starts and finishes", dl.ok && dl.download.state === "done" && dl.download.size === 4096, JSON.stringify(dl.download || dl.error));
   const dls = await ctl("downloads", "limit=5");
   const dlRow = dls.ok && dls.downloads.find((d) => d.id === dl.download.id);
-  check("downloads lists it", dlRow && /file( \(\d+\))?\.bin$/.test(dlRow.filename), dlRow && dlRow.filename);
+  const dlFile = dlRow && (dlRow.filename || dlRow.path || dlRow.file || "");
+  check("downloads lists it", dlRow && /file( \(\d+\))?\.bin$/.test(dlFile), dlRow ? dlFile || JSON.stringify(dlRow) : JSON.stringify(dls).slice(0, 300));
   // Do not leave test files in the owner's download folder.
   const del = await ctl("download-delete", `id=${dl.download.id}`);
-  check("download-delete removes the file", del.ok && dlRow && !fs.existsSync(dlRow.filename));
+  check("download-delete removes the file", del.ok && dlRow && !fs.existsSync(dlFile));
 
   // ---- network capture
   check("capture starts without a prompt in the agent profile", (await ctl("capture-start")).ok);
@@ -164,8 +166,17 @@ try {
   const cap = await ctl("capture-list", "q=captured=1");
   check("capture records the request", cap.ok && cap.requests.length >= 1 && cap.requests[0].status === 200, `${cap.requests && cap.requests.length} requests`);
   if (cap.ok && cap.requests[0]) {
-    const one = await ctl("capture-get", `id=${cap.requests[0].id}`);
-    check("capture-get gives headers and a curl command", one.ok && /^curl -X GET/.test(one.curl) && one.record.responseHeaders.length > 0);
+    // The response headers arrive a moment after the request is listed: ask again for up to 5 s.
+    let one;
+    for (let i = 0; i < 10; i++) {
+      one = await ctl("capture-get", `id=${cap.requests[0].id}`);
+      if (one.ok && one.record && one.record.responseHeaders && one.record.responseHeaders.length) break;
+      await sleep(500);
+    }
+    // The test page sets a cookie, so the request carries it: agents get the headers but not a
+    // curl command, which would hand them the sign-in (agent.js, capture-get).
+    const signedIn = one.ok && (one.record.requestHeaders || []).some((h) => /^cookie$/i.test(h.name));
+    check("capture-get gives headers; a curl command only without sign-in headers", one.ok && one.record.responseHeaders.length > 0 && (signedIn ? /not given to agents/.test(one.curl) : /^curl -X GET/.test(one.curl)), one.ok ? `${one.record.responseHeaders.length} headers, ${signedIn ? "signed in" : "no cookie"}: ${String(one.curl).slice(0, 50)}` : one.error);
   }
   check("capture stops", (await ctl("capture-stop")).ok);
 

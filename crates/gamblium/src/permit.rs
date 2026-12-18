@@ -146,7 +146,11 @@ pub fn ask(state: &mut Value, what: &str, command: &str, profile: &str, now: u64
         list.drain(..list.len() - 20);
     }
     state["asks"] = json!(list);
-    Ok(show)
+    // A test with a permission file of its own (GAMBLIUM_PERMISSION_FILE) writes the question
+    // down but never shows it: the owner's answer would go to their own file, not the test's, and
+    // an unattended test put the question on the owner's screen (issue #29). It grants nothing:
+    // whoever sets the variable could point it at a file that already says yes.
+    Ok(show && std::env::var_os("GAMBLIUM_PERMISSION_FILE").is_none())
 }
 
 /// What a page needs to draw the question and the current answer.
