@@ -1993,6 +1993,21 @@ pub fn command(args: &[String]) -> Result<Value, String> {
         // if its window is open, otherwise started in a window, as Session manager's button does.
         "go" => {
             let name = name_at(1)?;
+            // The owner's own Gamblium ("Personal", id `default` in `list`): in front if open,
+            // started like the Gamblium icon starts it otherwise (Dec 18 2026: `go default`
+            // answered "there is no session 'default'" although `list` shows that id).
+            if matches!(name.to_ascii_lowercase().as_str(), "default" | "#default" | "main" | "personal") || main_name().is_some_and(|m| name_key(&m) == name_key(name)) {
+                let own = crate::launch::own_user_data_dir().ok_or("LOCALAPPDATA is not set")?;
+                let norm = |d: &str| d.to_ascii_lowercase().replace('/', "\\").trim_end_matches('\\').to_owned();
+                let want = norm(&own.to_string_lossy());
+                if let Some((pid, _)) = crate::procs::browsers(BROWSER_EXE).into_iter().find(|(_, d)| d.as_deref().is_some_and(|d| norm(d) == want)) {
+                    crate::capture::bring_forward(pid);
+                    return Ok(json!({ "ok": true, "session": "default", "state": "window", "pid": pid }));
+                }
+                let me = std::env::current_exe().map_err(|e| e.to_string())?;
+                crate::launch::spawn_outliving(&me, &["launch".into(), "--user-data-dir".into(), own.to_string_lossy().into_owned()]).map_err(|e| e.to_string())?;
+                return Ok(json!({ "ok": true, "session": "default", "state": "starting" }));
+            }
             let dir = existing(name)?;
             if state_of(&dir) == "window" {
                 if let Ok(v) = command(&["focus".to_owned(), name.to_owned()]) {
