@@ -52,7 +52,9 @@ try {
   await shop.keyboard.press('Enter');
   await shop.waitForNavigation({ waitUntil: 'load' }).catch(() => {});
   await sleep(700);
-  await shop.click('a'); await shop.waitForNavigation({ waitUntil: 'load' }).catch(() => {});
+  // At the link's very edge (the design session's click there was recorded as <html>).
+  const box = await (await shop.$('a')).boundingBox();
+  await shop.mouse.click(box.x + 2, box.y + box.height / 2); await shop.waitForNavigation({ waitUntil: 'load' }).catch(() => {});
   await sleep(700);
   await shop.click('button'); await sleep(500);
   const st = await send({ type: 'macro-record-state' });

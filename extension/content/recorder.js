@@ -44,10 +44,14 @@
 
   // A click: on the button or link the person meant (not the icon inside it). Buttons and links
   // with a short, unique text are found again by that text, which survives restyling.
+  const CLICKABLE = 'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [onclick]';
   addEventListener('click', (e) => {
     if (!e.isTrusted) return;
-    const el = e.target.closest?.('a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [onclick]') || e.target;
-    if (!(el instanceof Element) || el.closest('gamblium-menu, gamblium-macro-bar')) return;
+    // The page itself as the target (seen on a link's edge, design session Dec 18 2026): the
+    // element under the pointer instead; a click on nothing in particular is not a step.
+    const at = /^(html|body)$/i.test(e.target?.tagName || '') && e.clientX >= 0 ? document.elementFromPoint(e.clientX, e.clientY) : e.target;
+    const el = at?.closest?.(CLICKABLE) || at;
+    if (!(el instanceof Element) || /^(html|body)$/i.test(el.tagName) || el.closest('gamblium-menu, gamblium-macro-bar')) return;
     if (/^(input|textarea|select)$/i.test(el.tagName) && !/^(button|submit|checkbox|radio|reset)$/i.test(el.type || '')) return; // fields: their value is the step
     const text = visibleText(el);
     const byText = /^(a|button|summary)$/i.test(el.tagName) || /button|link|tab|menuitem|option/.test(el.getAttribute('role') || '');

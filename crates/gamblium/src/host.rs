@@ -1466,15 +1466,6 @@ const FLAG_KEYS: &[&str] = &[
     "routingEnabled", "secure", "httpOnly", "real", "full", "mobile", "show", "clear", "stop", "shot", "labels", "clicks", "progress",
 ];
 
-/// The keys commands take besides the typed ones above: a word before `=` that is none of these
-/// is not a key (it is JavaScript such as `a = 1`, or an address with `?q=`).
-const TEXT_KEYS: &[&str] = &[
-    "url", "code", "selector", "text", "value", "key", "ref", "query", "filter", "name", "kind", "format", "out", "files", "title",
-    "color", "pairs", "modifiers", "action", "from", "to", "direction", "until", "untiltext", "viewport", "scroll", "filename",
-    "username", "pattern", "q", "state", "factor", "tabs", "file", "json", "scale", "scroller", "find", "steps", "set", "proxy",
-    "keep", "images", "label", "every", "path", "reason", "type", "id", "site", "host", "mode", "level", "dir", "name",
-];
-
 /// A command's one main value, which may be given on its own (Dec 18 2026, trying the CLI as an
 /// agent would: `open https://x` and `eval "document.title"` answered "is not key=value").
 pub fn main_key(op: &str) -> Option<&'static str> {
@@ -1487,8 +1478,15 @@ pub fn main_key(op: &str) -> Option<&'static str> {
     }
 }
 
-fn is_key(k: &str) -> bool {
-    NUMBER_KEYS.contains(&k) || FLAG_KEYS.contains(&k) || TEXT_KEYS.contains(&k)
+/// Whether `k=...` is a key for `op`. Commands without a bare main value take any plain word as
+/// a key, as always (a fixed list of keys broke `scan target=`, review Dec 18 2026). eval takes
+/// only its own keys, since JavaScript is full of `=`; an address's `?a=1` is never a plain word.
+fn is_key(op: &str, k: &str) -> bool {
+    let word = !k.is_empty() && k.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    match op {
+        "eval" => ["tab", "code", "json", "limit", "real"].contains(&k),
+        _ => word,
+    }
 }
 
 /// "tab=12 url=https://x wait=true" -> {"tab":12,"url":"https://x","wait":true}. A command with a
@@ -1498,7 +1496,7 @@ pub fn parse_ctl_args(op: &str, pairs: &[String]) -> Result<Value, String> {
     let mut cmd = serde_json::Map::new();
     cmd.insert("op".into(), json!(op));
     for pair in pairs {
-        let keyed = pair.split_once('=').filter(|(k, _)| is_key(k));
+        let keyed = pair.split_once('=').filter(|(k, _)| main_key(op).is_none() || is_key(op, k));
         let (k, v) = match (keyed, main_key(op)) {
             (Some(kv), _) => kv,
             // A bare address must look like one ("open nonsense" stays an error).
@@ -1650,7 +1648,9 @@ mod tests {
         assert!(parse_ctl_args("screenshot", &["shot".into()]).unwrap_err().contains("not a picture file"));
         assert!(parse_ctl_args("open", &["https://a".into(), "https://b".into()]).unwrap_err().contains("one bare url"));
         assert!(parse_ctl_args("click", &["Submit".into()]).unwrap_err().contains("key=value"));
-        assert!(parse_ctl_args("click", &["colour=red".into()]).unwrap_err().contains("'colour' is not something click takes"));
+        // Any plain word is a key for commands without a bare value (scan target=, scope-add entry=).
+        assert_eq!(parse_ctl_args("scan", &["target=127.0.0.1".into(), "ports=80".into()]).unwrap()["target"], "127.0.0.1");
+        assert_eq!(parse_ctl_args("capture-list", &["q=captured=1".into()]).unwrap()["q"], "captured=1");
     }
 
     #[test]
