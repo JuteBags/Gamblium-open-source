@@ -305,7 +305,9 @@ fn hidden(cmd: &mut Command) -> &mut Command {
 }
 
 /// What can be saved from `url`: title, length, and the choices (qualities with sizes, sound only).
-pub fn info(url: &str, cookies: Option<&[Value]>, remember: bool) -> Result<Value, String> {
+/// A stream the page itself played (stream capture) comes with the page as `referer` and the tab's
+/// `title`: a bare playlist has no title of its own.
+pub fn info(url: &str, cookies: Option<&[Value]>, remember: bool, referer: Option<&str>, title: Option<&str>) -> Result<Value, String> {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("not a web address".into());
     }
@@ -317,6 +319,9 @@ pub fn info(url: &str, cookies: Option<&[Value]>, remember: bool) -> Result<Valu
     };
     let mut args = base_args(&tools);
     args.extend(["-J".into()]);
+    if let Some(r) = referer.filter(|r| r.starts_with("http://") || r.starts_with("https://")) {
+        args.extend(["--referer".into(), r.into()]);
+    }
     if let Some(p) = &pipe {
         args.extend(["--cookies".into(), p.path.clone()]);
     }
@@ -334,7 +339,22 @@ pub fn info(url: &str, cookies: Option<&[Value]>, remember: bool) -> Result<Valu
         return Err(said_error(&String::from_utf8_lossy(&out.stderr), jar_used(cookies, url)));
     }
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| "yt-dlp gave no answer for this page".to_string())?;
-    Ok(summary(&v))
+    let mut s = summary(&v);
+    if let Some(t) = title.map(file_title).filter(|t| !t.is_empty()) {
+        s["title"] = json!(t);
+        s["track"] = json!(t);
+    }
+    Ok(s)
+}
+
+/// A tab's title as a file name: no characters Windows refuses, no control characters, at most
+/// 150 characters.
+pub fn file_title(t: &str) -> String {
+    let clean: String = t.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
+    let words: Vec<&str> = clean.split_whitespace().collect();
+    let joined = words.join(" ");
+    let cut: String = joined.chars().take(150).collect();
+    cut.trim_end_matches(['.', ' ']).to_owned()
 }
 
 fn jar_used(cookies: Option<&[Value]>, url: &str) -> bool {
@@ -434,6 +454,8 @@ pub fn start(req: &Value, profile: &str, folder: &Path) -> Result<Value, String>
         "id": id, "kind": "media", "url": url, "started": now(), "profile": profile,
         "quality": quality, "lyrics": req["lyrics"].as_bool().unwrap_or(false), "folder": folder.to_string_lossy(),
         "cookie": jar.is_some(), "cookieUntil": cookie_until, "args": [],
+        "referer": req["referer"].as_str().filter(|r| r.starts_with("http://") || r.starts_with("https://")),
+        "title": req["title"].as_str().map(file_title).filter(|t| !t.is_empty()),
     });
     fs::write(d.join(format!("{id}.args.json")), asked.to_string()).map_err(|e| e.to_string())?;
     fs::write(d.join(format!("{id}.json")), json!({ "state": "starting", "updated": now(), "kind": "media" }).to_string()).map_err(|e| e.to_string())?;
@@ -472,6 +494,19 @@ pub fn save_args(quality: &str, folder: &Path, tools: &Path) -> Vec<String> {
         "--no-mtime".into(),
     ]);
     a
+}
+
+/// A captured stream: sent with the page as referer, and named after the tab (yt-dlp's template
+/// takes `%` as a field, so it is doubled).
+pub fn with_page(args: &mut Vec<String>, referer: Option<&str>, title: Option<&str>) {
+    if let Some(r) = referer {
+        args.extend(["--referer".into(), r.into()]);
+    }
+    if let Some(t) = title.map(file_title).filter(|t| !t.is_empty()) {
+        if let Some(i) = args.iter().position(|a| a == "-o") {
+            args[i + 1] = format!("{}%(height& [{{}}p]|)s.%(ext)s", t.replace('%', "%%"));
+        }
+    }
 }
 
 /// One line of yt-dlp's output, read into the job's state.
@@ -516,6 +551,7 @@ pub fn run(id: &str) -> Result<(), String> {
     let folder = PathBuf::from(asked["folder"].as_str().unwrap_or("."));
     let _ = fs::create_dir_all(&folder);
     let mut args = save_args(asked["quality"].as_str().unwrap_or("best"), &folder, &tools);
+    with_page(&mut args, asked["referer"].as_str(), asked["title"].as_str());
     // The login: this job's sealed copy, else the site's kept one.
     let jar = asked["cookieUntil"].as_u64().and_then(|u| crate::vault::load(&d, id, &site_of(&url), u, now()).ok()).or_else(|| login_load(&site_of(&url)));
     let pipe = match jar {
@@ -673,6 +709,12 @@ mod tests {
 
     #[test]
     fn quality_picks_the_height_and_prefers_mp4() {
+        let mut s = save_args("best", Path::new("C:\\d"), Path::new("C:\\t"));
+        with_page(&mut s, Some("https://site.example/watch"), Some("Show: part 1/2 | 100% \"live\""));
+        let o = s.iter().position(|a| a == "-o").unwrap();
+        assert_eq!(s[o + 1], "Show part 1 2 100%% live%(height& [{}p]|)s.%(ext)s");
+        assert!(s.windows(2).any(|w| w[0] == "--referer" && w[1] == "https://site.example/watch"));
+        assert_eq!(file_title("  a\tb  ..  "), "a b");
         let a = save_args("720", Path::new("C:\\d"), Path::new("C:\\t"));
         let f = a.iter().position(|x| x == "-f").unwrap();
         assert_eq!(a[f + 1], "bv*[height<=720]+ba/b[height<=720]/b");
