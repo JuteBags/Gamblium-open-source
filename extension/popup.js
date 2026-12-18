@@ -358,6 +358,15 @@ const GO = {
   taskmanager: () => browserTool('task-manager'),
   pentest: async () => { const t = (await chrome.tabs.query({ active: true, currentWindow: true }))[0]; send({ type: 'pentest-open', tabId: t?.id }); },
   sessions: () => openPage('ui/sessions.html'),
+  macros: () => openPage('ui/macros.html'),
+  record: async () => {
+    const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const r = await send({ type: 'macro-record-start', tabId: t?.id });
+    if (r?.ok === false) throw new Error(r.error || 'Recording could not start.');
+    recPoll();
+    say('Recording. Use the page as usual; open this menu again to stop.');
+    return 'stay';
+  },
   phone: () => openPage('ui/phone.html'),
   security: () => openPage('ui/security.html'),
   ours: () => openPage('ui/settings.html'),
@@ -393,6 +402,9 @@ const ICON = {
   settings: 'M8.58 4.07L8.78 1.84L11.22 1.84L11.42 4.07A6.1 6.1 0 0 1 13.19 4.80L14.91 3.37L16.63 5.09L15.20 6.81A6.1 6.1 0 0 1 15.93 8.58L18.16 8.78L18.16 11.22L15.93 11.42A6.1 6.1 0 0 1 15.20 13.19L16.63 14.91L14.91 16.63L13.19 15.20A6.1 6.1 0 0 1 11.42 15.93L11.22 18.16L8.78 18.16L8.58 15.93A6.1 6.1 0 0 1 6.81 15.20L5.09 16.63L3.37 14.91L4.80 13.19A6.1 6.1 0 0 1 4.07 11.42L1.84 11.22L1.84 8.78L4.07 8.58A6.1 6.1 0 0 1 4.80 6.81L3.37 5.09L5.09 3.37L6.81 4.80A6.1 6.1 0 0 1 8.58 4.07ZM12.60 10.00A2.6 2.6 0 1 1 7.40 10.00A2.6 2.6 0 1 1 12.60 10.00Z',
   exit: 'M8 4H5.500A1.500 1.500 0 0 0 4 5.500v9A1.500 1.500 0 0 0 5.500 16H8M12 6.500 15.500 10 12 13.500M15.500 10H8',
   update: 'M10 15.500v-11M5.500 9 10 4.500 14.500 9',
+  macro: 'M10 3.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 7.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z',
+  record: 'M10 4.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11z',
+  macros: 'M5 5.500h10M5 10h10M5 14.500h6',
 };
 // A row: [go, label, keys, icon?]. A flyout: { label, icon, sub: [rows] } (sub may be a function, read when it opens).
 const MENU = [
@@ -406,6 +418,8 @@ const MENU = [
   { label: 'History', icon: 'history', sub: recentSub },
   { label: 'Bookmarks and lists', icon: 'bookmarks', sub: [['bookmark', 'Bookmark this tab', 'Ctrl+D'], ['bookmarks', 'Bookmark manager', 'Ctrl+Shift+O']] },
   ['downloads', 'Downloads', 'Ctrl+J'],
+  // Record and replay (owner, Dec 18 2026): record on the page in front, keep, replay or schedule.
+  { label: 'Macros', icon: 'macro', sub: [['record', 'Record steps on this page', ''], ['macros', 'Saved macros', '']] },
   { label: 'Extensions', icon: 'extensions', sub: [['extensions', 'Manage extensions', ''], ['store', 'Chrome Web Store', '']] },
   ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'],
   null,
@@ -743,3 +757,29 @@ $('vpnNew').addEventListener('click', async () => {
   vpnRefresh();
 });
 vpnRefresh();
+
+
+// ---- Recording a macro: one bar under the header while it runs, with Stop ----------------------
+// The recorder lives in the worker (macro-record-*); the toolbar badge says REC on that tab. Stop
+// keeps the steps as a draft and opens the Macros page to name it and drop wrong steps.
+let recTimer = null;
+async function recPoll() {
+  clearTimeout(recTimer);
+  const r = await send({ type: 'macro-record-state' });
+  const on = r?.ok !== false && !!r?.recording;
+  $('recBar').hidden = !on;
+  if (on) {
+    $('recSteps').textContent = `${r.steps} step${r.steps === 1 ? '' : 's'}`;
+    recTimer = setTimeout(recPoll, 1000);
+  }
+}
+$('recStop').addEventListener('click', async () => {
+  $('recStop').disabled = true;
+  const r = await send({ type: 'macro-record-stop' });
+  $('recStop').disabled = false;
+  if (r?.ok === false) return say(r.error || 'Recording could not stop.');
+  await chrome.storage.session.set({ macroDraft: { name: r.name || 'New macro', steps: r.steps || [] } });
+  openPage('ui/macros.html#draft');
+  window.close();
+});
+recPoll();

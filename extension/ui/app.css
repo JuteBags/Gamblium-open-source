@@ -1482,3 +1482,75 @@ body.itx { height: 100vh; min-height: 0; display: grid; grid-template-columns: m
 /* The limit fields: the same plain number field, no spin arrows (they showed on one field only). */
 .limitform input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
 .limitform input[type="number"]::-webkit-inner-spin-button, .limitform input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* Popup: a macro being recorded (design, Dec 18 2026). Red only on the dot: it means "recording". */
+.popup .recbar { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 8px 8px 8px 12px; border-radius: 12px; background: color-mix(in srgb, #f85149 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, #f85149 35%, transparent); font-weight: 600; }
+.popup .recbar[hidden] { display: none; }
+.popup .recbar > span { flex: 1; }
+.popup .recdot { width: 9px; height: 9px; border-radius: 50%; background: #f85149; animation: recblink 1.2s ease-in-out infinite; }
+@keyframes recblink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .popup .recdot { animation: none; } }
+.popup .recbar button { height: 30px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--text); color: var(--bg); font-weight: 600; }
+
+/* ---- Macros (design, Dec 18 2026): a draft to name after recording, then the saved ones. Each
+   row: name, a grey line (steps · site · last run), its schedule, More and Replay. Replay opens the
+   steps under it, ticked as they go; a failed step is red with what went wrong. ---- */
+.mx h1 { font-size: 28px; line-height: 34px; }
+.mx .titlerow { flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
+.mx .titlerow .lead { margin: 0; font-size: 13px; color: var(--text-muted); }
+.mx h2 { margin: 0 0 10px; font-size: 16px; }
+.mx h2 .n { margin-left: 6px; font-weight: 400; color: var(--meta); }
+.mx .draft form { display: grid; gap: 8px; max-width: 720px; }
+.mx .draft label { font-size: 13px; font-weight: 500; }
+.mx .draft input[type="text"] { height: 38px; border-radius: 10px; padding: 0 12px; }
+.mx .stephead { margin: 8px 0 0; font-size: 13px; font-weight: 600; }
+.mx .stephead .hint { margin-left: 8px; font-weight: 400; color: var(--text-muted); }
+.mx .steps { margin: 0; padding: 0 0 0 26px; display: grid; }
+.mx .steps li { padding: 6px 0; }
+.mx .steps li + li { border-top: 1px solid var(--rule); }
+.mx .draft .steps li, .mx .stepsedit .steps li { display: flex; align-items: center; gap: 10px; }
+.mx .steps .slabel { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mx .steps button { height: 26px; padding: 0 8px; font-size: 12px; color: var(--text-muted); }
+.mx .btns { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.mx .btns .grow, .mx .mmore .grow { flex: 1; }
+.mx .macros { list-style: none; margin: 0; padding: 0; display: grid; }
+.mx .macro { padding: 14px 4px; }
+.mx .macro + .macro { border-top: 1px solid var(--rule); }
+.mx .mhead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.mx .mhead h3 { margin: 0; font: 600 16px/22px var(--font-display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx .mmeta { margin: 2px 0 0; display: flex; flex-wrap: wrap; font-size: 13px; color: var(--text-muted); }
+.mx .mmeta span + span::before { content: "·"; margin: 0 7px; color: var(--meta); }
+.mx .mmeta .bad { color: var(--bad-ink); }
+.mx .msched { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+.mx .msched .hint { color: var(--text-muted); }
+.mx .mhead .sacts { display: flex; gap: 6px; }
+.mx .mhead .sacts button { height: 32px; padding: 0 14px; }
+.mx .mmore { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding: 8px; border-radius: 12px; background: var(--nested); }
+.mx .mmore.ask span { flex: 1; font-size: 14px; }
+.mx .medit { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--nested); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mx .medit input[type="text"] { flex: 1 1 240px; height: 34px; border-radius: 10px; padding: 0 12px; }
+.mx .medit.stepsedit, .mx .medit.sched { display: grid; }
+.mx .medit.sched .srow { display: flex; align-items: center; gap: 8px; }
+.mx .medit.sched select, .mx .medit.sched input[type="time"] { height: 32px; border-radius: 8px; padding: 0 8px; }
+.mx .medit .hint { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
+.mx .run { margin-top: 10px; padding: 10px 12px 12px; border-radius: 12px; background: var(--nested); }
+.mx .runline { margin: 0 0 6px; font-weight: 600; }
+.mx .runline.done { color: var(--good-ink, #3fb950); }
+.mx .runline.failed { color: var(--bad-ink); }
+.mx .runsteps { padding-left: 0; list-style: none; }
+.mx .runsteps li { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 4px 8px; }
+.mx .runsteps .mark { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--meta); }
+.mx .runsteps li.done .mark { box-shadow: none; background: #3fb950; -webkit-mask: none; position: relative; }
+.mx .runsteps li.done .mark::after { content: ""; position: absolute; left: 4px; top: 2px; width: 4px; height: 7px; border: solid #0b1a10; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.mx .runsteps li.now .mark { box-shadow: inset 0 0 0 1.5px var(--text); background: radial-gradient(circle, var(--text) 0 3px, transparent 3.5px); }
+.mx .runsteps li.now .slabel { font-weight: 600; }
+.mx .runsteps li.todo .slabel { color: var(--text-muted); }
+.mx .runsteps li.failed .mark { box-shadow: none; background: var(--bad-ink); }
+.mx .runsteps li.failed .slabel { color: var(--bad-ink); font-weight: 600; }
+.mx .runsteps .serr { grid-column: 2; margin: 0; font-size: 13px; color: var(--bad-ink); }
+.mx .blockerr { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 12px 14px; border-radius: var(--r-control); background: var(--nested); }
+.mx .blockerr[hidden] { display: none; }
+@media (max-width: 640px) {
+  .mx .mhead { grid-template-columns: minmax(0, 1fr); }
+  .mx .mhead .sacts { justify-content: flex-start; }
+}

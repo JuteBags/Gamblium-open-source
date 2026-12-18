@@ -20,6 +20,13 @@
   <button type="button" id="vpnNew" class="vpnnew" title="A new exit (new Tor circuits)" aria-label="New exit" hidden><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.8h-2.8"/></svg></button>
 </header>
 
+<!-- A macro being recorded: shown on every view until Stop (macro-record-state). -->
+<div class="recbar" id="recBar" role="status" hidden>
+  <i class="recdot" aria-hidden="true"></i>
+  <span>Recording · <span id="recSteps">0 steps</span></span>
+  <button type="button" id="recStop">Stop</button>
+</div>
+
 <!-- Three views: the browser's menu, the open tabs, and the site in front of you. -->
 <div class="views" role="tablist" aria-label="View">
   <button type="button" id="vMenu" role="tab" aria-controls="viewMenu" aria-selected="true">Menu</button>
