@@ -1479,3 +1479,6 @@ body.itx { height: 100vh; min-height: 0; display: grid; grid-template-columns: m
   .itstage { height: 56vh; }
   .ittext textarea { min-height: 220px; }
 }
+/* The limit fields: the same plain number field, no spin arrows (they showed on one field only). */
+.limitform input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+.limitform input[type="number"]::-webkit-inner-spin-button, .limitform input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
