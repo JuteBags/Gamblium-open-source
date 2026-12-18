@@ -83,9 +83,11 @@
       group('Link', destination(ctx.link), items);
     }
     if (ctx.image) {
-      group('Picture', ctx.imageSize || '', [{ id: 'image-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'image-save', label: 'Save picture', icon: 'download' }, { id: 'image-copy', label: 'Copy picture', icon: 'copy' }, { id: 'image-address', label: 'Copy picture address', icon: 'link' }]);
+      group('Picture', ctx.imageSize || '', [{ id: 'image-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'image-save', label: 'Save picture', icon: 'download' }, { id: 'image-copy', label: 'Copy picture', icon: 'copy' }, { id: 'image-address', label: 'Copy picture address', icon: 'link' }, { id: 'image-ocr', label: 'Copy text from picture', icon: 'ocr' }]);
     }
-    if (ctx.video) group('Video', '', [{ id: 'video-lyrics', label: 'Floating lyrics', icon: 'lyrics', keys: 'Alt+L' }, { id: 'video-pip', label: 'Pop out video', icon: 'tab', keys: 'Alt+P' }, { id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
+    // A video under the pointer (players often lay a layer over it): its frame's text, as on a picture.
+    if (!ctx.video && ctx.frameVideo) group('Video', '', [{ id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }]);
+    if (ctx.video) group('Video', '', [{ id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }, { id: 'video-lyrics', label: 'Floating lyrics', icon: 'lyrics', keys: 'Alt+L' }, { id: 'video-pip', label: 'Pop out video', icon: 'tab', keys: 'Alt+P' }, { id: 'video-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'video-copy', label: 'Copy video address', icon: 'link' }]);
     if (ctx.editable) {
       // The usual edit commands in their usual places; Cut and Copy stay, greyed, when nothing is selected.
       // A password field first offers a strong password (owner, Nov 15 2026: the browser's own
@@ -262,6 +264,7 @@
     key: 'M10.500 3.500a2.500 2.500 0 1 1-1.900 4.100L4 12.200V13.500h1.500v-1h1v-1h1l1.100-1.100A2.500 2.500 0 0 1 10.500 3.500zM11 5.500h.010',
     grid: 'M3 3h4v5H3zM9 3h4v3H9zM9 8h4v5H9zM3 10h4v3H3z',
     more: 'M4 8h.010M8 8h.010M12 8h.010',
+    ocr: 'M2.500 5V3.500a1 1 0 0 1 1-1H5M11 2.500h1.500a1 1 0 0 1 1 1V5M13.500 11v1.500a1 1 0 0 1-1 1H11M5 13.500H3.500a1 1 0 0 1-1-1V11M5.500 5.500h5M8 5.500v5',
     camera: 'M2.500 5.500A1 1 0 0 1 3.500 4.500h1.700l1-1.500h3.600l1 1.500h1.700a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1zM8 11a2.200 2.200 0 1 0 0-4.400A2.200 2.200 0 0 0 8 11z',
     print: 'M5 6V3h6v3M5 11H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1M5 9.500h6v3.500H5z',
     code: 'M6 5 3 8l3 3M10 5l3 3-3 3',
@@ -573,6 +576,101 @@
   }
 
   /** One line near the pointer, gone after a few seconds or at the next click (only after a choice in the menu). */
+  // ---- Copy text from a picture or a video frame (background ocr-region) ---------------------
+  // The menu is gone first (it would be in the picture). The result opens in a small panel by the
+  // picture: the text in an editable box, because code can lose a dash or a symbol, and Copy.
+  let ocrHost = null;
+  async function readText(node, kind) {
+    if (!node?.isConnected) return tip(innerWidth / 2 - 120, 80, `That ${kind} is no longer on the page.`);
+    const b = node.getBoundingClientRect();
+    const rect = { x: Math.max(0, b.left), y: Math.max(0, b.top), w: Math.min(innerWidth, b.right) - Math.max(0, b.left), h: Math.min(innerHeight, b.bottom) - Math.max(0, b.top) };
+    if (rect.w < 8 || rect.h < 8) return tip(Math.max(8, b.left), Math.max(8, b.top), `Scroll the ${kind} into view first.`);
+    ocrClose();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); // the menu has left the screen
+    const r = await send('ocr', { rect });
+    ocrPanel(rect, kind, r);
+  }
+  function ocrClose() {
+    if (!ocrHost) return;
+    ocrHost.remove();
+    ocrHost = null;
+    removeEventListener('keydown', ocrKey, true);
+  }
+  function ocrKey(e) { if (e.key === 'Escape') { e.stopPropagation(); ocrClose(); } }
+  function ocrPanel(rect, kind, r) {
+    ocrClose();
+    const h = document.createElement('gamblium-menu');
+    const root = h.attachShadow({ mode: 'closed' });
+    const st = document.createElement('style');
+    st.textContent = CSS + OCR_CSS;
+    const p = document.createElement('div');
+    p.className = 'm ocr';
+    p.setAttribute('role', 'dialog');
+    p.setAttribute('aria-label', `Text from this ${kind}`);
+    const head = document.createElement('div');
+    head.className = 'head';
+    const b = document.createElement('b');
+    b.textContent = `Text from this ${kind}`;
+    head.append(b);
+    const text = r?.ok ? String(r.text || '') : '';
+    if (r?.ok && r.language) { const lang = document.createElement('span'); lang.textContent = r.language; head.append(lang); }
+    p.append(head);
+    const close = document.createElement('button');
+    close.className = 'x';
+    close.textContent = 'Close';
+    close.addEventListener('click', ocrClose);
+    if (!r?.ok || !text.trim()) {
+      const msg = document.createElement('p');
+      msg.className = 'msg';
+      msg.textContent = !r?.ok ? (r?.error || 'The text could not be read.') : `No text found in this ${kind}.`;
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.append(close);
+      p.append(msg, row);
+    } else {
+      const box = document.createElement('textarea');
+      box.value = text;
+      box.spellcheck = false;
+      box.rows = Math.min(12, Math.max(3, text.split('\n').length + 1));
+      box.setAttribute('aria-label', 'The text found; edit it before copying if a symbol is wrong');
+      const hint = document.createElement('p');
+      hint.className = 'msg';
+      hint.textContent = 'Check symbols and dashes before you copy: they are the easiest to misread.';
+      const copy = document.createElement('button');
+      copy.className = 'go';
+      copy.textContent = 'Copy';
+      copy.addEventListener('click', async () => { await copyText(box.value); copy.textContent = 'Copied'; setTimeout(() => { copy.textContent = 'Copy'; }, 1600); });
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.append(close, copy);
+      p.append(box, hint, row);
+      setTimeout(() => box.focus(), 0);
+    }
+    root.append(st, p);
+    document.documentElement.append(h);
+    ocrHost = h;
+    // Beside the picture: under it if there is room, else above it, else over its top edge.
+    const w = p.offsetWidth, ht = p.offsetHeight;
+    const left = Math.max(8, Math.min(rect.x, innerWidth - w - 8));
+    const below = rect.y + rect.h + 8, above = rect.y - ht - 8;
+    p.style.left = left + 'px';
+    p.style.top = (below + ht < innerHeight - 8 ? below : above > 8 ? above : Math.max(8, Math.min(rect.y + 8, innerHeight - ht - 8))) + 'px';
+    addEventListener('keydown', ocrKey, true);
+  }
+  const OCR_CSS = `
+    .m.ocr { width: 380px; max-width: calc(100vw - 16px); padding: 10px; user-select: text; -webkit-user-select: text; }
+    .ocr .head { margin: 2px 4px 8px; }
+    .ocr .head span { color: var(--faint); }
+    .ocr textarea { all: unset; box-sizing: border-box; display: block; width: 100%; max-height: 50vh; overflow: auto; padding: 8px 10px; border-radius: 10px; background: rgba(127,127,127,.12); color: var(--text); font: 13px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+    .ocr textarea:focus { box-shadow: inset 0 0 0 1px var(--rim), 0 0 0 2px rgba(110,168,255,.55); }
+    .ocr .msg { margin: 8px 4px 0; color: var(--muted); font-size: 12px; line-height: 1.5; white-space: normal; }
+    .ocr .row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+    .ocr .row button { display: inline-flex; width: auto; height: 30px; padding: 0 14px; border-radius: 999px; background: rgba(127,127,127,.14); font-weight: 600; cursor: pointer; }
+    .ocr .row button.go { background: var(--text); color: #14151A; }
+    @media (prefers-color-scheme: light) { .ocr .row button.go { color: #FAFAFC; } }
+    .ocr .row button:focus-visible { outline: 2px solid rgba(110,168,255,.8); outline-offset: 2px; }
+  `;
+
   function tip(x, y, text) {
     const h = document.createElement('gamblium-menu');
     const r = h.attachShadow({ mode: 'closed' });
@@ -629,6 +727,8 @@
       case 'image-save': return send('save', { url: c.image });
       case 'image-copy': return copyImage(c.image);
       case 'image-address': return copyText(c.image);
+      case 'image-ocr': return readText(c.imageEl, 'picture');
+      case 'video-ocr': return readText(c.videoEl, 'frame');
       case 'video-pip': return send('pip');
       case 'video-lyrics': return send('lyrics');
       case 'video-tab': return send('open', { url: c.video, where: 'tab' });
@@ -676,6 +776,8 @@
       linkText: a ? short((a.textContent || '').trim().replace(/\s+/g, ' '), 36) : '',
       canBack: globalThis.navigation?.canGoBack, canForward: globalThis.navigation?.canGoForward, x: e.clientX, y: e.clientY,
       // What was right-clicked, for "Watch this part": something smaller than the whole page.
+      imageEl: img, videoEl: vid || (OURS ? null : document.elementsFromPoint(e.clientX, e.clientY).find((n) => n instanceof HTMLVideoElement) || null),
+      frameVideo: !vid && !OURS && document.elementsFromPoint(e.clientX, e.clientY).some((n) => n instanceof HTMLVideoElement),
       node: e.target, part: !!(e.target && e.target.nodeType === 1 && e.target !== document.body && e.target !== document.documentElement && (e.target.textContent || '').trim()),
     };
     if (!OURS) return base;
