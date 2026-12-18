@@ -11,8 +11,16 @@ import path from "node:path";
 
 const GAMBLIUM = path.resolve("target/release/gamblium.exe");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Its own LOCALAPPDATA: the bridges folder lives there, so ctl sees only this script's fake
+// extension, never the bridges of a Gamblium the owner has open (issue #29).
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "gamblium-bridge-check-"));
+const env = { ...process.env, LOCALAPPDATA: HOME };
+// The fake browser has no profile folder, so the helper counts it as a person's own window and
+// would put a permission question on the screen. The yes is given here, in the test's own folder.
+fs.mkdirSync(path.join(HOME, "Gamblium"), { recursive: true });
+fs.writeFileSync(path.join(HOME, "Gamblium", "agent-permission.json"), JSON.stringify({ person: { until: -1 } }));
 
-const host = spawn(GAMBLIUM, ["native-host", "chrome-extension://test/"], { stdio: ["pipe", "pipe", "inherit"] });
+const host = spawn(GAMBLIUM, ["native-host", "chrome-extension://test/"], { stdio: ["pipe", "pipe", "inherit"], env });
 const write = (msg) => {
   const body = Buffer.from(JSON.stringify(msg), "utf8");
   const head = Buffer.alloc(4);
@@ -49,7 +57,7 @@ host.stdout.on("data", (d) => {
 
 function ctl(args) {
   return new Promise((res) => {
-    execFile(GAMBLIUM, ["ctl", ...args], { encoding: "utf8" }, (err, stdout) => {
+    execFile(GAMBLIUM, ["ctl", ...args], { encoding: "utf8", env }, (err, stdout) => {
       let json = null;
       try {
         json = JSON.parse(stdout);
@@ -110,6 +118,7 @@ await sleep(400);
 const after = await ctl(["tabs"]);
 check("after the browser is gone, ctl says so", after.code === 1 && /no Gamblium is accepting commands/.test(after.json.error || ""));
 
+fs.rmSync(HOME, { recursive: true, force: true });
 const ok = checks.every(Boolean);
 console.log(ok ? "BRIDGE CHECK OK" : "BRIDGE CHECK FAILED");
 process.exit(ok ? 0 : 1);

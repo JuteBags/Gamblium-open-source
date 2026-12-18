@@ -87,6 +87,20 @@ export function describeTemp(kelvin) {
 }
 
 // The level that applies to a tab: its own mark, then its site, then the default.
+/**
+ * A tab the browser brought back at its start, to be put to sleep until opened: hidden, a web
+ * page, not playing, not kept awake (the tab's own mark or its site's level), and not used in this
+ * run. A restored tab keeps the time it was last looked at from before the restart; one the person
+ * opened or looked at since the start has a later one (Dec 19 2026, issue #29: tabs opened in the
+ * first 30 s, keep-awake ones too, were put to sleep as if restored).
+ */
+export function restoredToSleep(tab, settings, startAt, ctx = {}) {
+  if (tab.active || tab.audible || tab.discarded) return false;
+  if (!/^https?:/.test(tab.url || tab.pendingUrl || "")) return false;
+  if (Number.isFinite(tab.lastAccessed) && startAt && tab.lastAccessed >= startAt) return false;
+  return tempOf(tab, settings, ctx) < MAX_TEMP;
+}
+
 export function tempOf(tab, settings, ctx = {}) {
   if ((ctx.awakeTabs || []).includes(tab.id)) return MAX_TEMP;
   const host = hostOf(tab.url);
