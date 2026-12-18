@@ -113,6 +113,12 @@ enum Cmd {
     Vpn {
         what: String,
     },
+    /// Limits a page process to a share of one core (procs::cap), or lifts it with "off". For checks.
+    #[command(hide = true)]
+    CpuCap {
+        pid: u32,
+        percent: String,
+    },
     /// Text in a picture, by Windows' own recognition (ocr.rs). For checks.
     #[command(hide = true)]
     Ocr {
@@ -906,6 +912,16 @@ fn main() {
                 std::process::exit(2);
             }
         },
+        Cmd::CpuCap { pid, percent } => {
+            let p = if percent == "off" { None } else { percent.parse::<f64>().ok() };
+            match procs::cap(pid, p) {
+                Ok(()) => println!("{}", serde_json::json!({ "pid": pid, "percent": p })),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         Cmd::Ocr { file } => match std::fs::read(&file).map_err(|e| e.to_string()).and_then(|b| ocr::recognise(&b)) {
             Ok((text, lang)) => println!("{}", serde_json::json!({ "language": lang, "text": text })),
             Err(e) => {

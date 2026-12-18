@@ -797,8 +797,11 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             }))
         }
 
-        "freeze" | "thaw" | "trim" => {
+        "freeze" | "thaw" | "trim" | "cpu-cap" => {
             let kind = req["type"].as_str().unwrap();
+            // cpu-cap: {pids, percent} limits each page process to that share of one core;
+            // percent null lifts it.
+            let percent = req["percent"].as_f64();
             let mut sampler = procs::Sampler::new("brave.exe", None);
             sampler.root = browser_pid;
             // Only page processes of our own browser: freezing anything else hangs it.
@@ -815,6 +818,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
                 let r = match kind {
                     "freeze" => procs::freeze(pid),
                     "thaw" => procs::thaw(pid),
+                    "cpu-cap" => procs::cap(pid, percent),
                     _ => procs::trim(pid),
                 };
                 if r.is_ok() {
