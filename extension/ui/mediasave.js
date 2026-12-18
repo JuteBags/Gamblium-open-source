@@ -29,7 +29,7 @@ function close() {
   if (parent === window) window.close();
 }
 
-const mb = (n) => (n == null ? '' : n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(n / (1 << 20)))} MB`);
+const mb = (n) => (n == null ? '' : n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${Math.round(n / (1 << 20))} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const time = (s) => { if (!s) return ''; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
 
 async function start() {
@@ -61,9 +61,15 @@ async function read() {
 function choices() {
   const r = info;
   $('title').textContent = r.title || 'Untitled video';
-  $('meta').textContent = [r.site, r.artist && r.track ? `${r.artist} · ${r.track}` : '', time(r.duration)].filter(Boolean).join(' · ');
-  $('thumb').hidden = !r.thumbnail;
-  if (r.thumbnail && /^https:/i.test(r.thumbnail)) $('thumb').src = r.thumbnail;
+  // Artist and track only for songs; for anything else the track is the title again (yt-dlp fills it).
+  $('meta').textContent = [r.site, r.music && r.artist ? r.artist : '', time(r.duration)].filter(Boolean).join(' · ');
+  // The picture only once it has loaded: an empty grey box read as broken (seen on YouTube).
+  $('thumb').hidden = true;
+  if (r.thumbnail && /^https:/i.test(r.thumbnail)) {
+    $('thumb').onload = () => { $('thumb').hidden = false; size(); };
+    $('thumb').onerror = () => { $('thumb').hidden = true; size(); };
+    $('thumb').src = r.thumbnail;
+  }
   $('live').hidden = !r.isLive;
   const opts = [
     ...(r.qualities || []).map((v, i) => ({ value: String(v.height), label: `Video · ${v.label || `${v.height}p`}`, size: v.size, first: i === 0 })),
