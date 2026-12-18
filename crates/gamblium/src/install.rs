@@ -216,6 +216,13 @@ pub fn install(home: &Path, dry_run: bool, close_browsers: bool) -> Result<Vec<S
                     n += 1;
                 }
             }
+            // Their licences go with them (ffmpeg's LGPL text and where its source is from).
+            for name in ["NOTICE.txt", "ffmpeg-COPYING.LGPLv2.1.txt", "ffmpeg-SOURCE.txt"] {
+                let from = tools.join(name);
+                if from.is_file() {
+                    fs::copy(&from, app.join("media").join(name)).map_err(io)?;
+                }
+            }
             log.push(format!("media saver tools: {n} of 4"));
         }
     }
