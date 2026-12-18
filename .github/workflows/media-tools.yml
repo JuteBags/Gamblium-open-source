@@ -1,7 +1,8 @@
 # A small ffmpeg for the media saver (owner, Dec 18 2026: yt-dlp and its helpers pinned inside the
 # installer). yt-dlp needs ffmpeg only to join picture and sound streams and to repackage them
-# (stream copy), never to re-encode, so this build has containers, parsers and bitstream filters
-# and no codecs: a few MB instead of 77-187 MB. Built from FFmpeg's own release (LGPL), for Windows,
+# (stream copy), never to re-encode, so this build has containers, parsers, bitstream filters and
+# the common decoders (reading a stream's parameters: an HLS stream in MPEG-TS could not be put in
+# MP4 without them, "Could not write header"), and no encoders: a few MB instead of 77-187 MB. Built from FFmpeg's own release (LGPL), for Windows,
 # on Linux with mingw-w64.
 #
 # Started by hand only (gh workflow run media-tools.yml). The two programs and their SHA-256 are
@@ -46,7 +47,7 @@ jobs:
             --enable-parser=aac,h264,hevc,vp8,vp9,av1,opus,vorbis,mpegaudio,ac3 \
             --enable-bsf=aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata,vp9_superframe,vp9_superframe_split,av1_frame_split,av1_frame_merge,null \
             --enable-filter=null,anull,aresample,copy,acopy,format,aformat \
-            --enable-decoder=webvtt,srt,subrip,mov_text,ass \
+            --enable-decoder=h264,hevc,vp8,vp9,aac,aac_latm,mp3,mp3float,opus,vorbis,ac3,eac3,flac,webvtt,srt,subrip,mov_text,ass \
             --enable-encoder=webvtt,srt,subrip,mov_text,ass
           make -j"$(nproc)" > /dev/null
           x86_64-w64-mingw32-strip ffmpeg.exe ffprobe.exe
