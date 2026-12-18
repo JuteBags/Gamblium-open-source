@@ -273,7 +273,7 @@ fn jar_for(url: &str, cookies: Option<&[Value]>, remember: bool) -> Option<Strin
 /// used only when an attempt without it fails in a way that says it is needed.
 pub fn needs_js(stderr: &str) -> bool {
     let l = stderr.to_ascii_lowercase();
-    ["javascript", "js runtime", "challenge", "requested format is not available", "only images are available", "n function", "signature"].iter().any(|k| l.contains(k))
+    ["javascript", "js runtime", "challenge", "requested format is not available", "only images are available", "n function", "signature", "no video formats found"].iter().any(|k| l.contains(k))
 }
 
 fn js_args(tools: &Path) -> Option<Vec<String>> {
@@ -311,8 +311,41 @@ pub fn info(url: &str, cookies: Option<&[Value]>, remember: bool, referer: Optio
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("not a web address".into());
     }
-    let (exe, tools) = ytdlp()?;
     let jar = jar_for(url, cookies, remember);
+    // Without the sign-in first where that is quick and complete (YouTube: 2.7 s, every quality to
+    // 4K; signed in, YouTube wants its JavaScript challenge solved, 20-60 s with QuickJS). The
+    // sign-in is used only when that fails (age-restricted, members-only, private, a bot check).
+    let v = match jar {
+        Some(j) if anon_first(&site_of(url)) => read_info(url, None, referer).or_else(|_| read_info(url, Some(j), referer)),
+        j => read_info(url, j, referer),
+    }
+    .map_err(|stderr| said_error(&stderr, jar_used(cookies, url)))?;
+    let mut s = summary(&v);
+    if let Some(t) = title.map(file_title).filter(|t| !t.is_empty()) {
+        s["title"] = json!(t);
+        s["track"] = json!(t);
+    }
+    Ok(s)
+}
+
+/// A tab's title as a file name: no characters Windows refuses, no control characters, at most
+/// 150 characters.
+pub fn file_title(t: &str) -> String {
+    let clean: String = t.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
+    let words: Vec<&str> = clean.split_whitespace().collect();
+    let joined = words.join(" ");
+    let cut: String = joined.chars().take(150).collect();
+    cut.trim_end_matches(['.', ' ']).to_owned()
+}
+
+/// Sites read without the sign-in first (see `info`).
+pub fn anon_first(site: &str) -> bool {
+    site == "youtube.com"
+}
+
+/// yt-dlp's reading of a page; Err holds what it said.
+fn read_info(url: &str, jar: Option<String>, referer: Option<&str>) -> Result<Value, String> {
+    let (exe, tools) = ytdlp()?;
     let pipe = match jar {
         Some(j) => Some(serve_jar(j)?),
         None => None,
@@ -336,25 +369,9 @@ pub fn info(url: &str, cookies: Option<&[Value]>, remember: bool, referer: Optio
     }
     drop(pipe);
     if !out.status.success() {
-        return Err(said_error(&String::from_utf8_lossy(&out.stderr), jar_used(cookies, url)));
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
     }
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| "yt-dlp gave no answer for this page".to_string())?;
-    let mut s = summary(&v);
-    if let Some(t) = title.map(file_title).filter(|t| !t.is_empty()) {
-        s["title"] = json!(t);
-        s["track"] = json!(t);
-    }
-    Ok(s)
-}
-
-/// A tab's title as a file name: no characters Windows refuses, no control characters, at most
-/// 150 characters.
-pub fn file_title(t: &str) -> String {
-    let clean: String = t.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
-    let words: Vec<&str> = clean.split_whitespace().collect();
-    let joined = words.join(" ");
-    let cut: String = joined.chars().take(150).collect();
-    cut.trim_end_matches(['.', ' ']).to_owned()
+    serde_json::from_slice(&out.stdout).map_err(|_| "ERROR: yt-dlp gave no answer for this page".to_string())
 }
 
 fn jar_used(cookies: Option<&[Value]>, url: &str) -> bool {
@@ -554,14 +571,9 @@ pub fn run(id: &str) -> Result<(), String> {
     with_page(&mut args, asked["referer"].as_str(), asked["title"].as_str());
     // The login: this job's sealed copy, else the site's kept one.
     let jar = asked["cookieUntil"].as_u64().and_then(|u| crate::vault::load(&d, id, &site_of(&url), u, now()).ok()).or_else(|| login_load(&site_of(&url)));
-    let pipe = match jar {
-        Some(j) => Some(serve_jar(j)?),
-        None => None,
-    };
-    if let Some(p) = &pipe {
-        args.extend(["--cookies".into(), p.path.clone()]);
-    }
-    args.extend(["--".into(), url.clone()]);
+    // As in `info`: without the sign-in first where that is quick, with it only if that fails.
+    let mut anon = jar.is_some() && anon_first(&site_of(&url));
+    let mut pipe: Option<JarPipe> = None;
     let write = |v: Value| {
         let tmp = state_file.with_extension("json.tmp");
         if fs::write(&tmp, v.to_string()).is_ok() {
@@ -571,7 +583,14 @@ pub fn run(id: &str) -> Result<(), String> {
     let me = std::process::id();
     let mut with_js = false;
     loop {
-        let run_args: Vec<String> = if with_js { js_args(&tools).unwrap_or_default().into_iter().chain(args.iter().cloned()).collect() } else { args.clone() };
+        let mut run_args: Vec<String> = if with_js { js_args(&tools).unwrap_or_default().into_iter().chain(args.iter().cloned()).collect() } else { args.clone() };
+        if let (false, Some(j)) = (anon, &jar) {
+            if pipe.is_none() {
+                pipe = Some(serve_jar(j.clone())?);
+            }
+            run_args.extend(["--cookies".into(), pipe.as_ref().map(|p| p.path.clone()).unwrap_or_default()]);
+        }
+        run_args.extend(["--".into(), url.clone()]);
         let mut child = hidden(Command::new(&exe).args(&run_args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())).spawn().map_err(|e| e.to_string())?;
         let mut st = json!({ "state": "running", "kind": "media", "pid": me, "updated": now(), "done": 0, "total": null, "speed": 0, "path": null, "connections": 1 });
         write(st.clone());
@@ -604,6 +623,12 @@ pub fn run(id: &str) -> Result<(), String> {
         }
         let ok = child.wait().map(|s| s.success()).unwrap_or(false);
         let stderr = err.and_then(|t| t.join().ok()).unwrap_or_default();
+        // Without the sign-in it failed: once more with it.
+        if !ok && anon {
+            anon = false;
+            with_js = false;
+            continue;
+        }
         // Once more with the JavaScript runtime when YouTube asked for one.
         if !ok && !with_js && needs_js(&stderr) && js_args(&tools).is_some() {
             with_js = true;
@@ -656,6 +681,8 @@ mod tests {
         assert_eq!(site_of("https://www.instagram.com/reel/x/"), "instagram.com");
         assert_eq!(site_of("https://m.youtube.com/watch?v=1"), "youtube.com");
         assert_eq!(site_of("https://www.dailymotion.com/video/x"), "dailymotion.com");
+        assert!(anon_first(&site_of("https://www.youtube.com/watch?v=1")) && !anon_first(&site_of("https://www.instagram.com/reel/x/")));
+        assert!(needs_js("ERROR: [youtube] abc: No video formats found!; please report this issue"));
         assert_eq!(site_of("https://www.bbc.co.uk/iplayer"), "bbc.co.uk");
         assert_eq!(site_of("http://127.0.0.1:8080/v"), "127.0.0.1");
     }
