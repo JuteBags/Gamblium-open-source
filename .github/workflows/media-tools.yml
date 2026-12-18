@@ -1,0 +1,73 @@
+# A small ffmpeg for the media saver (owner, Dec 18 2026: yt-dlp and its helpers pinned inside the
+# installer). yt-dlp needs ffmpeg only to join picture and sound streams and to repackage them
+# (stream copy), never to re-encode, so this build has containers, parsers and bitstream filters
+# and no codecs: a few MB instead of 77-187 MB. Built from FFmpeg's own release (LGPL), for Windows,
+# on Linux with mingw-w64.
+#
+# Started by hand only (gh workflow run media-tools.yml). The two programs and their SHA-256 are
+# committed to the `media-tools` branch (never merged; never a GitHub release, which the updater
+# would read); tools/media-tools.txt pins that commit and the checksums for the release build.
+name: media-tools
+on:
+  workflow_dispatch:
+    inputs:
+      ffmpeg:
+        description: FFmpeg release (tag without the n)
+        default: "8.1.4"
+permissions:
+  contents: write
+jobs:
+  ffmpeg:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Toolchain
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq mingw-w64 nasm > /dev/null
+      - name: Source
+        run: |
+          v="${{ inputs.ffmpeg }}"
+          curl -sSfL -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-$v.tar.xz"
+          curl -sSfL -o ffmpeg.tar.xz.asc "https://ffmpeg.org/releases/ffmpeg-$v.tar.xz.asc"
+          # FFmpeg's release signing key (ffmpeg-devel@ffmpeg.org), fingerprint from ffmpeg.org/download.html.
+          gpg --keyserver hkps://keyserver.ubuntu.com --recv-keys FCF986EA15E6E293A5644F10B4322F04D67658D8
+          gpg --verify ffmpeg.tar.xz.asc ffmpeg.tar.xz
+          tar xf ffmpeg.tar.xz
+          echo "SRC=$PWD/ffmpeg-$v" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cd "$SRC"
+          ./configure \
+            --arch=x86_64 --target-os=mingw32 --cross-prefix=x86_64-w64-mingw32- \
+            --extra-ldflags=-static --pkg-config=false \
+            --disable-everything --disable-autodetect --disable-network --disable-doc --disable-debug \
+            --disable-ffplay --enable-ffmpeg --enable-ffprobe --enable-small \
+            --enable-protocol=file,pipe \
+            --enable-demuxer=mov,matroska,mpegts,aac,mp3,ogg,flv,wav,concat,hls,webvtt,srt \
+            --enable-muxer=mp4,ipod,mov,matroska,webm,mp3,adts,ogg,opus,mpegts,wav,webvtt,srt,null \
+            --enable-parser=aac,h264,hevc,vp8,vp9,av1,opus,vorbis,mpegaudio,ac3 \
+            --enable-bsf=aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata,vp9_superframe,vp9_superframe_split,av1_frame_split,av1_frame_merge,null \
+            --enable-filter=null,anull,aresample,copy,acopy,format,aformat \
+            --enable-decoder=webvtt,srt,subrip,mov_text,ass \
+            --enable-encoder=webvtt,srt,subrip,mov_text,ass
+          make -j"$(nproc)" > /dev/null
+          x86_64-w64-mingw32-strip ffmpeg.exe ffprobe.exe
+          ls -la ffmpeg.exe ffprobe.exe
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp ffmpeg.exe ffprobe.exe COPYING.LGPLv2.1 "$GITHUB_WORKSPACE/out/"
+          cd "$GITHUB_WORKSPACE/out"
+          echo "FFmpeg ${{ inputs.ffmpeg }} (LGPL 2.1), built by .github/workflows/media-tools.yml run ${{ github.run_id }} from https://ffmpeg.org/releases/ffmpeg-${{ inputs.ffmpeg }}.tar.xz with the configure line in that workflow." > SOURCE.txt
+          sha256sum ffmpeg.exe ffprobe.exe | tee SHA256SUMS
+      - name: Commit to the media-tools branch
+        run: |
+          cd out
+          git init -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          if git fetch -q --depth=1 origin media-tools; then git reset -q --soft FETCH_HEAD; fi
+          mkdir -p "ffmpeg-${{ inputs.ffmpeg }}"
+          mv ffmpeg.exe ffprobe.exe COPYING.LGPLv2.1 SOURCE.txt SHA256SUMS "ffmpeg-${{ inputs.ffmpeg }}/"
+          git add -A
+          git commit -q -m "ffmpeg ${{ inputs.ffmpeg }} (small, LGPL) from run ${{ github.run_id }}"
+          git push -q origin HEAD:media-tools
+          echo "commit: $(git rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
+          cat "ffmpeg-${{ inputs.ffmpeg }}/SHA256SUMS" >> "$GITHUB_STEP_SUMMARY"
