@@ -1466,7 +1466,10 @@ function mediaTicket(sender, url) {
 // The worker may have been stopped between the menu and the sheet: tickets are read back.
 const mediaTicketsLoaded = chrome.storage.session.get({ mediaTickets: {} }).then((r) => { for (const [k, v] of Object.entries(r.mediaTickets || {})) if (!mediaTickets.has(k)) mediaTickets.set(k, v); }).catch(() => {});
 async function mediaAllowed(msg, sender) {
-  if (!sender?.tab) return true; // our own page, not inside a website's tab
+  // Our own page outside a tab (Settings in the popup) or a tab that is wholly one of our pages:
+  // no ticket. Only our sheet framed inside a website's tab needs one.
+  const ours = chrome.runtime.getURL("");
+  if (!sender?.tab || (String(sender.tab.url || "").startsWith(ours) && String(sender.url || "").startsWith(ours))) return true;
   await mediaTicketsLoaded;
   const t = mediaTickets.get(String(msg.ticket || ""));
   return !!t && t.until > Date.now() && t.tabId === sender.tab.id && t.url === String(msg.url || "")
