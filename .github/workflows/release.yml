@@ -113,6 +113,9 @@ jobs:
           cp -r extension presets theme branding skills "dist/$out/"
           cp LICENSE README.md "dist/$out/"
           cp -r "$(cygpath "$BROWSER")" "dist/$out/browser/Application"
+          # The media saver's tools at the versions pinned in tools/media-tools.txt, each checked
+          # against its SHA-256 (yt-dlp, the small ffmpeg and ffprobe, QuickJS) with their licences.
+          node tools/fetch-media-tools.mjs "dist/$out/media"
           find "dist/$out" \( -name '*.test.mjs' -o -name 'test_*.py' -o -name '__pycache__' \) -prune -exec rm -rf {} +
           cd dist
           # Smoke: the packaged launcher finds the packaged browser by itself.

@@ -1431,6 +1431,58 @@ async function ocrImage(url, { credentials = "include" } = {}) {
   return { ok: true, text: res.text || "", language: res.language || "", width: bmp.width, height: bmp.height };
 }
 
+// ---- Media saver (crates/gamblium/src/media.rs) ------------------------------------------
+// The site a sign-in belongs to, as the helper names it (media.rs site_of).
+function mediaSite(url) {
+  let host = "";
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return ""; }
+  if (/^[\d.]+$/.test(host) || host.includes(":")) return host;
+  const p = host.split(".");
+  if (p.length >= 3 && ["co", "com", "org", "net", "ac", "gov"].includes(p[p.length - 2])) return p.slice(-3).join(".");
+  return p.slice(-2).join(".");
+}
+// Sites whose sign-in the person allowed for every save ("always"); asked once per site.
+const mediaAlways = async () => (await chrome.storage.local.get({ mediaLogins: {} })).mediaLogins || {};
+async function mediaCookies(url) {
+  const site = mediaSite(url);
+  return site ? (await chrome.cookies.getAll({ domain: site }).catch(() => [])) : [];
+}
+// What the sheet shows before asking: whether the person is signed in to the site, and whether
+// they already said "always" for it.
+async function mediaLoginState(url) {
+  const site = mediaSite(url);
+  const always = !!(await mediaAlways())[site];
+  const cookies = await mediaCookies(url);
+  return { ok: true, site, signedIn: cookies.length > 0, always };
+}
+// login: "once" (this save), "always" (and every later one, kept sealed by the helper), or
+// absent: the site's "always" decides.
+async function mediaWithLogin(msg) {
+  const url = String(msg.url || "");
+  const site = mediaSite(url);
+  const always = (await mediaAlways())[site];
+  const use = msg.login === "once" || msg.login === "always" || (!msg.login && always);
+  if (msg.login === "always" && site) {
+    const all = await mediaAlways(); all[site] = true;
+    await chrome.storage.local.set({ mediaLogins: all });
+  }
+  const req = { url, remember: msg.login === "always" || !!always };
+  if (use) req.cookies = await mediaCookies(url);
+  return req;
+}
+async function mediaInfo(msg) {
+  return native({ type: "media-info", ...(await mediaWithLogin(msg)) });
+}
+async function mediaGet(msg) {
+  const q = msg.quality === "audio" || msg.quality === "best" ? msg.quality : Number(msg.quality) || "best";
+  return native({ type: "media-get", ...(await mediaWithLogin(msg)), quality: q, lyrics: !!msg.lyrics });
+}
+async function mediaForget(site) {
+  const all = await mediaAlways(); delete all[site];
+  await chrome.storage.local.set({ mediaLogins: all });
+  return native({ type: "media-login-forget", site });
+}
+
 // ---- Per-site CPU limit for hidden tabs (cpulimit.js, procs.rs cap) -------------------------
 const cpuLimits = async () => (await chrome.storage.local.get({ cpuLimits: {} })).cpuLimits || {};
 let cpuTimer = null;
@@ -2630,7 +2682,7 @@ const NATIVE_HOST = "com.gamblium.host";
 const NATIVE_TYPES = new Set([
   "closed-all", "open-in-main", "lyrics-style-get", "lyrics-style-set", "lyrics-knob-upload",
   "session-fork", "fork-cookies", "fork-done", "fork-ask", "fork-ask-done", "cli-view",
-  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "cpu-cap", "link-rules", "link-rule-remove", "audit", "scan", "cve",
+  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "cpu-cap", "media-info", "media-get", "media-logins", "media-login-forget", "link-rules", "link-rule-remove", "audit", "scan", "cve",
 ]);
 
 async function native(request) {
@@ -3702,6 +3754,11 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "toggle-lyrics" ? lyricsToggle(msg.tabId, msg.windowId)
     : msg.type === "watch-add" ? watchAdd({ url: String(msg.url || ""), selector: String(msg.selector || ""), label: String(msg.label || ""), every: msg.every })
     : msg.type === "ocr-region" ? ocrRegion(Number(msg.tabId ?? sender.tab?.id), msg.rect || {})
+    : msg.type === "media-login-state" ? mediaLoginState(String(msg.url || ""))
+    : msg.type === "media-info" ? mediaInfo(msg)
+    : msg.type === "media-get" ? mediaGet(msg)
+    : msg.type === "media-logins" ? Promise.all([mediaAlways(), native({ type: "media-logins" })]).then(([a, n]) => ({ ok: true, sites: [...new Set([...Object.keys(a), ...(n?.sites || [])])].sort() }))
+    : msg.type === "media-login-forget" ? mediaForget(String(msg.site || ""))
     : msg.type === "ocr-image" ? ocrImage(msg.url)
     : msg.type === "cpu-limit-set" ? cpuLimitSet(msg.host, msg.percent)
     : msg.type === "cpu-limit-get" ? Promise.all([cpuLimits(), chrome.storage.session.get({ cpuCapped: {} })]).then(([limits, s]) => ({ ok: true, limits, capped: s.cpuCapped }))

@@ -202,6 +202,22 @@ pub fn install(home: &Path, dry_run: bool, close_browsers: bool) -> Result<Vec<S
                 replace_program(exe, &dest).map_err(|e| format!("{}: {e} (is Gamblium running?)", dest.display()))?;
             }
         }
+        // The media saver's pinned tools (tools/media-tools.txt): yt-dlp, the small ffmpeg and
+        // ffprobe, and QuickJS, in `media` beside the programs (media.rs finds them there).
+        let tools = my_dir.join("media");
+        if tools.is_dir() && tools != app.join("media") {
+            fs::create_dir_all(app.join("media")).map_err(io)?;
+            let mut n = 0;
+            for name in ["yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe", "qjs.exe"] {
+                let from = tools.join(name);
+                if from.is_file() {
+                    let dest = app.join("media").join(name);
+                    replace_program(&from, &dest).map_err(|e| format!("{}: {e} (is a save running?)", dest.display()))?;
+                    n += 1;
+                }
+            }
+            log.push(format!("media saver tools: {n} of 4"));
+        }
     }
     // tools/rebrand and branding are what `gamblium rebrand` needs.
     // skills: the gamblium-cli skill, which Settings > Agents copies into an AI agent's folder.

@@ -37,6 +37,8 @@ pub enum Purpose {
     Sessions,
     /// Logins the owner lets agents use without reading them (logins.rs).
     Logins,
+    /// Sites' sign-ins kept for the media saver ("always", media.rs).
+    Media,
 }
 
 impl Purpose {
@@ -45,6 +47,7 @@ impl Purpose {
             Purpose::Downloads => "downloads",
             Purpose::Sessions => "sessions",
             Purpose::Logins => "logins",
+            Purpose::Media => "media",
         }
     }
 }

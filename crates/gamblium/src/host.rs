@@ -754,6 +754,22 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             crate::dl::start(&req, &download_profile(browser_pid))
         }
         "dl-list" => crate::dl::list(&download_profile(browser_pid)),
+        // The media saver (media.rs). cookies: the page's site's cookies from the browser, when the
+        // person allowed their sign-in for it; remember: keep them sealed for that site ("always").
+        "media-info" => {
+            let url = text(req, "url")?;
+            crate::media::info(url, req["cookies"].as_array().map(|a| a.as_slice()), req["remember"].as_bool().unwrap_or(false))
+        }
+        "media-get" => {
+            let profile = profile_of(browser_pid).map(std::path::PathBuf::from).or_else(crate::launch::default_user_data_dir);
+            let folder = profile.as_deref().and_then(crate::dl::agent_download_folder)
+                .or_else(|| profile.and_then(|p| crate::dl::profile_download_dir(&p)))
+                .or_else(|| std::env::var_os("USERPROFILE").map(|h| std::path::PathBuf::from(h).join("Downloads")))
+                .ok_or("no download folder")?;
+            crate::media::start(req, &download_profile(browser_pid), &folder)
+        }
+        "media-logins" => Ok(json!({ "sites": crate::media::login_sites() })),
+        "media-login-forget" => Ok(json!({ "forgotten": crate::media::login_forget(text(req, "site")?) })),
         // Accounts and saved-login sites of the other browsers on this computer (never a password).
         "bring-scan" => Ok(crate::bring::scan()),
         "dl-cancel" | "dl-resume" | "dl-forget" => {
