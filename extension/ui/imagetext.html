@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extract text · Gamblium</title>
+<link rel="icon" href="icons/icon-32.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="app.css">
+<script src="scheme.js"></script>
+</head>
+<body class="itx">
+<!-- Open and extract text (owner, Dec 18 2026): the picture large on the left, its text on the
+     right, editable, with Copy. ui/imagetext.html?src=<address>; ?demo shows a made-up picture. -->
+<header class="itbar">
+  <img class="mark" alt="" width="22" height="22" src="icons/icon-32.png">
+  <h1 id="title">Extract text</h1>
+  <span class="src num" id="src"></span>
+</header>
+<main class="itmain">
+  <section class="itpic" aria-label="The picture">
+    <div class="ittools" role="toolbar" aria-label="Zoom">
+      <button type="button" class="quiet" id="zOut" aria-label="Zoom out">−</button>
+      <button type="button" class="quiet num" id="zVal" title="Fit the picture to the space">Fit</button>
+      <button type="button" class="quiet" id="zIn" aria-label="Zoom in">+</button>
+      <button type="button" class="quiet" id="z100" title="Show the picture at its own size">Actual size</button>
+      <span class="grow"></span>
+      <span class="num dim" id="dims"></span>
+    </div>
+    <div class="itstage" id="stage" tabindex="0" aria-label="The picture: drag to move it, Ctrl and the wheel to zoom">
+      <img id="pic" alt="The picture whose text is read">
+    </div>
+    <p class="blockerr" id="picErr" role="alert" hidden>This picture could not be shown.</p>
+  </section>
+  <section class="ittext" aria-labelledby="textTitle">
+    <div class="ithead">
+      <h2 id="textTitle">Text</h2>
+      <span class="dim" id="lang"></span>
+    </div>
+    <p class="itstate" id="state" role="status">Reading the text…</p>
+    <label class="sr" for="text">The text found in the picture; edit it before copying if a symbol is wrong</label>
+    <textarea id="text" spellcheck="false" hidden></textarea>
+    <p class="hint" id="check" hidden>Check symbols and dashes before you copy: they are the easiest to misread.</p>
+    <div class="blockerr" id="err" role="alert" hidden><span id="errText"></span> <button type="button" class="quiet" id="retry">Try again</button></div>
+    <div class="itacts">
+      <button type="button" class="quiet" id="again" hidden>Read again</button>
+      <span class="grow"></span>
+      <button type="button" class="primary" id="copy" disabled>Copy</button>
+    </div>
+  </section>
+</main>
+<script type="module" src="imagetext.js"></script>
+</body>
+</html>
