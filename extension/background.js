@@ -3242,6 +3242,9 @@ async function menuDo(msg, sender) {
     case "watch": return isHttp(tab.url) ? watchAdd({ url: tab.url, selector: String(msg.selector || ""), label: String(msg.label || "") }) : { ok: false, error: "Only web pages can be watched." };
     case "unsplit": return unsplitTab(tab);
     case "pip": return popOutToggle(tab.id);
+    // Copy text from a picture or a video frame (our right-click menu): only the sender's own tab,
+    // and only while it is the tab showing in its window (it reads what is on screen).
+    case "ocr": return tab.active ? ocrRegion(tab.id, msg.rect || {}) : { ok: false, error: "Show the tab first." };
     case "lyrics": return lyricsToggle(tab.id);
     case "pentest": return pentestOpen(tab.id);
     case "site-scheme": return schemeFlip(tab);
