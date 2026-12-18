@@ -1403,11 +1403,11 @@ async function ocrRegion(tabId, rect) {
 // The picture's own file, at full size (owner, Dec 18 2026: right-click a picture, or open it
 // large, and extract its text). Fetched by the worker with the page's cookies; any format the
 // browser can show (WebP, AVIF, GIF...) is re-drawn as PNG for Windows, at most 4000 px a side.
-async function ocrImage(url) {
+async function ocrImage(url, { credentials = "include" } = {}) {
   if (!/^(https?|data|blob):/i.test(String(url || ""))) return { ok: false, error: "Not a picture address." };
   let blob;
   try {
-    const r = await fetch(url, { credentials: "include" });
+    const r = await fetch(url, { credentials });
     if (!r.ok) return { ok: false, error: `The site refused the picture (${r.status}).` };
     blob = await r.blob();
   } catch (e) {
@@ -3333,6 +3333,21 @@ async function menuDo(msg, sender) {
     // Copy text from a picture or a video frame (our right-click menu): only the sender's own tab,
     // and only while it is the tab showing in its window (it reads what is on screen).
     case "ocr": return tab.active ? ocrRegion(tab.id, msg.rect || {}) : { ok: false, error: "Show the tab first." };
+    // A right-clicked picture's own file. A page could name any address here, so the site's sign-in
+    // cookies go along only for a picture from the page's own site.
+    case "ocr-image": {
+      const url = String(msg.url || "");
+      if (!isHttp(url)) return { ok: false, useScreen: true };
+      const same = (() => { try { return new URL(url).origin === new URL(tab.url).origin; } catch { return false; } })();
+      return ocrImage(url, { credentials: same ? "include" : "omit" });
+    }
+    // "Open and extract text": the picture large in our own page, beside the tab.
+    case "image-text": {
+      const url = String(msg.url || "");
+      if (!isHttp(url)) return { ok: false, error: "Only pictures with a web address open there." };
+      await chrome.tabs.create({ url: chrome.runtime.getURL("ui/imagetext.html?src=" + encodeURIComponent(url)), active: true, ...next });
+      return { ok: true };
+    }
     case "lyrics": return lyricsToggle(tab.id);
     case "pentest": return pentestOpen(tab.id);
     case "site-scheme": return schemeFlip(tab);
