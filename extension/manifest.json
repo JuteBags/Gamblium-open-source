@@ -117,7 +117,8 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "ui/commandbar.html"
+        "ui/commandbar.html",
+        "ui/mediasave.html"
       ],
       "matches": [
         "<all_urls>"
