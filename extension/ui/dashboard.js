@@ -9,6 +9,7 @@ import {
   filterTabs, mapBlocks, groupByWindow, GROUP_COLOURS, sleepSaid,
 } from './pages-logic.js';
 import { splitGroupIcon, GROUP_ICONS } from '../tabstats.js';
+import { CPU_LIMIT_CHOICES, hostOf } from '../cpulimit.js';
 
 let sortKey = 'memory';
 let sortDesc = true;
@@ -140,6 +141,8 @@ function tabRow(r, max) {
   const where = [siteLabel(r.url)];
   if (r.poppedOut) where.push('video popped out (its window is counted here)');
   if (r.shared) where.push('shares a process with other tabs');
+  const lim = cpu.limits[hostOf(r.url)];
+  if (lim) where.push((r.pids || []).some((p) => cpu.capped[p]) ? `held at ${lim}% of a core now` : `limited to ${lim}% while hidden`);
   const vol = volumes[r.tabId];
   if (typeof vol === 'number' && vol !== 1) where.push(volumeWord(vol));
   const mem = r.memoryMb === null ? '–' : el('span', { className: 'mem' }, [el('span', { className: 'meter' }, el('i', { style: `width:${meterPct(r.memoryMb, max)}%` })), el('span', { className: 'amount', textContent: fmtMb(r.memoryMb) })]);
@@ -276,6 +279,7 @@ function renderGroups(stats) {
 
 function renderSide(stats, status) {
   renderGroups(stats);
+  renderCpu();
   if (stats.ok) {
     const body = kindRows(stats.kinds).map((k) => el('tr', {}, [td(k.name), td(String(k.processes), 'num'), td(fmtMb(k.memoryMb), 'num'), td(fmtPct(k.cpuPct), 'num')]));
     const head = el('tr', {}, [el('th', { textContent: 'Part', scope: 'col' }), el('th', { className: 'num', textContent: 'Processes', scope: 'col' }), el('th', { className: 'num', textContent: 'Memory', scope: 'col' }), el('th', { className: 'num', textContent: 'Processor', scope: 'col' })]);
@@ -291,7 +295,8 @@ function renderSide(stats, status) {
 }
 
 async function read({ keepTable = false } = {}) {
-  const [stats, status, tabs] = await Promise.all([send({ type: 'tab-stats' }), send({ type: 'status' }), chrome.tabs.query({})]);
+  const [stats, status, tabs, lim] = await Promise.all([send({ type: 'tab-stats' }), send({ type: 'status' }), chrome.tabs.query({}), send({ type: 'cpu-limit-get' })]);
+  cpu = lim?.ok ? { ok: true, limits: lim.limits || {}, capped: lim.capped || {} } : { ok: false, limits: {}, capped: {}, error: lim?.error };
   rows = stats.ok ? stats.tabs : rowsFromTabs(tabs);
   $('helperNote').hidden = !!stats.ok;
   if (!stats.ok) $('helperNote').textContent = `Memory and processor figures are missing. ${stats.error || ''}`;
@@ -302,6 +307,59 @@ async function read({ keepTable = false } = {}) {
   if (!(keepTable && busy)) renderTabs();
   renderSide(stats, status);
 }
+
+// ---- Processor limit per site -------------------------------------------------------------
+let cpu = { ok: true, limits: {}, capped: {} };
+const pctLabel = (n) => `${n}% of a core`;
+function pctSelect(value, label) {
+  const sel = el('select', { ariaLabel: label }, [...CPU_LIMIT_CHOICES.map((n) => el('option', { value: String(n), textContent: pctLabel(n) })), el('option', { value: 'off', textContent: 'No limit' })]);
+  if (value && !CPU_LIMIT_CHOICES.includes(value)) sel.prepend(el('option', { value: String(value), textContent: pctLabel(value) }));
+  sel.value = value ? String(value) : 'off';
+  return sel;
+}
+function renderCpu() {
+  const hosts = Object.keys(cpu.limits).sort();
+  const pidsOf = (h) => rows.filter((r) => hostOf(r.url) === h).flatMap((r) => r.pids || []);
+  const showing = (h) => rows.some((r) => hostOf(r.url) === h && r.active);
+  if (document.activeElement?.closest?.('#cpuPanel')) return; // someone is choosing
+  $('cpuRows').replaceChildren(...hosts.map((h) => {
+    const sel = pctSelect(cpu.limits[h], `Limit for ${h}`);
+    sel.addEventListener('change', () => setCpu(h, sel.value));
+    const held = pidsOf(h).some((p) => cpu.capped[p]);
+    const open = rows.some((r) => hostOf(r.url) === h);
+    const state = held ? 'Held now' : showing(h) ? 'Showing: not held' : open ? 'Not held yet' : 'No tab open';
+    const li = el('li', { className: 'cpurow' }, [
+      el('span', { className: 'chost', textContent: h, title: h }),
+      el('span', { className: `cstate${held ? ' on' : ''}`, textContent: state }),
+      sel,
+    ]);
+    return li;
+  }));
+  $('cpuNone').hidden = hosts.length > 0 || !cpu.ok;
+  // Sites of the open tabs not limited yet, most tabs first.
+  const count = new Map();
+  for (const r of rows) { const h = hostOf(r.url); if (h && !cpu.limits[h]) count.set(h, (count.get(h) || 0) + 1); }
+  const offer = [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const keep = $('cpuHost').value;
+  $('cpuHost').replaceChildren(...offer.map(([h, n]) => el('option', { value: h, textContent: n > 1 ? `${h} (${n} tabs)` : h })));
+  if (offer.some(([h]) => h === keep)) $('cpuHost').value = keep;
+  if (!$('cpuPct').options.length) $('cpuPct').replaceChildren(...CPU_LIMIT_CHOICES.map((n) => el('option', { value: String(n), textContent: pctLabel(n) })));
+  if (!$('cpuPct').dataset.set) { $('cpuPct').value = '10'; $('cpuPct').dataset.set = '1'; }
+  $('cpuAdd').hidden = !cpu.ok || offer.length === 0;
+  if (!cpu.ok) { $('cpuSaid').hidden = false; $('cpuSaid').className = 'notice bad'; $('cpuSaid').textContent = `Processor limits need Gamblium's helper. ${cpu.error || ''}`.trim(); }
+}
+async function setCpu(host, value) {
+  const r = await send({ type: 'cpu-limit-set', host, percent: value === 'off' ? null : Number(value) });
+  $('cpuSaid').hidden = false;
+  $('cpuSaid').className = `notice ${r?.ok === false ? 'bad' : 'ok'}`;
+  $('cpuSaid').textContent = r?.ok === false ? (r.error || 'The limit could not be set.') : r?.limit ? `${host} is held to ${r.limit}% of a core while none of its tabs is showing.` : `${host} has no limit now.`;
+  document.activeElement?.blur();
+  refresh();
+}
+$('cpuAdd').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if ($('cpuHost').value) setCpu($('cpuHost').value, $('cpuPct').value);
+});
 
 async function go(r) {
   try {

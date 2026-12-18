@@ -1428,3 +1428,18 @@ tr.limitedit td { white-space: normal; }
 .popup .vol #volReset { height: 26px; padding: 0 8px; font-size: 12px; }
 .popup .volnote { margin: 6px 4px 0; font-size: 12px; color: var(--text-muted); }
 .popup .volnote[data-kind="warn"] { color: #D29922; }
+
+/* Tabs and memory: processor limit per site (design, Dec 18 2026). A site, its state, its limit. */
+.cpulim .hint { margin: 0 0 10px; font-size: 13px; color: var(--text-muted); }
+.cpurows { display: grid; margin: 0 0 8px; }
+.cpurow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 40px; }
+.cpurow + .cpurow { border-top: 1px solid var(--rule); }
+.cpurow .chost { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.cpurow .cstate { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.cpurow .cstate.on { color: #D29922; }
+.cpurow select, .cpuadd select { height: 30px; border-radius: 8px; padding: 0 8px; }
+.cpuadd { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; margin-top: 4px; }
+.cpuadd[hidden] { display: none; }
+.cpuadd select { min-width: 0; }
+.cpulim .notice { margin: 8px 0 0; }
+.cpulim #cpuNone { margin: 0 0 8px; }

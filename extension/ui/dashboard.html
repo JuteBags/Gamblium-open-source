@@ -93,6 +93,23 @@
         <div id="groups"></div>
       </section>
 
+      <!-- Processor limit per site (owner, Dec 18 2026; cpulimit.js): held only while none of the
+           site's tabs is showing, so sound and video in view never stutter. -->
+      <section class="panel cpulim" aria-labelledby="cpu-title" id="cpuPanel">
+        <header><h2 id="cpu-title">Processor limit per site</h2></header>
+        <p class="hint">A limited site is held to that share of one core while none of its tabs is showing.</p>
+        <ul id="cpuRows" class="plain cpurows"></ul>
+        <p id="cpuNone" class="empty" hidden>No site is limited.</p>
+        <form id="cpuAdd" class="cpuadd" autocomplete="off">
+          <label class="sr" for="cpuHost">Site to limit</label>
+          <select id="cpuHost"></select>
+          <label class="sr" for="cpuPct">Limit</label>
+          <select id="cpuPct"></select>
+          <button type="submit" class="quiet" id="cpuGo">Limit</button>
+        </form>
+        <p id="cpuSaid" class="notice" role="status" hidden></p>
+      </section>
+
       <section class="panel" aria-labelledby="kinds-title">
         <header><h2 id="kinds-title">Where the memory goes</h2></header>
         <div id="kinds" class="muted">Reading…</div>
