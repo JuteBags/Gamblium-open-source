@@ -1186,6 +1186,7 @@ table.tabs tbody tr.lit td:first-child { box-shadow: inset 2px 0 0 var(--highlig
 table.tabs tbody tr.lit td.actions button { opacity: 1; }
 .blocks .block.lit { filter: brightness(1.12) saturate(1.15); box-shadow: inset 0 0 0 2px var(--highlight); }
 /* Tabs and memory, Tab groups card: a group's name with its tab-strip colour, as in Recently closed (#223). */
+.gdot { white-space: nowrap; } /* the colour dot stays beside the group's name */
 .gdot::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; vertical-align: -1px; background: var(--group, #9aa0a6); box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent); }
 
 /* ==== Group icons (Tabs and memory > Groups): an emoji in front of the group's name ==== */
