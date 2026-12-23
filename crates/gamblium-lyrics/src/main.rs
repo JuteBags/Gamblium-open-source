@@ -1214,7 +1214,7 @@ mod win {
         // YouTube's player gives its thumbnail with parameters that make the server send AVIF (which
         // is not decoded here: the card showed no art, owner Nov 23 2026); without them it is a JPEG.
         let url = if url.starts_with("https://i.ytimg.com/") { url.split('?').next().unwrap_or(url) } else { url };
-        let r = ureq::AgentBuilder::new()
+        let r = lrc::web()
             .timeout(std::time::Duration::from_secs(8))
             .build()
             .get(url)

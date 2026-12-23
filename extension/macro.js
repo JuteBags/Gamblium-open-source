@@ -18,6 +18,9 @@ export function cleanSteps(raw) {
     const last = out[out.length - 1];
     const sameTarget = (a, b) => a && b && (a.selector || '') === (b.selector || '') && (a.text || '') === (b.text || '');
     if (s.op === 'fill' && last && last.op === 'fill' && sameTarget(last, s)) { out[out.length - 1] = s; continue; }
+    // Enter in a field also reports the field as changed: that value is already a step.
+    const before = out[out.length - 2];
+    if (s.op === 'fill' && last && last.op === 'press' && before && before.op === 'fill' && sameTarget(before, s) && before.value === s.value) continue;
     if (s.op === 'fill' && last && last.op === 'click' && sameTarget(last, s)) { out[out.length - 1] = s; continue; }
     if (s.op === 'click' && last && last.op === 'click' && sameTarget(last, s) && (s.at || 0) - (last.at || 0) < 400) continue;
     if (s.op === 'login' && out.some((x) => x.op === 'login' && x.page === s.page)) continue;
@@ -59,6 +62,22 @@ export function stepLabel(s) {
     case 'wait': return `Wait for ${s.text ? `"${s.text}"` : 'the page'}`;
     default: return s.op;
   }
+}
+
+/** A schedule checked and turned into its alarm: { schedule, alarm }, or null when it makes no
+ *  sense (25:99). every: minutes, 15 or more; at: "HH:MM", daily. */
+export function schedulePlan(input, now = new Date()) {
+  const every = Number(input?.every);
+  if (every >= 15) {
+    const n = Math.min(Math.round(every), 7 * 1440);
+    return { schedule: { every: n }, alarm: { periodInMinutes: n } };
+  }
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(input?.at || ''));
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  const next = new Date(now);
+  next.setHours(Number(m[1]), Number(m[2]), 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+  return { schedule: { at: `${m[1].padStart(2, '0')}:${m[2]}` }, alarm: { when: next.getTime(), periodInMinutes: 1440 } };
 }
 
 /** A macro checked before it is kept: steps of the known kinds, addresses on the web only. */

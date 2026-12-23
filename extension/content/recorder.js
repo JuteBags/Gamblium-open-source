@@ -45,8 +45,11 @@
   // A click: on the button or link the person meant (not the icon inside it). Buttons and links
   // with a short, unique text are found again by that text, which survives restyling.
   const CLICKABLE = 'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [onclick]';
+  let enterAt = -1000;
   addEventListener('click', (e) => {
     if (!e.isTrusted) return;
+    // Enter in a field makes the browser click the form's button itself: the Enter is the step.
+    if (e.detail === 0 && performance.now() - enterAt < 150) return;
     // The page itself as the target (seen on a link's edge, design session Dec 18 2026): the
     // element under the pointer instead; a click on nothing in particular is not a step.
     const at = /^(html|body)$/i.test(e.target?.tagName || '') && e.clientX >= 0 ? document.elementFromPoint(e.clientX, e.clientY) : e.target;
@@ -75,6 +78,6 @@
   addEventListener('keydown', (e) => {
     if (!e.isTrusted || !['Enter', 'Escape'].includes(e.key)) return;
     const el = e.target;
-    if (el instanceof Element && /^(input|textarea)$/i.test(el.tagName) && el.type !== 'password') send({ op: 'press', key: e.key, selector: selectorOf(el) });
+    if (el instanceof Element && /^(input|textarea)$/i.test(el.tagName) && el.type !== 'password') { if (e.key === 'Enter') enterAt = performance.now(); send({ op: 'press', key: e.key, selector: selectorOf(el) }); }
   }, true);
 })();

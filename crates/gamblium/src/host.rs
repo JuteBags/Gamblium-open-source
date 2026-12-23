@@ -758,7 +758,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         // person allowed their sign-in for it; remember: keep them sealed for that site ("always").
         "media-info" => {
             let url = text(req, "url")?;
-            crate::media::info(url, req["cookies"].as_array().map(|a| a.as_slice()), req["remember"].as_bool().unwrap_or(false), req["referer"].as_str(), req["title"].as_str())
+            crate::media::info(url, req)
         }
         "media-get" => {
             let profile = profile_of(browser_pid).map(std::path::PathBuf::from).or_else(crate::launch::default_user_data_dir);
@@ -777,11 +777,11 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             crate::dl::mine(id, &download_profile(browser_pid))?;
             match req["type"].as_str().unwrap_or("") {
                 "dl-cancel" => crate::dl::cancel(id),
-                "dl-resume" => crate::dl::resume(id),
+                "dl-resume" => crate::dl::resume(id, req),
                 _ => crate::dl::forget(id),
             }
         }
-        "dl-action" => crate::dl::action(req["id"].as_str().unwrap_or(""), req["action"].as_str().unwrap_or(""), &download_profile(browser_pid)),
+        "dl-action" => crate::dl::action(req["id"].as_str().unwrap_or(""), req["action"].as_str().unwrap_or(""), &download_profile(browser_pid), req),
         // Close this browser and start it again on the same profile, so a new
         // theme shows. A separate program does it, because we die with the browser.
         "restart" => {
@@ -901,6 +901,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         // Edit & resend from the Pentest window (Repeater), with full header control so N-token
         // BOLA sends the exact identity's cookie/token. Scope-gated.
         "pentest-send" => {
+            crate::use_proxy(crate::dl::proxy_of(req)?);
             let url = text(req, "url")?;
             let method = req["method"].as_str().unwrap_or("GET");
             let body = req["body"].as_str().unwrap_or("");
@@ -926,6 +927,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         }
 
         "audit" => {
+            crate::use_proxy(crate::dl::proxy_of(req)?);
             let (_, scope) = read_scope();
             let report = crate::audit_report(text(req, "url")?, &scope, req["cve"].as_bool().unwrap_or(false))?;
             serde_json::to_value(report).map_err(|e| e.to_string())
@@ -939,6 +941,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         }
 
         "cve" => {
+            crate::use_proxy(crate::dl::proxy_of(req)?);
             let mut cves = crate::lookup_cves(text(req, "product")?, text(req, "version")?)?;
             cves.truncate(50);
             Ok(json!({ "cves": cves }))
@@ -1218,7 +1221,7 @@ pub fn run() -> io::Result<()> {
                     send(&out, &json!({ "type": "lyrics-started", "ok": true, "id": req["id"] }))?;
                     continue;
                 }
-                let reply = match start_lyrics(&out) {
+                let reply = match start_lyrics(&out, crate::dl::proxy_of(&req)) {
                     Ok(pair) => {
                         lyrics = Some(pair);
                         json!({ "type": "lyrics-started", "ok": true, "id": req["id"] })
@@ -1288,13 +1291,18 @@ pub fn run() -> io::Result<()> {
 
 /// Starts gamblium-lyrics (beside this program) with pipes; its stdout lines (button presses) are
 /// passed on to the extension as {"type":"lyrics-event", ...}.
-fn start_lyrics(out: &Out) -> Result<(std::process::Child, std::process::ChildStdin), String> {
+fn start_lyrics(out: &Out, proxy: Result<Option<String>, String>) -> Result<(std::process::Child, std::process::ChildStdin), String> {
+    let proxy = proxy?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("gamblium-lyrics.exe");
     if !exe.is_file() {
         return Err(format!("{} is not installed", exe.display()));
     }
     let mut cmd = std::process::Command::new(&exe);
     cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    // Lyrics and the song's picture are fetched the way the browser goes out (the VPN, a proxy).
+    if let Some(p) = proxy {
+        cmd.env("GAMBLIUM_PROXY", p);
+    }
     let mut child = crate::launch::no_console_window(&mut cmd).spawn().map_err(|e| format!("could not start the lyrics window: {e}"))?;
     let input = child.stdin.take().ok_or("no input pipe")?;
     let output = child.stdout.take().ok_or("no output pipe")?;

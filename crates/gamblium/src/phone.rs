@@ -185,6 +185,8 @@ struct State {
     items: Vec<Item>,
     /// Incoming files still filling: id -> partial file.
     filling: HashMap<String, PathBuf>,
+    /// Which pieces of each have arrived: one sent twice (a retry on bad Wi-Fi) counts once.
+    pieces: HashMap<String, std::collections::HashSet<u64>>,
     phone_seen: u64,
     phone_agent: String,
     last: Instant,
@@ -287,6 +289,7 @@ pub fn serve() -> Result<(), String> {
         ltoken: hex(&random::<16>()),
         items: Vec::new(),
         filling: HashMap::new(),
+        pieces: HashMap::new(),
         phone_seen: 0,
         phone_agent: String::new(),
         last: Instant::now(),
@@ -595,7 +598,11 @@ fn new_item(st: &Arc<Mutex<State>>, dir: &'static str, v: &Value, _path: Option<
     let mut s = st.lock().unwrap();
     s.items.push(item);
     if s.items.len() > 200 {
-        s.items.remove(0);
+        // The oldest finished one; an upload still coming in is not cut off.
+        let i = s.items.iter().position(|i| !s.filling.contains_key(&i.id)).unwrap_or(0);
+        let gone = s.items.remove(i);
+        s.filling.remove(&gone.id);
+        s.pieces.remove(&gone.id);
     }
     Ok(id)
 }
@@ -607,7 +614,7 @@ fn put_piece(st: &Arc<Mutex<State>>, id: &str, n: u64, data: &[u8]) -> Result<Va
         let size = s.items.iter().find(|i| i.id == id).map(|i| i.size).ok_or("no such item")?;
         (path, size)
     };
-    let off = n * PIECE as u64;
+    let off = n.checked_mul(PIECE as u64).ok_or("piece of the wrong size")?;
     let want = (size.saturating_sub(off)).min(PIECE as u64) as usize;
     if off >= size || data.len() != want {
         return Err("piece of the wrong size".into());
@@ -616,11 +623,15 @@ fn put_piece(st: &Arc<Mutex<State>>, id: &str, n: u64, data: &[u8]) -> Result<Va
     f.seek(SeekFrom::Start(off)).map_err(|e| e.to_string())?;
     f.write_all(data).map_err(|e| e.to_string())?;
     let mut s = st.lock().unwrap();
+    let new = s.pieces.entry(id.to_owned()).or_default().insert(n);
     let item = s.items.iter_mut().find(|i| i.id == id).ok_or("no such item")?;
-    item.got = (item.got + data.len() as u64).min(item.size);
+    if new {
+        item.got = (item.got + data.len() as u64).min(item.size);
+    }
     let done = item.got >= item.size;
     if done {
         s.filling.remove(id);
+        s.pieces.remove(id);
     }
     Ok(json!({ "done": done }))
 }
@@ -631,7 +642,7 @@ fn read_piece(st: &Arc<Mutex<State>>, id: &str, n: u64) -> Result<Vec<u8>, Strin
         let i = s.items.iter().find(|i| i.id == id && i.dir == "out" && i.got >= i.size).ok_or("no such file")?;
         (i.path.clone().ok_or("not a file")?, i.size)
     };
-    let off = n * PIECE as u64;
+    let off = n.checked_mul(PIECE as u64).ok_or("past the end")?;
     if off >= size {
         return Err("past the end".into());
     }

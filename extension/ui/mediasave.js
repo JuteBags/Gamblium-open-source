@@ -39,6 +39,7 @@ async function start() {
   if (st?.ok !== false && st?.signedIn && !st.always) {
     $('askLine').textContent = `Use your ${st.site} sign-in for this save?`;
     $('askAlways').textContent = `Always for ${st.site}`;
+    $('askAlways').hidden = !!st.private; // a private window keeps nothing
     show('ask');
     $('askOnce').focus();
     return;

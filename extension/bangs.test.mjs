@@ -91,3 +91,12 @@ test('bangOffer: the bang search and its name, or the bangs a prefix fits', asyn
   assert.equal(bangOffer('hello'), null);
   assert.equal(bangOffer('!zzzz'), null);
 });
+
+test('words every object carries are not bangs', async () => {
+  const { splitBang: split, bangTarget: target } = await import('./bangs.js');
+  for (const w of ['constructor', 'toString', '__proto__']) {
+    assert.equal(split(`!${w} moon`), null);
+    assert.equal(split(`!${w}`), null);
+    assert.equal(target(`https://www.google.com/search?q=${encodeURIComponent(`!${w} moon`)}`), null);
+  }
+});

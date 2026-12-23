@@ -564,6 +564,16 @@ fn main() {
                 eprintln!("error: '{address}' is not a magnet link or a .torrent file");
                 std::process::exit(2);
             }
+            // With the VPN on in the owner's Gamblium a torrent is not started: its peers would see
+            // the real address. The Downloads page opens with the link and says so.
+            if install::profile_dir().is_some_and(|d| tor::vpn_used_by(&d)) {
+                let page = format!("chrome-extension://{}/ui/downloads.html?torrent={}", host::EXTENSION_ID, url::form_urlencoded::byte_serialize(address.as_bytes()).collect::<String>());
+                if let (Some(browser), Some(profile)) = (rebrand::copy_dir().map(|d| d.join("brave.exe")).filter(|p| p.is_file()), install::profile_dir()) {
+                    let _ = launch::spawn_detached(&browser, &[format!("--user-data-dir={}", profile.display()), page]);
+                }
+                println!("not started: the VPN is on, and a torrent would show your real address");
+                return;
+            }
             // The seeding time the owner chose in Settings is the extension's to
             // know; from outside the browser a torrent stops when it is whole.
             // A clicked magnet link belongs to the user's own Gamblium profile.
@@ -930,7 +940,7 @@ fn main() {
         Cmd::Media { what, arg, quality } => {
             let out: Result<serde_json::Value, String> = match (what.as_str(), arg.as_deref()) {
                 ("run", Some(id)) => media::run(id).map(|_| serde_json::json!({ "ok": true })),
-                ("info", Some(url)) => media::info(url, None, false, None, None),
+                ("info", Some(url)) => media::info(url, &serde_json::Value::Null),
                 ("get", Some(url)) => {
                     let q = quality.as_deref().unwrap_or("best");
                     let q = q.parse::<u64>().map(serde_json::Value::from).unwrap_or_else(|_| serde_json::json!(q));
@@ -1350,8 +1360,26 @@ fn authorised(target: &str, scope: &[scan::ScopeEntry]) -> Result<std::net::IpAd
     Ok(ip)
 }
 
+thread_local! {
+    /// The proxy the security tools' requests of this helper go through (the VPN, a SOCKS proxy).
+    static TOOL_PROXY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) fn use_proxy(proxy: Option<String>) {
+    TOOL_PROXY.with(|p| *p.borrow_mut() = proxy);
+}
+
+fn web_agent() -> ureq::AgentBuilder {
+    let b = ureq::AgentBuilder::new();
+    match TOOL_PROXY.with(|p| p.borrow().clone()) {
+        // One that cannot be read must not mean "directly": this one refuses every request.
+        Some(p) => b.proxy(ureq::Proxy::new(&p).unwrap_or_else(|_| ureq::Proxy::new("socks5://127.0.0.1:1").expect("a plain address"))),
+        None => b,
+    }
+}
+
 fn http_get(url: &str, origin: Option<&str>) -> Result<(u16, audit::Headers), String> {
-    let agent = ureq::AgentBuilder::new()
+    let agent = web_agent()
         .timeout(Duration::from_secs(15))
         .redirects(0)
         .user_agent("gamblium-audit/0.1")
@@ -1382,7 +1410,7 @@ pub(crate) fn lookup_cves(product: &str, version: &str) -> Result<Vec<audit::Cve
         "'{product}' is not in the product table yet (apache, nginx, openssh, openssl, php, tomcat, iis, ...)"
     ))?;
     let url = audit::nvd_url(vendor, name, version);
-    let body = ureq::AgentBuilder::new()
+    let body = web_agent()
         .timeout(Duration::from_secs(40))
         .user_agent("gamblium-audit/0.1")
         .build()
@@ -1433,7 +1461,7 @@ pub(crate) fn pentest_send(url: &str, method: &str, headers: &[(String, String)]
     if !["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].contains(&m.as_str()) {
         return Err(format!("method {m} is not allowed"));
     }
-    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).redirects(0).build();
+    let agent = web_agent().timeout(Duration::from_secs(20)).redirects(0).build();
     let mut req = agent.request(&m, url);
     for (name, value) in headers {
         // Let the tester set any header, Cookie and Authorization included. Drop only hop-by-hop

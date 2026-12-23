@@ -206,8 +206,18 @@ struct LrcLib {
     artist: Option<String>,
 }
 
+/// Requests go out the way the browser does: through its proxy or the VPN, when the helper names
+/// one. An address that cannot be read refuses every request rather than going out directly.
+pub fn web() -> ureq::AgentBuilder {
+    let b = ureq::AgentBuilder::new();
+    match std::env::var("GAMBLIUM_PROXY") {
+        Ok(p) if !p.is_empty() => b.proxy(ureq::Proxy::new(&p).unwrap_or_else(|_| ureq::Proxy::new("socks5://127.0.0.1:1").expect("a plain address"))),
+        _ => b,
+    }
+}
+
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    web()
         .timeout(std::time::Duration::from_secs(12))
         .user_agent("Gamblium lyrics (https://github.com/JuteBags/Gamblium-open-source)")
         .build()

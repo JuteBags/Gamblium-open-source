@@ -48,3 +48,22 @@ test('only known steps and web addresses are kept', () => {
   assert.match(macroError([{ op: 'eval', code: 'x' }]), /not a step/);
   assert.match(macroError([]), /at least one/);
 });
+
+test('a schedule is checked and becomes one alarm', async () => {
+  const { schedulePlan } = await import('./macro.js');
+  const now = new Date(2026, 0, 5, 10, 0);
+  assert.equal(schedulePlan({ at: '25:99' }, now), null);
+  assert.equal(schedulePlan({ every: 5 }, now), null);
+  assert.deepEqual(schedulePlan({ every: 30 }, now).alarm, { periodInMinutes: 30 });
+  const p = schedulePlan({ at: '9:05' }, now);
+  assert.equal(p.schedule.at, '09:05');
+  assert.equal(new Date(p.alarm.when).getDate(), 6); // already past today
+});
+
+test('Enter in a field: the change it reports is not a second fill', async () => {
+  const { cleanSteps: clean } = await import('./macro.js');
+  const fill = (value) => ({ op: 'fill', selector: '#q', value });
+  const enter = { op: 'press', key: 'Enter', selector: '#q' };
+  assert.deepEqual(clean([fill('rust'), enter, fill('rust')]).map((s) => s.op), ['fill', 'press']);
+  assert.deepEqual(clean([fill('rust'), enter, fill('go')]).map((s) => s.op), ['fill', 'press', 'fill']);
+});

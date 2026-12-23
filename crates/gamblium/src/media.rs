@@ -254,8 +254,12 @@ pub fn serve_jar(_jar: String) -> Result<JarPipe, String> {
 
 /// The cookies for `url`: the browser's fresh ones if given (kept sealed when `remember`), else
 /// the ones kept for its site. None when there are none.
-fn jar_for(url: &str, cookies: Option<&[Value]>, remember: bool) -> Option<String> {
+/// A private window's save uses only the cookies it brings: nothing is kept, nothing kept is used.
+fn jar_for(url: &str, cookies: Option<&[Value]>, remember: bool, private: bool) -> Option<String> {
     let site = site_of(url);
+    if private {
+        return cookies.filter(|c| !c.is_empty()).map(|c| netscape(c, now()));
+    }
     if let Some(c) = cookies.filter(|c| !c.is_empty()) {
         let jar = netscape(c, now());
         if remember || login_file(&site).is_some_and(|f| f.is_file()) {
@@ -286,6 +290,11 @@ fn ytdlp() -> Result<(PathBuf, PathBuf), String> {
     Ok((d.join(ytdlp_name()), d))
 }
 
+/// yt-dlp's proxy argument. `socks5h`: the proxy looks the names up too.
+pub fn proxy_args(proxy: Option<&str>) -> Vec<String> {
+    proxy.map(|p| vec!["--proxy".into(), p.replacen("socks5://", "socks5h://", 1)]).unwrap_or_default()
+}
+
 fn base_args(tools: &Path) -> Vec<String> {
     let cache = media_dir().map(|d| d.join("cache").to_string_lossy().into_owned()).unwrap_or_default();
     let mut a = vec!["--no-playlist".into(), "--no-warnings".into(), "--ignore-config".into(), "--ffmpeg-location".into(), tools.to_string_lossy().into_owned()];
@@ -307,19 +316,25 @@ fn hidden(cmd: &mut Command) -> &mut Command {
 /// What can be saved from `url`: title, length, and the choices (qualities with sizes, sound only).
 /// A stream the page itself played (stream capture) comes with the page as `referer` and the tab's
 /// `title`: a bare playlist has no title of its own.
-pub fn info(url: &str, cookies: Option<&[Value]>, remember: bool, referer: Option<&str>, title: Option<&str>) -> Result<Value, String> {
+/// `req`: { cookies?, remember?, referer?, title?, private?, proxy? }.
+pub fn info(url: &str, req: &Value) -> Result<Value, String> {
+    let cookies = req["cookies"].as_array().map(|a| a.as_slice());
+    let (remember, private) = (req["remember"] == true, req["private"] == true);
+    let (referer, title) = (req["referer"].as_str(), req["title"].as_str());
+    let proxy = crate::dl::proxy_of(req)?;
+    let proxy = proxy.as_deref();
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("not a web address".into());
     }
-    let jar = jar_for(url, cookies, remember);
+    let jar = jar_for(url, cookies, remember, private);
     // Without the sign-in first where that is quick and complete (YouTube: 2.7 s, every quality to
     // 4K; signed in, YouTube wants its JavaScript challenge solved, 20-60 s with QuickJS). The
     // sign-in is used only when that fails (age-restricted, members-only, private, a bot check).
     let v = match jar {
-        Some(j) if anon_first(&site_of(url)) => read_info(url, None, referer).or_else(|_| read_info(url, Some(j), referer)),
-        j => read_info(url, j, referer),
+        Some(j) if anon_first(&site_of(url)) => read_info(url, None, referer, proxy).or_else(|_| read_info(url, Some(j), referer, proxy)),
+        j => read_info(url, j, referer, proxy),
     }
-    .map_err(|stderr| said_error(&stderr, jar_used(cookies, url)))?;
+    .map_err(|stderr| said_error(&stderr, jar_used(cookies, url, private)))?;
     let mut s = summary(&v);
     if let Some(t) = title.map(file_title).filter(|t| !t.is_empty()) {
         s["title"] = json!(t);
@@ -344,7 +359,7 @@ pub fn anon_first(site: &str) -> bool {
 }
 
 /// yt-dlp's reading of a page; Err holds what it said.
-fn read_info(url: &str, jar: Option<String>, referer: Option<&str>) -> Result<Value, String> {
+fn read_info(url: &str, jar: Option<String>, referer: Option<&str>, proxy: Option<&str>) -> Result<Value, String> {
     let (exe, tools) = ytdlp()?;
     let pipe = match jar {
         Some(j) => Some(serve_jar(j)?),
@@ -352,6 +367,7 @@ fn read_info(url: &str, jar: Option<String>, referer: Option<&str>) -> Result<Va
     };
     let mut args = base_args(&tools);
     args.extend(["-J".into()]);
+    args.extend(proxy_args(proxy));
     if let Some(r) = referer.filter(|r| r.starts_with("http://") || r.starts_with("https://")) {
         args.extend(["--referer".into(), r.into()]);
     }
@@ -374,8 +390,8 @@ fn read_info(url: &str, jar: Option<String>, referer: Option<&str>) -> Result<Va
     serde_json::from_slice(&out.stdout).map_err(|_| "ERROR: yt-dlp gave no answer for this page".to_string())
 }
 
-fn jar_used(cookies: Option<&[Value]>, url: &str) -> bool {
-    cookies.is_some_and(|c| !c.is_empty()) || login_file(&site_of(url)).is_some_and(|f| f.is_file())
+fn jar_used(cookies: Option<&[Value]>, url: &str, private: bool) -> bool {
+    cookies.is_some_and(|c| !c.is_empty()) || !private && login_file(&site_of(url)).is_some_and(|f| f.is_file())
 }
 
 /// yt-dlp's error, said for a person.
@@ -460,7 +476,9 @@ pub fn start(req: &Value, profile: &str, folder: &Path) -> Result<Value, String>
     let cookies = req["cookies"].as_array().map(|a| a.as_slice());
     let remember = req["remember"].as_bool().unwrap_or(false);
     // Fresh cookies are kept sealed (always-sites) or only for this job's life (vault, a day).
-    let jar = jar_for(url, cookies, remember);
+    let private = req["private"] == true;
+    let proxy = crate::dl::proxy_of(req)?;
+    let jar = jar_for(url, cookies, remember, private);
     let d = crate::dl::dir().ok_or("LOCALAPPDATA is not set")?;
     fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     let mut rnd = [0u8; 8];
@@ -470,7 +488,7 @@ pub fn start(req: &Value, profile: &str, folder: &Path) -> Result<Value, String>
     let asked = json!({
         "id": id, "kind": "media", "url": url, "started": now(), "profile": profile,
         "quality": quality, "lyrics": req["lyrics"].as_bool().unwrap_or(false), "folder": folder.to_string_lossy(),
-        "cookie": jar.is_some(), "cookieUntil": cookie_until, "args": [],
+        "cookie": jar.is_some(), "cookieUntil": cookie_until, "args": [], "private": private, "proxy": proxy,
         "referer": req["referer"].as_str().filter(|r| r.starts_with("http://") || r.starts_with("https://")),
         "title": req["title"].as_str().map(file_title).filter(|t| !t.is_empty()),
     });
@@ -569,8 +587,9 @@ pub fn run(id: &str) -> Result<(), String> {
     let _ = fs::create_dir_all(&folder);
     let mut args = save_args(asked["quality"].as_str().unwrap_or("best"), &folder, &tools);
     with_page(&mut args, asked["referer"].as_str(), asked["title"].as_str());
+    args.extend(proxy_args(asked["proxy"].as_str()));
     // The login: this job's sealed copy, else the site's kept one.
-    let jar = asked["cookieUntil"].as_u64().and_then(|u| crate::vault::load(&d, id, &site_of(&url), u, now()).ok()).or_else(|| login_load(&site_of(&url)));
+    let jar = asked["cookieUntil"].as_u64().and_then(|u| crate::vault::load(&d, id, &site_of(&url), u, now()).ok()).or_else(|| if asked["private"] == true { None } else { login_load(&site_of(&url)) });
     // As in `info`: without the sign-in first where that is quick, with it only if that fails.
     let mut anon = jar.is_some() && anon_first(&site_of(&url));
     let mut pipe: Option<JarPipe> = None;
@@ -644,7 +663,7 @@ pub fn run(id: &str) -> Result<(), String> {
             }
             if asked["lyrics"].as_bool() == Some(true) {
                 if let (Some(path), Some((dur, artist, track))) = (st["path"].as_str().map(str::to_owned), meta) {
-                    st["lyrics"] = json!(save_lyrics(Path::new(&path), &artist, &track, dur).is_ok());
+                    st["lyrics"] = json!(save_lyrics(Path::new(&path), &artist, &track, dur, asked["proxy"].as_str()).is_ok());
                 }
             }
             crate::vault::remove(&d, id);
@@ -658,8 +677,12 @@ pub fn run(id: &str) -> Result<(), String> {
 }
 
 /// The synced lyrics of a song from lrclib, saved beside it as `<name>.lrc`.
-pub fn save_lyrics(media: &Path, artist: &str, track: &str, duration: f64) -> Result<PathBuf, String> {
-    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(15)).user_agent("Gamblium (https://github.com/JuteBags/Gamblium-open-source)").build();
+pub fn save_lyrics(media: &Path, artist: &str, track: &str, duration: f64, proxy: Option<&str>) -> Result<PathBuf, String> {
+    let mut agent = ureq::AgentBuilder::new();
+    if let Some(p) = proxy {
+        agent = agent.proxy(ureq::Proxy::new(p).map_err(|e| e.to_string())?);
+    }
+    let agent = agent.timeout(std::time::Duration::from_secs(15)).user_agent("Gamblium (https://github.com/JuteBags/Gamblium-open-source)").build();
     let mut req = agent.get("https://lrclib.net/api/get").query("track_name", track).query("artist_name", artist);
     if duration > 0.0 {
         req = req.query("duration", &format!("{}", duration.round() as u64));

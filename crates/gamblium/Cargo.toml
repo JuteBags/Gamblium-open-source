@@ -17,7 +17,7 @@ tar = "0.4"
 sha2 = "0.10"
 zstd = { version = "0.13", features = ["zstdmt"] }
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
-ureq = "2"
+ureq = { version = "2", features = ["socks-proxy"] }
 getrandom = "0.2"
 url = "2"
 # Sealing the login cookie of an unfinished download (vault.rs).

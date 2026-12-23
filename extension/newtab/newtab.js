@@ -791,7 +791,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   reply({ ok: true });
 });
 
+let offersFor = ''; // the text the offers belong to
 function paintOffers() {
+  offersFor = $('q').value;
   const list = $('suggest');
   list.replaceChildren(...offers.map((o, i) => {
     const icon = o.kind === 'search' || o.kind === 'bangHint' ? glyph(GLYPH.search) : o.kind === 'url' || o.kind === 'route' ? glyph(GLYPH.go) : favicon(o.url, 16);
@@ -915,7 +917,11 @@ $('q').addEventListener('blur', closeOffers);
 $('q').addEventListener('focus', () => $('q').value && ask());
 $('search').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (offers.length) return go(offers[picked]);
+  // Enter faster than the suggestions: they still belong to the text before, so what is in the box
+  // counts, not the first of them ("moo" was searched for "moon").
+  if (offers.length && offersFor === $('q').value) return go(offers[picked]);
+  const bang = bangPrefs.bangsOn ? bangOffer($('q').value, bangPrefs.ownBangs) : null;
+  if (bang?.kind === 'bang') return go({ kind: 'bang', url: bang.url });
   const typed = classify($('q').value);
   if (typed.kind === 'url') go({ kind: 'url', url: typed.url });
   else if (typed.kind === 'search') go({ kind: 'search', text: typed.text });

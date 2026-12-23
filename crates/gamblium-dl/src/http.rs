@@ -55,6 +55,17 @@ struct Probe {
     tag: String,
 }
 
+/// The proxy every request goes through, when the browser uses one (`--proxy`).
+static PROXY: std::sync::OnceLock<ureq::Proxy> = std::sync::OnceLock::new();
+
+/// Sets the proxy for this run. One that cannot be understood ends the download: going out
+/// directly instead would show the real address.
+pub fn set_proxy(address: &str) -> Result<(), String> {
+    let p = ureq::Proxy::new(address).map_err(|_| format!("'{address}' is not a proxy address (http://, socks4:// or socks5://host:port)"))?;
+    let _ = PROXY.set(p);
+    Ok(())
+}
+
 /// Login cookies by host, set by `download` for its run (empty for a torrent's web address).
 static COOKIES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
@@ -68,7 +79,12 @@ fn cookie_for(url: &url::Url) -> Option<String> {
 /// first). A signed address that a link leads to (GitHub, Drive) gets no cookie of the site
 /// that sent us there.
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    let mut b = ureq::AgentBuilder::new();
+    if let Some(p) = PROXY.get() {
+        // A SOCKS5 proxy also looks the names up (Tor: nothing about the site leaves this computer).
+        b = b.proxy(p.clone());
+    }
+    b
         // Every address of a server is tried at once; the first to answer is used (fastconnect.rs).
         .resolver(crate::fastconnect::FirstToAnswer)
         .timeout_connect(Duration::from_secs(5))
@@ -105,7 +121,7 @@ fn request(agent: &ureq::Agent, url: &str, headers: &[(String, String)], range: 
                 }
             }
             Ok(r) => return Ok(r),
-            Err(ureq::Error::Status(code, _)) => return Err(Fail { pushed_back: matches!(code, 429 | 503 | 509), fatal: matches!(code, 400..=428 | 430..=499), code, text: format!("the server answered {code}") }),
+            Err(ureq::Error::Status(code, _)) => return Err(Fail { pushed_back: matches!(code, 429 | 503 | 509), fatal: matches!(code, 400..=407 | 409..=428 | 430..=499), code, text: format!("the server answered {code}") }),
             Err(e) => return Err(Fail { pushed_back: false, fatal: false, code: 0, text: e.to_string() }),
         }
     }

@@ -208,7 +208,7 @@
   }
 
   // For the test: hand the pure part over and stop (there is no page there).
-  if (typeof globalThis.__gambliumMenuTest === 'object') return void Object.assign(globalThis.__gambliumMenuTest, { menuFor, short, isTorrentLink, cleanLink, destination, highlightLink });
+  if (typeof globalThis.__gambliumMenuTest === 'object') return void Object.assign(globalThis.__gambliumMenuTest, { menuFor, short, isTorrentLink, cleanLink, destination, highlightLink, twinField });
   if (typeof document === 'undefined' || globalThis.__gambliumMenu) return;
   globalThis.__gambliumMenu = true;
   // On our own pages the script is part of the page (extension pages take no content scripts):
@@ -461,7 +461,7 @@
     const list = [...panel.querySelectorAll('button')];
     const i = list.indexOf(at);
     const stop = () => { e.preventDefault(); e.stopPropagation(); };
-    if (e.key === 'Escape') { stop(); return panels.length > 1 ? (closeSub(), setAt(root.querySelector('button.open') ?? at)) : close(); }
+    if (e.key === 'Escape') { stop(); if (panels.length < 2) return close(); const opener = root.querySelector('button.open'); closeSub(); return setAt(opener); }
     if (e.key === 'ArrowDown') { stop(); return setAt(list[(i + 1) % list.length] ?? list[0]); }
     if (e.key === 'ArrowUp') { stop(); return setAt(list[(i - 1 + list.length) % list.length] ?? list.at(-1)); }
     if (e.key === 'ArrowRight' && at?._sub) { stop(); return openSub(at, at._sub, true); }
@@ -490,14 +490,20 @@
     field.dispatchEvent(new Event('input', { bubbles: true }));
     field.dispatchEvent(new Event('change', { bubbles: true }));
   }
+  /** The "repeat password" field of a form, or null. Never the current password: on a change-password
+   *  form it stands first and empty, and the new one was written into it too (Dec 23 2026). */
+  function twinField(field, all) {
+    const says = (f, re) => re.test(`${f.name} ${f.id} ${f.placeholder} ${f.getAttribute('aria-label') || ''}`);
+    const rest = all.filter((f) => f !== field && !f.disabled && f.autocomplete !== 'current-password' && !says(f, /current|old|existing/i));
+    return rest.find((f) => says(f, /confirm|repeat|again|verify|retype|re-?enter/i)) || all.slice(all.indexOf(field) + 1).find((f) => rest.includes(f) && !f.value) || null;
+  }
   function suggestPassword(field) {
     if (!(field instanceof HTMLInputElement)) return;
     const pw = strongPassword();
     setTyped(field, pw);
     // Its twin: the "confirm password" field of the same form, if it is empty or asks to repeat.
     const scope = field.form || document;
-    const others = [...scope.querySelectorAll('input[type=password]')].filter((f) => f !== field && !f.disabled);
-    const twin = others.find((f) => !f.value || /confirm|repeat|again|verify|retype/i.test(`${f.name} ${f.id} ${f.placeholder} ${f.getAttribute('aria-label') || ''}`));
+    const twin = twinField(field, [...scope.querySelectorAll('input[type=password]')]);
     if (twin) setTyped(twin, pw);
     field.focus();
     passwordCard(field, pw, !!twin);
@@ -700,7 +706,7 @@
     const frame = document.createElement('iframe');
     frame.src = chrome.runtime.getURL(`ui/mediasave.html?url=${encodeURIComponent(url)}&t=${encodeURIComponent(ticket)}`);
     frame.setAttribute('allowtransparency', 'true');
-    frame.title = 'Save video';
+    frame.title = 'Download video';
     // Over the video's top right corner, kept on screen.
     const w = Math.min(400, innerWidth - 16);
     frame.style.left = `${Math.max(8, Math.min((r ? r.right - w - 12 : innerWidth - w - 16), innerWidth - w - 8))}px`;
