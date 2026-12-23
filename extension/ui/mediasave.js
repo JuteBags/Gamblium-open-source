@@ -4,6 +4,7 @@
 //   media-info {url, login?} -> {title, site, duration, thumbnail, isLive, qualities, audio, music};
 //   media-get {url, quality, lyrics, login?} -> {download}: a row on the Downloads page.
 // It sits in a frame over the page; the frame's host (content/menu.js) closes on our message.
+import { pickClicked, looksOther } from '../mediapick.js';
 const q = new URLSearchParams(location.search);
 const DEMO = q.get('demo');
 const url = String(q.get('url') || (DEMO !== null ? 'https://www.youtube.com/watch?v=demo' : ''));
@@ -11,6 +12,8 @@ const $ = (id) => document.getElementById(id);
 let login; // undefined (the site's "always" decides), "once" or "always"
 let info = null;
 let slowTimer = null;
+let other = false; // the one video found is plainly not the one clicked
+const clicked = { keys: (q.get('k') || '').split(',').filter(Boolean), duration: Number(q.get('d')) || 0 };
 
 // The ticket our right-click menu got for this tab and address (background media-ticket).
 const TICKET = String(q.get('t') || '');
@@ -57,20 +60,33 @@ async function read() {
   if (!r || r.ok === false) return fail(r?.error || 'The video could not be read.', true);
   info = r;
   if (r.items) {
-    // Opens on the video that was right-clicked: the one as long, else the one in the same place.
-    const d = Number(q.get('d')), n = Number(q.get('n'));
-    const at = r.items.findIndex((v) => d && v.duration && Math.abs(v.duration - d) < 1);
-    const first = at >= 0 ? at : r.items[n - 1] ? n - 1 : 0;
-    $('which').replaceChildren(...r.items.map((v, i) => new Option([`${i + 1} of ${r.items.length}`, time(v.duration)].filter(Boolean).join(' · '), String(i), false, i === first)));
-    info = r.items[first];
+    // Opens on the video that was right-clicked. Not told apart: nothing is chosen for the person.
+    const at = pickClicked(r.items, clicked);
+    $('which').replaceChildren(...(at === null ? [Object.assign(new Option('Choose one', '', true, true), { disabled: true })] : []),
+      ...r.items.map((v, i) => new Option([`${i + 1} of ${r.items.length}`, time(v.duration)].filter(Boolean).join(' · '), String(i), false, i === at)));
+    info = at === null ? null : r.items[at];
   }
+  other = !r.items && q.get('p') === '1' && looksOther(r, clicked);
   $('whichRow').hidden = !r.items;
   $('which').onchange = () => { info = r.items[Number($('which').value)]; choices(); $('which').focus(); };
-  choices();
+  if (info) choices();
+  else unsure(r);
+}
+
+// Several videos and no way to tell which was clicked: the person says.
+function unsure(r) {
+  $('title').textContent = `This post has ${r.items.length} videos`;
+  $('meta').textContent = 'Choose the one to save.';
+  $('thumb').hidden = $('live').hidden = $('lyricsRow').hidden = $('big').hidden = true;
+  $('opts').replaceChildren();
+  $('save').disabled = true;
+  show('choose');
+  $('which').focus();
 }
 
 function choices() {
   const r = info;
+  $('save').disabled = false;
   $('title').textContent = r.title || 'Untitled video';
   // Artist and track only for songs; for anything else the track is the title again (yt-dlp fills it).
   $('meta').textContent = [r.site, r.music && r.artist ? r.artist : '', time(r.duration)].filter(Boolean).join(' · ');
@@ -116,8 +132,8 @@ function note() {
   const v = document.querySelector('input[name=q]:checked')?.value;
   const o = v === 'audio' ? info.audio : (info.qualities || []).find((x) => String(x.height) === v);
   const big = (o?.size || 0) >= 2 * (1 << 30) || (info.duration || 0) >= 7200;
-  $('big').hidden = !big;
-  $('big').textContent = big ? `A long one${o?.size ? `: about ${mb(o.size)}` : ''}. It saves in the background; you can pause it on the Downloads page.` : '';
+  $('big').hidden = !big && !other;
+  $('big').textContent = other ? `This one is ${time(info.duration)} long; the one you clicked is ${time(clicked.duration)}. The site may have given another video.` : big ? `A long one${o?.size ? `: about ${mb(o.size)}` : ''}. It saves in the background; you can pause it on the Downloads page.` : '';
   $('lyricsText').textContent = v === 'audio' ? 'With synced lyrics (.lrc beside the song)' : 'With synced lyrics (.lrc beside the video)';
   size();
 }
