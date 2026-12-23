@@ -29,6 +29,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// A link answers only the program version that made it: the page asks for what that one knows.
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Plain bytes per sealed piece.
 pub const PIECE: usize = 1 << 20;
 /// No request for this long and the server ends.
@@ -205,6 +207,7 @@ pub fn start() -> Result<Value, String> {
     if let Some(v) = running_link() {
         return Ok(v);
     }
+    stop(); // one left from before an update runs the old program: it makes room
     let dir = phone_dir().ok_or("LOCALAPPDATA is not set")?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(dir.join("link.json"));
@@ -224,7 +227,7 @@ pub fn start() -> Result<Value, String> {
 fn running_link() -> Option<Value> {
     let v: Value = serde_json::from_slice(&fs::read(link_file()?).ok()?).ok()?;
     let pid = v["pid"].as_u64()? as u32;
-    if !crate::procs::is_running(pid) {
+    if v["version"].as_str() != Some(VERSION) || !crate::procs::is_running(pid) {
         return None;
     }
     let (ip, port) = (v["ip"].as_str()?, v["port"].as_u64()?);
@@ -306,7 +309,7 @@ pub fn serve() -> Result<(), String> {
     {
         let s = st.lock().unwrap();
         let link = json!({
-            "pid": std::process::id(), "ip": ip, "port": port,
+            "pid": std::process::id(), "version": VERSION, "ip": ip, "port": port,
             "token": s.token, "ltoken": s.ltoken, "key": hex(&s.key), "since": now_ms(),
         });
         let dir = phone_dir().ok_or("LOCALAPPDATA is not set")?;
