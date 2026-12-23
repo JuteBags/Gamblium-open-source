@@ -133,6 +133,14 @@ Every bug found while reading the whole codebase, old and new code alike.
 | README named an old installer, said only big files use our downloader, and left out the newer features | Fixed |
 | NOTICE did not name the media tools in the installer (yt-dlp, ffmpeg, QuickJS-NG) | Fixed |
 
+## Saving videos from posts (Dec 23 2026)
+
+| What was wrong | State |
+| --- | --- |
+| Right-clicking a post's video saved the video of the post it quotes: the first post link in the box was taken, and X puts the quoted post's first. The clicked video is now known by the site's own ID for it, and the sheet asks when it cannot tell | Tested (`tools/media-click-check.mjs`) |
+| Reels and posts were saved under long or meaningless titles; now `<username>_<date>_<time>` of the post (Instagram, X, TikTok, Facebook) | Tested on X; Instagram's fields checked by hand |
+| Videos from X could be saved as .mkv, which phones do not play; now MP4 | Tested |
+
 ## Known, left for later
 
 - PDF: new letters in bold Bahnschrift are written in a look-alike (Windows ships it as one variable file, with no separate bold).

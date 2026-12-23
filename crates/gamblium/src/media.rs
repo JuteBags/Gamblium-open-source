@@ -423,6 +423,7 @@ pub fn summary(v: &Value) -> Value {
         let items: Vec<Value> = list.iter().enumerate().filter(|(_, e)| e["formats"].as_array().is_some_and(|f| !f.is_empty())).map(|(i, e)| {
             let mut s = one_summary(e);
             s["n"] = json!(i + 1);
+            s["ids"] = json!(media_ids(e));
             s
         }).collect();
         let mut first = items.first().cloned().unwrap_or_else(|| one_summary(v));
@@ -432,6 +433,26 @@ pub fn summary(v: &Value) -> Value {
         return first;
     }
     one_summary(v)
+}
+
+/// The site's own names for a video, from its picture and file addresses: the sheet finds the
+/// clicked player among a post's videos by them (extension/mediapick.js has the same rule).
+fn media_ids(v: &Value) -> Vec<String> {
+    let formats = v["formats"].as_array().map(|f| f.as_slice()).unwrap_or_default();
+    let mut ids: Vec<String> = Vec::new();
+    for u in std::iter::once(&v["thumbnail"]).chain(formats.iter().map(|f| &f["url"])).filter_map(|u| u.as_str()) {
+        let path = u.split(['?', '#']).next().unwrap_or("").splitn(4, '/').nth(3).unwrap_or("");
+        for s in path.split('/') {
+            let s = match s.rsplit_once('.') {
+                Some((a, e)) if (2..=5).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric()) => a,
+                _ => s,
+            };
+            if (10..=200).contains(&s.len()) && s.bytes().any(|b| b.is_ascii_digit()) && !ids.iter().any(|x| x == s) && ids.len() < 60 {
+                ids.push(s.to_owned());
+            }
+        }
+    }
+    ids
 }
 
 fn one_summary(v: &Value) -> Value {
@@ -557,6 +578,40 @@ pub fn save_args(quality: &str, folder: &Path, tools: &Path) -> Vec<String> {
     a
 }
 
+/// Reels and posts have no title worth a file name ("Video by ..."): they are saved as
+/// `<poster's username>_<when it was posted>`, in this computer's time (owner, Dec 23 2026). The
+/// second and later videos of one post get their number too, or they would share one name.
+pub fn post_name(url: &str, item: u64, utc_offset: i64) -> Option<String> {
+    // Each site keeps the username in another field; the others hold a display name or a number.
+    let who = match site_of(url).as_str() {
+        "instagram.com" => "channel,uploader,uploader_id",
+        "x.com" | "twitter.com" => "uploader_id,uploader",
+        "tiktok.com" => "uploader,channel,uploader_id",
+        "facebook.com" | "fb.watch" => "uploader,uploader_id",
+        _ => return None,
+    };
+    let when = "%Y-%m-%d_%H-%M-%S";
+    let nth = if item > 1 { format!("_{item}") } else { String::new() };
+    Some(format!("%({who}|video).60B_%(timestamp{utc_offset:+}>{when},epoch{utc_offset:+}>{when})s{nth}.%(ext)s"))
+}
+
+/// Seconds this computer's clock is ahead of UTC now.
+#[cfg(windows)]
+fn utc_offset() -> i64 {
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    let mut z: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+    let extra = match unsafe { GetTimeZoneInformation(&mut z) } {
+        1 => z.StandardBias,
+        2 => z.DaylightBias,
+        _ => 0,
+    };
+    -60 * i64::from(z.Bias + extra)
+}
+#[cfg(not(windows))]
+fn utc_offset() -> i64 {
+    0
+}
+
 /// A captured stream: sent with the page as referer, and named after the tab (yt-dlp's template
 /// takes `%` as a field, so it is doubled).
 pub fn with_page(args: &mut Vec<String>, referer: Option<&str>, title: Option<&str>) {
@@ -612,6 +667,14 @@ pub fn run(id: &str) -> Result<(), String> {
     let folder = PathBuf::from(asked["folder"].as_str().unwrap_or("."));
     let _ = fs::create_dir_all(&folder);
     let mut args = save_args(asked["quality"].as_str().unwrap_or("best"), &folder, &tools);
+    if let (Some(name), Some(i)) = (post_name(&url, asked["item"].as_u64().unwrap_or(1), utc_offset()), args.iter().position(|a| a == "-o")) {
+        args[i + 1] = name;
+        // X names no sound codec, and yt-dlp then makes an .mkv, which phones do not play. These
+        // sites serve only what MP4 holds.
+        if let Some(m) = args.iter().position(|a| a == "mp4/mkv") {
+            args[m] = "mp4".into();
+        }
+    }
     with_page(&mut args, asked["referer"].as_str(), asked["title"].as_str());
     // One video of a post with several, never all of them.
     args.extend(["--playlist-items".into(), asked["item"].as_u64().unwrap_or(1).to_string()]);
@@ -799,6 +862,19 @@ mod tests {
         assert!(a.contains(&"res:720,vcodec:h264,acodec:aac,ext:mp4:m4a".to_string()));
         let au = save_args("audio", Path::new("C:\\d"), Path::new("C:\\t"));
         assert!(au.contains(&"ba[ext=m4a]/ba/b".to_string()));
+    }
+
+    #[test]
+    fn posts_are_named_by_who_and_when() {
+        assert_eq!(post_name("https://www.instagram.com/reel/abc/", 1, 19800).unwrap(), "%(channel,uploader,uploader_id|video).60B_%(timestamp+19800>%Y-%m-%d_%H-%M-%S,epoch+19800>%Y-%m-%d_%H-%M-%S)s.%(ext)s");
+        assert!(post_name("https://x.com/a/status/1", 2, -3600).unwrap().ends_with("timestamp-3600>%Y-%m-%d_%H-%M-%S,epoch-3600>%Y-%m-%d_%H-%M-%S)s_2.%(ext)s"));
+        assert!(post_name("https://www.youtube.com/watch?v=x", 1, 0).is_none());
+    }
+
+    #[test]
+    fn a_video_is_known_by_the_sites_names_for_it() {
+        let v = json!({ "thumbnail": "https://pbs.twimg.com/tweet_video_thumb/HaHsm3BbIAAof0m.jpg?name=orig", "formats": [{ "url": "https://video.twimg.com/amplify_video/2135608698689245184/vid/avc1/320x320/7XLpZ2SaE80pgPf6.mp4?tag=29" }] });
+        assert_eq!(media_ids(&v), ["HaHsm3BbIAAof0m", "2135608698689245184", "7XLpZ2SaE80pgPf6"]);
     }
 
     #[test]

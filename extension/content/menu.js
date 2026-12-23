@@ -705,7 +705,7 @@
     style.textContent = `:host { all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
       iframe { position: fixed; width: min(400px, calc(100vw - 16px)); height: 120px; border: 0; background: transparent; color-scheme: normal; pointer-events: auto; border-radius: 16px; }`;
     const frame = document.createElement('iframe');
-    frame.src = chrome.runtime.getURL(`ui/mediasave.html?url=${encodeURIComponent(url)}&t=${encodeURIComponent(ticket)}${v ? whichOf(v) : ''}`);
+    frame.src = chrome.runtime.getURL(`ui/mediasave.html?url=${encodeURIComponent(url)}&t=${encodeURIComponent(ticket)}${v ? whichOf(v) : ''}${c.postUrl ? '&p=1' : ''}`);
     frame.setAttribute('allowtransparency', 'true');
     frame.title = 'Download video';
     // Over the video's top right corner, kept on screen.
@@ -826,16 +826,27 @@
   function postOf(video) {
     const box = video?.closest?.('article, shreddit-post, [role="article"]');
     if (!box) return '';
-    for (const a of box.querySelectorAll('a[href]')) {
-      const m = /^(https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[^/]+\/status\/\d+|https:\/\/www\.instagram\.com\/(?:[^/]+\/)?(?:p|reel|tv)\/[\w-]+|https:\/\/www\.facebook\.com\/(?:reel\/\d+|watch\/\?v=\d+|[^/]+\/videos\/\d+)|https:\/\/www\.reddit\.com\/r\/[^/]+\/comments\/\w+)/.exec(a.href);
-      if (m && new URL(m[1]).hostname === location.hostname) return m[1];
-    }
-    return '';
+    const post = (href) => {
+      const m = /^(https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[^/]+\/status\/\d+|https:\/\/www\.instagram\.com\/(?:[^/]+\/)?(?:p|reel|tv)\/[\w-]+|https:\/\/www\.facebook\.com\/(?:reel\/\d+|watch\/\?v=\d+|[^/]+\/videos\/\d+)|https:\/\/www\.reddit\.com\/r\/[^/]+\/comments\/\w+)/.exec(href);
+      return m && new URL(m[1]).hostname === location.hostname ? m[1] : '';
+    };
+    // X shows a quoted post in a box of its own (div role=link) inside the post, and that post's
+    // links come before the outer post's: each link counts only for the videos of its own box.
+    const quoteOf = (n) => { const d = n.closest('div[role="link"]'); return d && d !== box && box.contains(d) ? d : null; };
+    const links = [...box.querySelectorAll('a[href]')].map((a) => ({ a, url: post(a.href), quote: quoteOf(a) })).filter((l) => l.url);
+    const here = post(location.href);
+    // The link around the video itself, else this page's own post, else the one on the post's time.
+    const best = (list) => (list.find((l) => l.a.contains(video)) || list.find((l) => l.url === here) || list.find((l) => l.a.querySelector('time')) || list[0])?.url || '';
+    const quote = quoteOf(video);
+    return (quote && best(links.filter((l) => l.quote === quote))) || best(links.filter((l) => !l.quote)) || here;
   }
-  /** Which of the post's videos this is: its place among them, and its length to be surer. */
+  /** What tells the clicked video from others: the site's own names for it, from its picture and
+   *  file addresses (as mediaKeys in mediapick.js), and its length. */
   function whichOf(video) {
-    const all = [...(video?.closest?.('article, shreddit-post, [role="article"]')?.querySelectorAll('video') || [])];
-    return `&n=${Math.max(0, all.indexOf(video)) + 1}${Number.isFinite(video?.duration) ? `&d=${video.duration.toFixed(1)}` : ''}`;
+    const keys = [video.poster, video.currentSrc, video.src, ...[...video.querySelectorAll('source')].map((s) => s.src)].flatMap((u) => {
+      try { return new URL(u).pathname.split('/').map((s) => s.replace(/\.\w{2,5}$/, '')).filter((s) => s.length >= 10 && /\d/.test(s)); } catch { return []; }
+    });
+    return `&k=${encodeURIComponent([...new Set(keys)].slice(0, 12).join(','))}${Number.isFinite(video.duration) ? `&d=${video.duration.toFixed(1)}` : ''}`;
   }
   /** The video at a point, under a player's own layers too. YouTube keeps its <video> off to the
    *  side until it plays: there the player itself says which one it is. */
