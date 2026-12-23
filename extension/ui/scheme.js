@@ -35,3 +35,10 @@
     if (colours) window.gambliumColours(colours);
   } catch {}
 })();
+// The fade from page to page (app.css, "Motion"), in the new tab's frame only: a page opened by its
+// plain address moves on to its clean one at once, and the browser reports a fade cut short there.
+if (window !== window.top) {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync('@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }');
+  document.adoptedStyleSheets.push(sheet);
+}

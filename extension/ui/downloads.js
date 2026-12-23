@@ -10,6 +10,7 @@ import { downloadAddress, fmtAgo, downloadView, anyInProgress, rulesFromRows, DO
 let list = [];
 // Rows on their way out, waiting out their Undo: 'b:<id>' for the browser's rows, the job id for ours.
 const UNDO_MS = 6000;
+const barAt = new Map(); // job id -> how far its bar was drawn
 const leaving = new Map(); // key -> { action, timer, run? }
 const filter = { kind: 'all', when: 'all', query: '' };
 
@@ -158,9 +159,13 @@ function renderJobs(available) {
   $('fast').hidden = !jobs.length; // the card is for its jobs; what it does is in Settings
   $('none').hidden = list.length > 0 || jobs.length > 0; // whichever of the two draws last
   if ($('jobs').contains(document.activeElement)) return; // someone is tabbing through the buttons
+  // The list is drawn anew each second: a bar starts where it stood and moves on from there.
+  const moved = [];
   $('jobs').replaceChildren(...jobs.filter((j) => !leaving.has(j.id)).map((j) => {
     const v = dlView(j);
-    const bar = el('span', { className: 'jbar', role: 'progressbar', ariaLabel: v.percent === null ? 'Size not known yet' : `${v.percent}% downloaded` }, el('i', { style: `width:${v.percent ?? 100}%` }));
+    const bar = el('span', { className: 'jbar', role: 'progressbar', ariaLabel: v.percent === null ? 'Size not known yet' : `${v.percent}% downloaded` }, el('i', { style: `width:${barAt.get(j.id) ?? v.percent ?? 100}%` }));
+    if (v.percent !== null && barAt.has(j.id) && barAt.get(j.id) !== v.percent) moved.push([bar.firstChild, v.percent]);
+    barAt.set(j.id, v.percent ?? 100);
     if (v.percent !== null) bar.ariaValueNow = String(v.percent);
     const open = opened === j.id;
     const more = button(open ? 'Less' : 'Details', () => { opened = open ? null : j.id; allPeers = false; document.activeElement?.blur(); renderJobs(true); }, 'quiet');
@@ -187,6 +192,7 @@ function renderJobs(available) {
     if (v.percent === null) li.dataset.unknown = '';
     return li;
   }));
+  if (moved.length) { void $('jobs').offsetWidth; for (const [i, to] of moved) i.style.width = `${to}%`; }
 }
 
 async function readJobs() {

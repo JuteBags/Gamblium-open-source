@@ -97,6 +97,16 @@ Every bug found while reading the whole codebase, old and new code alike.
 | Other extensions' icons filled the toolbar; only Gamblium's button and the puzzle piece stay (Settings, Appearance brings them back) | Tested |
 | The first tab brought back at a start could keep its address for a title | Tested |
 
+## Interface and motion
+
+| What was wrong | State |
+| --- | --- |
+| Every click in the side menu made the whole page flash and slide in again | Tested: the menu stays, its marker slides, only the page fades |
+| The side menu was nine plain words, with the current page only a little brighter | Fixed: icons, groups and a marker |
+| Filters, folds, the menu's inner panels, Settings sections and download bars jumped | Tested; an open page still runs nothing |
+| Tick boxes and sliders were the browser's grey ones; filters not chosen looked like buttons; scrollbars were bright on dark | Fixed |
+| Macros, Phone and Sessions had smaller titles than the other pages; the menu's Zoom row was 6 pixels off | Fixed |
+
 ## Tools
 
 | What was wrong | State |

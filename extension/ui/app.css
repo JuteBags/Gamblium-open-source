@@ -7,8 +7,8 @@
    (8px cards, 6px controls); the one primary action is a pill made by
    inversion (text colour as fill). The scheme's colour is spent on data only:
    the tab states, the meters, a finding. Never on buttons, links or the nav.
-   Nothing runs while a page sits idle: no animation, only short transitions
-   on hover and focus. Colours come from tokens.css. */
+   Nothing runs while a page sits idle: motion is short, plays once, and answers
+   something the person did (see "Motion" at the end). Colours come from tokens.css. */
 *, *::before, *::after { box-sizing: border-box; }
 :root {
   /* Lightness steps made from the scheme's own ground and ink. */
@@ -994,7 +994,7 @@ body.popup:has(#vMenu[aria-selected="true"]) .views { margin-bottom: 8px; }
 .popup .flyout .mrow { width: 100%; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 12px; }
 .popup .flyout .mrow:has(.fav) { grid-template-columns: 16px minmax(0, 1fr) auto; }
 .popup .flyout hr { width: calc(100% - 12px); height: 1px; margin: 4px 6px; border: 0; background: var(--rule); }
-.popup .zoom { height: 26px; margin-top: 2px; margin-bottom: 0; }
+.popup .zoom { height: 26px; margin: 2px 0 0; }
 .popup .mrow.exit.danger span { font-weight: 600; }
 .popup #menuSaid { margin: 6px 2px 0; min-height: 0; }
 
@@ -1019,14 +1019,6 @@ body.popup:has(#vMenu[aria-selected="true"]) .views { margin-bottom: 8px; }
 /* A favicon that would vanish on this surface (white on light, black on dark) sits on a small
    chip of the opposite tone (site-icons.js guardIcon). */
 img.rimmed { padding: 1px; border-radius: 4px; background: var(--text); box-sizing: border-box; }
-/* "Dealt": a page's sections slide in once when it opens, like cards off a shoe. Animations run once
-   and stop; nothing repeats, so an open page costs nothing. */
-@media (prefers-reduced-motion: no-preference) {
-  .page > .title, .page > section, .page > .grid > *, .page > .stack > * { animation: dealt 180ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-  .page > :nth-child(2) { animation-delay: 30ms; } .page > :nth-child(3) { animation-delay: 60ms; } .page > :nth-child(4) { animation-delay: 90ms; } .page > :nth-child(n + 5) { animation-delay: 120ms; }
-  @keyframes dealt { from { opacity: 0; transform: translateY(10px); } }
-}
-
 /* ==== Settings, review pass 5 ==== */
 /* Example values read as examples: lighter than anything typed. */
 .fields ::placeholder { color: color-mix(in srgb, var(--text-muted) 60%, transparent); opacity: 1; }
@@ -1287,7 +1279,6 @@ tr.limitedit td { white-space: normal; }
 
 /* ---- Phone (design, Dec 18 2026): the code on the left until a phone joins, then one line;
    sending and the list of what went each way on the right; the whole page takes a dropped file. ---- */
-.px h1 { font-size: 28px; line-height: 34px; }
 .px .titlerow { gap: 14px; flex-wrap: wrap; }
 .px .pstate { margin: 0 auto 0 4px; font-size: 14px; }
 .px .status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -1338,7 +1329,6 @@ tr.limitedit td { white-space: normal; }
 
 /* ---- Sessions (design, Dec 18 2026): one list, "Open now" then "Stopped"; a row is a name, a
    status (dot and word), its tabs, one action in a fixed column and the rest under More. ---- */
-.sx h1 { font-size: 28px; line-height: 34px; }
 .sx .titlerow { gap: 12px; flex-wrap: wrap; }
 .sx .titlerow h1 { margin-right: auto; }
 .sx #nq { width: 280px; height: 36px; border-radius: 999px; padding: 0 16px; }
@@ -1426,7 +1416,7 @@ tr.limitedit td { white-space: normal; }
 .popup .vol[data-muted="true"] .volmute .wave { display: none; }
 .popup .vol[data-muted="true"] .volmute .cross { display: inline; }
 .popup .vol input[type="range"] { width: 100%; margin: 0; accent-color: var(--text); }
-.popup .vol[data-boosted="true"] input[type="range"] { accent-color: #D29922; }
+.popup .vol[data-boosted="true"] input[type="range"]::-webkit-slider-thumb { background: #D29922; }
 .popup .vol output { text-align: right; font-size: 13px; font-weight: 600; color: var(--text); }
 .popup .vol[data-boosted="true"] output { color: #D29922; }
 .popup .vol[data-muted="true"] output { color: var(--text-muted); font-weight: 400; }
@@ -1503,9 +1493,8 @@ body.itx { height: 100vh; min-height: 0; display: grid; grid-template-columns: m
 /* ---- Macros (design, Dec 18 2026): a draft to name after recording, then the saved ones. Each
    row: name, a grey line (steps · site · last run), its schedule, More and Replay. Replay opens the
    steps under it, ticked as they go; a failed step is red with what went wrong. ---- */
-.mx h1 { font-size: 28px; line-height: 34px; }
-.mx .titlerow { flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
-.mx .titlerow .lead { margin: 0; font-size: 13px; color: var(--text-muted); }
+.mx .titlerow { display: block; }
+.mx .titlerow .lead { margin: 4px 0 0; color: var(--text-muted); }
 .mx h2 { margin: 0 0 10px; font-size: 16px; }
 .mx h2 .n { margin-left: 6px; font-weight: 400; color: var(--meta); }
 .mx .draft form { display: grid; gap: 8px; max-width: 720px; }
@@ -1563,3 +1552,97 @@ body.itx { height: 100vh; min-height: 0; display: grid; grid-template-columns: m
   .mx .mhead { grid-template-columns: minmax(0, 1fr); }
   .mx .mhead .sacts { justify-content: flex-start; }
 }
+
+/* ==== Side menu: an icon per page, three groups, and a marker under the page you are on ==== */
+.bar nav a { position: relative; gap: 11px; }
+.bar nav a::before { content: ""; flex: none; width: 18px; height: 18px; background: currentColor; opacity: 0.8; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.bar nav a[aria-current="page"]::before { opacity: 1; }
+.bar nav a[href^="dashboard.html"] { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M3.5 5.5h13v9h-13zM3.5 8.5h13M7 5.5v3%22/%3E%3C/svg%3E"); }
+.bar nav a[href^="sessions.html"] { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M3.5 6.5h9v7h-9zM7 6.5v-2h9.5v7h-4%22/%3E%3C/svg%3E"); }
+.bar nav a[href^="downloads.html"] { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M10 3.5v9M6.5 9.3 10 12.8l3.5-3.5M4 16.5h12%22/%3E%3C/svg%3E"); }
+.bar nav a[href^="history.html"] { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M10 3.5a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 6.500v3.700l2.500 1.600%22/%3E%3C/svg%3E"); }
+.bar nav a[href^="phone.html"] { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M7.500 2.500h5A1.500 1.500 0 0 1 14 4v12a1.500 1.500 0 0 1-1.500 1.500h-5A1.500 1.500 0 0 1 6 16V4a1.500 1.500 0 0 1 1.500-1.500zM9 15h2%22/%3E%3C/svg%3E"); }
+.bar nav a[href^="macros.html"] { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M10 3.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM8.500 7.500v5l4-2.500z%22/%3E%3C/svg%3E"); }
+.bar nav a[href^="watching.html"] { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M2.500 10S5.200 5.500 10 5.500 17.500 10 17.500 10 14.800 14.500 10 14.500 2.500 10 2.500 10zM10 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4z%22/%3E%3C/svg%3E"); }
+.bar nav a[href^="security.html"] { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M10 3l5.500 2v4.500c0 3.500-2.300 6-5.500 7.500-3.200-1.500-5.500-4-5.500-7.500V5z%22/%3E%3C/svg%3E"); }
+.bar nav a[href^="settings.html"] { --icon: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.4%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M4 6.500h7M14.500 6.500H16M4 13.500h1.500M9 13.500h7M12.800 4.800a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM7.200 11.800a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z%22/%3E%3C/svg%3E"); }
+/* The browser's own things, then what Gamblium does for you, then Settings. */
+.bar nav a[href^="phone.html"], .bar nav a[href^="settings.html"] { margin-top: 14px; }
+.bar nav { position: relative; isolation: isolate; }
+.bar nav a[aria-current="page"] { anchor-name: --here; }
+.bar nav:has(a[aria-current="page"])::before { content: ""; position: absolute; z-index: -1; position-anchor: --here; inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+  border-radius: var(--r-control); background: color-mix(in srgb, var(--text) 9%, transparent); box-shadow: inset 0 0 0 1px var(--rim); }
+@media (max-width: 860px) {
+  .bar nav a::before { display: none; }
+  .bar nav a[href^="phone.html"], .bar nav a[href^="settings.html"] { margin-top: 0; }
+}
+
+/* ==== Controls: tick boxes, radios and sliders in Gamblium's own ink ==== */
+input[type="checkbox"], input[type="radio"] { appearance: none; flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1.5px solid color-mix(in srgb, var(--text) 42%, var(--bg)); border-radius: 6px; background: transparent; cursor: pointer;
+  transition: background-color var(--quick), border-color var(--quick); }
+input[type="radio"] { border-radius: 50%; }
+input[type="checkbox"]:hover, input[type="radio"]:hover { border-color: var(--text); }
+input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate { background: var(--text); border-color: var(--text); }
+input[type="checkbox"]::after { content: ""; width: 5px; height: 9px; margin-top: -2px; border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0.4); opacity: 0; transition: transform var(--settle), opacity var(--quick); }
+input[type="checkbox"]:checked::after { transform: rotate(45deg); opacity: 1; }
+input[type="checkbox"]:indeterminate::after { width: 9px; height: 0; margin: 0; border-width: 0 0 2px; transform: none; opacity: 1; }
+input[type="radio"]:checked { border-color: var(--text); }
+input[type="radio"]::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--text); transform: scale(0); transition: transform var(--settle); }
+input[type="radio"]:checked::after { transform: none; }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { opacity: 0.45; cursor: not-allowed; }
+input[type="range"] { appearance: none; height: 20px; background: transparent; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--text) 22%, transparent); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--text); box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); transition: transform var(--settle); }
+input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.12); }
+input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* A filter not chosen is a word, not a chip: the one marker says which is on. */
+.seg > button:not([aria-pressed="true"]) { background: transparent; box-shadow: none; }
+.seg > button:not([aria-pressed="true"]):hover { background: transparent; color: var(--text); }
+html { scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent; }
+.title .sitepick { margin-top: 14px; }
+
+/* ==== Motion ====
+   Three rules (owner, Dec 23 2026): it answers something the person did; it is over within a
+   quarter of a second; it plays once, so a page left open costs nothing. */
+:root { --settle: 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* Folds open and close at their own height. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { interpolate-size: allow-keywords; }
+  details::details-content { height: 0; overflow: clip; opacity: 0; transition: height 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity var(--quick), content-visibility 220ms allow-discrete; }
+  details[open]::details-content { height: auto; opacity: 1; }
+
+  /* A choice in a row of filters slides to its new place. */
+  .seg:has(> button[aria-pressed="true"]) { position: relative; isolation: isolate; anchor-scope: --chosen; }
+  .seg > button[aria-pressed="true"] { anchor-name: --chosen; background: transparent; box-shadow: none; }
+  .seg:has(> button[aria-pressed="true"])::before { content: ""; position: absolute; z-index: -1; position-anchor: --chosen; inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    border-radius: 9px; background: var(--active); box-shadow: inset 0 0 0 1px var(--rim); transition: inset var(--settle); }
+
+  /* Progress goes on from where it was instead of jumping. */
+  .jbar i { transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1), background-color var(--quick); }
+
+  /* A section picked in Settings, and what More opens under a row. */
+  .area > section:not([hidden]) { animation: shown 140ms ease-out; }
+  .mmore, .medit { animation: under var(--settle); }
+  @keyframes shown { from { opacity: 0; } }
+  @keyframes under { from { opacity: 0; transform: translateY(-4px); } }
+
+  /* The menu's inner panels: deeper comes from the right, back from the left. */
+  .popup .flyout:not([hidden]) { animation: deeper 150ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .popup .mrows[data-back] { animation: backout 150ms cubic-bezier(0.22, 1, 0.36, 1); }
+  @keyframes deeper { from { opacity: 0; transform: translateX(14px); } }
+  @keyframes backout { from { opacity: 0; transform: translateX(-14px); } }
+}
+/* From one Gamblium page to the next: the side menu stays, its marker slides, only the page changes.
+   Switched on in scheme.js, for pages in the new tab's frame. */
+body:not(.popup) > .bar { view-transition-name: bar; }
+body:not(.popup) > .bar nav::before { view-transition-name: here; }
+body:not(.popup) > .page { view-transition-name: page; }
+::view-transition-group(*) { animation-duration: 200ms; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+::view-transition-old(root), ::view-transition-new(root), ::view-transition-old(bar), ::view-transition-new(bar) { animation-duration: 120ms; }
+::view-transition-group(page) { animation: none; }
+::view-transition-old(page) { animation: gone 70ms ease-out both; }
+::view-transition-new(page) { animation: come 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes gone { to { opacity: 0; } }
+@keyframes come { from { opacity: 0; transform: translateY(6px); } }
