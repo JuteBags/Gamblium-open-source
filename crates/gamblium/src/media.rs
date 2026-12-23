@@ -336,6 +336,9 @@ pub fn info(url: &str, req: &Value) -> Result<Value, String> {
     }
     .map_err(|stderr| said_error(&stderr, jar_used(cookies, url, private)))?;
     let mut s = summary(&v);
+    if s["qualities"].as_array().is_some_and(|q| q.is_empty()) && s["audio"].is_null() && v["_type"] == "playlist" {
+        return Err("No video was found on this page that can be saved.".into());
+    }
     if let Some(t) = title.map(file_title).filter(|t| !t.is_empty()) {
         s["title"] = json!(t);
         s["track"] = json!(t);
@@ -366,7 +369,8 @@ fn read_info(url: &str, jar: Option<String>, referer: Option<&str>, proxy: Optio
         None => None,
     };
     let mut args = base_args(&tools);
-    args.extend(["-J".into()]);
+    // A post with several videos (X, Instagram) answers as a list; a page listing hundreds is cut.
+    args.extend(["-J".into(), "--playlist-items".into(), "1:12".into()]);
     args.extend(proxy_args(proxy));
     if let Some(r) = referer.filter(|r| r.starts_with("http://") || r.starts_with("https://")) {
         args.extend(["--referer".into(), r.into()]);
@@ -411,16 +415,36 @@ pub fn said_error(stderr: &str, had_login: bool) -> String {
     if short.is_empty() { "The video could not be read.".into() } else { short.chars().take(240).collect() }
 }
 
-/// The choices from yt-dlp's -J answer.
+/// The choices from yt-dlp's -J answer. A post with several videos: those of the first, and all of
+/// them in `items`, each with its place `n` in the post (what a save names as `item`).
 pub fn summary(v: &Value) -> Value {
+    if v["_type"] == "playlist" {
+        let list = v["entries"].as_array().cloned().unwrap_or_default();
+        let items: Vec<Value> = list.iter().enumerate().filter(|(_, e)| e["formats"].as_array().is_some_and(|f| !f.is_empty())).map(|(i, e)| {
+            let mut s = one_summary(e);
+            s["n"] = json!(i + 1);
+            s
+        }).collect();
+        let mut first = items.first().cloned().unwrap_or_else(|| one_summary(v));
+        if items.len() > 1 {
+            first["items"] = json!(items);
+        }
+        return first;
+    }
+    one_summary(v)
+}
+
+fn one_summary(v: &Value) -> Value {
     let formats = v["formats"].as_array().cloned().unwrap_or_default();
     let dur = v["duration"].as_f64().unwrap_or(0.0);
     let size_of = |f: &Value| f["filesize"].as_u64().or(f["filesize_approx"].as_u64()).or_else(|| f["tbr"].as_f64().map(|kbps| (kbps * 1000.0 / 8.0 * dur) as u64)).filter(|s| *s > 0);
     // Best sound alone, preferring m4a (it goes into mp4 without re-encoding).
-    let audio: Vec<&Value> = formats.iter().filter(|f| f["vcodec"].as_str() == Some("none") && f["acodec"].as_str().is_some_and(|a| a != "none")).collect();
+    let audio: Vec<&Value> = formats.iter().filter(|f| f["vcodec"].as_str() == Some("none") && f["acodec"].as_str() != Some("none") && !f["protocol"].as_str().is_some_and(|p| p.starts_with("mhtml"))).collect();
     let best_audio = audio.iter().max_by(|a, b| {
-        let ka = (a["ext"].as_str() == Some("m4a"), a["abr"].as_f64().unwrap_or(0.0) as i64);
-        let kb = (b["ext"].as_str() == Some("m4a"), b["abr"].as_f64().unwrap_or(0.0) as i64);
+        // X names no sound codec and gives the bit rate as tbr only.
+        let rate = |f: &Value| f["abr"].as_f64().or(f["tbr"].as_f64()).unwrap_or(0.0) as i64;
+        let ka = (a["ext"].as_str() == Some("m4a"), rate(a));
+        let kb = (b["ext"].as_str() == Some("m4a"), rate(b));
         ka.cmp(&kb)
     });
     let audio_size = best_audio.and_then(|f| size_of(f));
@@ -431,7 +455,8 @@ pub fn summary(v: &Value) -> Value {
         if f["vcodec"].as_str() == Some("none") {
             continue;
         }
-        let with_sound = f["acodec"].as_str().is_some_and(|a| a != "none");
+        // No codec named at all (X's plain files): one file with picture and sound.
+        let with_sound = f["acodec"].as_str() != Some("none");
         let size = size_of(f).map(|s| if with_sound { s } else { s + audio_size.unwrap_or(0) }).unwrap_or(0);
         let e = by_height.entry(h).or_insert(0);
         if size > *e {
@@ -487,6 +512,7 @@ pub fn start(req: &Value, profile: &str, folder: &Path) -> Result<Value, String>
     let cookie_until = jar.as_deref().and_then(|j| crate::vault::store(&d, &id, &site_of(url), j, now(), None).ok());
     let asked = json!({
         "id": id, "kind": "media", "url": url, "started": now(), "profile": profile,
+        "item": req["item"].as_u64().filter(|n| (1..=99).contains(n)).unwrap_or(1),
         "quality": quality, "lyrics": req["lyrics"].as_bool().unwrap_or(false), "folder": folder.to_string_lossy(),
         "cookie": jar.is_some(), "cookieUntil": cookie_until, "args": [], "private": private, "proxy": proxy,
         "referer": req["referer"].as_str().filter(|r| r.starts_with("http://") || r.starts_with("https://")),
@@ -587,6 +613,8 @@ pub fn run(id: &str) -> Result<(), String> {
     let _ = fs::create_dir_all(&folder);
     let mut args = save_args(asked["quality"].as_str().unwrap_or("best"), &folder, &tools);
     with_page(&mut args, asked["referer"].as_str(), asked["title"].as_str());
+    // One video of a post with several, never all of them.
+    args.extend(["--playlist-items".into(), asked["item"].as_u64().unwrap_or(1).to_string()]);
     args.extend(proxy_args(asked["proxy"].as_str()));
     // The login: this job's sealed copy, else the site's kept one.
     let jar = asked["cookieUntil"].as_u64().and_then(|u| crate::vault::load(&d, id, &site_of(&url), u, now()).ok()).or_else(|| if asked["private"] == true { None } else { login_load(&site_of(&url)) });
@@ -771,6 +799,22 @@ mod tests {
         assert!(a.contains(&"res:720,vcodec:h264,acodec:aac,ext:mp4:m4a".to_string()));
         let au = save_args("audio", Path::new("C:\\d"), Path::new("C:\\t"));
         assert!(au.contains(&"ba[ext=m4a]/ba/b".to_string()));
+    }
+
+    #[test]
+    fn a_post_with_several_videos_gives_a_choice() {
+        // As X answers: no codecs named, sound as separate streams with a total bit rate only.
+        let video = |h: u64| json!({ "ext": "mp4", "height": h, "vcodec": null, "acodec": null, "tbr": h, "protocol": "https" });
+        let sound = json!({ "ext": "mp4", "vcodec": "none", "acodec": null, "tbr": 128, "protocol": "m3u8_native" });
+        let one = json!({ "id": "a", "title": "T", "duration": 10.0, "extractor_key": "Twitter", "formats": [sound, video(320), video(720)] });
+        let gif = json!({ "id": "b", "title": "T", "duration": null, "extractor_key": "Twitter", "formats": [{ "ext": "mp4", "height": null }] });
+        let s = summary(&json!({ "_type": "playlist", "entries": [one, gif] }));
+        assert_eq!(s["qualities"][0]["height"], 720);
+        assert_eq!(s["audio"]["ext"], "mp4");
+        assert_eq!(s["items"].as_array().unwrap().len(), 2);
+        assert_eq!((s["items"][0]["n"].as_u64(), s["items"][1]["n"].as_u64()), (Some(1), Some(2)));
+        let alone = summary(&json!({ "_type": "playlist", "entries": [{ "title": "photo" }, one] }));
+        assert!(alone["items"].is_null() && alone["n"] == 2);
     }
 
     #[test]

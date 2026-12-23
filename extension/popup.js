@@ -1,6 +1,7 @@
 // The toolbar popup: find a tab and go to it, one button to give memory back,
 // the switches for the site in front of you, and the way into the full pages.
 // It reads once when opened and after each action; nothing runs on a timer.
+import { missedLine } from './macro.js';
 import { DEFAULTS, describeTemp } from './rules.js';
 import { $, send, el, openPage } from './ui/page.js';
 import { showUpdateBanner } from './ui/update-banner.js';
@@ -350,6 +351,12 @@ const GO = {
     say('Copied as a Markdown link.');
     return 'stay';
   },
+  // The page's main video, a player in a frame too (Dailymotion): the same sheet as a right-click.
+  video: async () => {
+    if (!web()) throw new Error('Open the page with the video first.');
+    const r = await send({ type: 'media-sheet', tabId: current.id });
+    if (r?.ok === false) throw new Error(r.error || 'The video could not be read here.');
+  },
   dashboard: () => openPage('ui/dashboard.html'),
   // The browser's own tools: the helper presses their shortcut once this popup has closed (keys.rs).
   devtools: () => browserTool('devtools'),
@@ -364,10 +371,11 @@ const GO = {
     const r = await send({ type: 'macro-record-start', tabId: t?.id });
     if (r?.ok === false) throw new Error(r.error || 'Recording could not start.');
     recPoll();
-    say('Recording. Use the page as usual; open this menu again to stop.');
+    say(r?.waiting ? 'Recording. Open the page to start from; open this menu again to stop.' : 'Recording. Use the page as usual; open this menu again to stop.');
     return 'stay';
   },
   phone: () => openPage('ui/phone.html'),
+  watching: () => openPage('ui/watching.html'),
   security: () => openPage('ui/security.html'),
   ours: () => openPage('ui/settings.html'),
   about: () => chrome.tabs.create({ url: 'chrome://settings/help' }),
@@ -404,6 +412,7 @@ const ICON = {
   update: 'M10 15.500v-11M5.500 9 10 4.500 14.500 9',
   macro: 'M10 3.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 7.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z',
   record: 'M10 4.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11z',
+  phone: 'M7.500 2.500h5A1.500 1.500 0 0 1 14 4v12a1.500 1.500 0 0 1-1.500 1.500h-5A1.500 1.500 0 0 1 6 16V4a1.500 1.500 0 0 1 1.500-1.500zM9 15h2',
   macros: 'M5 5.500h10M5 10h10M5 14.500h6',
 };
 // A row: [go, label, keys, icon?]. A flyout: { label, icon, sub: [rows] } (sub may be a function, read when it opens).
@@ -418,8 +427,9 @@ const MENU = [
   { label: 'History', icon: 'history', sub: recentSub },
   { label: 'Bookmarks and lists', icon: 'bookmarks', sub: [['bookmark', 'Bookmark this tab', 'Ctrl+D'], ['bookmarks', 'Bookmark manager', 'Ctrl+Shift+O']] },
   ['downloads', 'Downloads', 'Ctrl+J'],
+  ['phone', 'Send to phone', ''],
   // Record and replay (owner, Dec 18 2026): record on the page in front, keep, replay or schedule.
-  { label: 'Macros', icon: 'macro', sub: [['record', 'Record steps on this page', ''], ['macros', 'Saved macros', '']] },
+  { label: 'Macros', icon: 'macro', sub: [['record', 'Record steps on this page', ''], ['macros', 'Saved macros', ''], ['watching', 'Watched pages', '']] },
   { label: 'Extensions', icon: 'extensions', sub: [['extensions', 'Manage extensions', ''], ['store', 'Chrome Web Store', '']] },
   ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'],
   null,
@@ -427,7 +437,7 @@ const MENU = [
   null,
   ['print', 'Print', 'Ctrl+P'],
   { label: 'Find and edit', icon: 'find', sub: [['find', 'Find…', 'Ctrl+F'], null, ['cut', 'Cut', 'Ctrl+X'], ['copy', 'Copy', 'Ctrl+C'], ['paste', 'Paste', 'Ctrl+V']] },
-  { label: 'Save and share', icon: 'share', sub: [['save', 'Save page as…', 'Ctrl+S'], ['link', 'Copy link', ''], ['markdown', 'Copy as a Markdown link', ''], null, ['phone', 'Send to phone', '']] },
+  { label: 'Save and share', icon: 'share', sub: [['save', 'Save page as…', 'Ctrl+S'], ['link', 'Copy link', ''], ['markdown', 'Copy as a Markdown link', ''], null, ['video', 'Download video…', '']] },
   { label: 'More tools', icon: 'tools', sub: [['dashboard', 'Tabs and memory', ''], ['taskmanager', 'Task manager', 'Shift+Esc'], ['pentest', 'Pentest', ''], ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'], ['extensions', 'Extensions', ''], null, ['devtools', 'Developer tools', 'Ctrl+Shift+I'], ['inspect', 'Inspect an element', 'Ctrl+Shift+C'], ['console', 'JavaScript console', 'Ctrl+Shift+J']] },
   null,
   { label: 'Gamblium', icon: 'ours', sub: [['dashboard', 'Tabs and memory', ''], ['security', 'Security', ''], ['ours', 'Gamblium settings', '']] },
@@ -769,6 +779,8 @@ async function recPoll() {
   const on = r?.ok !== false && !!r?.recording;
   $('recBar').hidden = !on;
   if (on) {
+    $('recMissed').hidden = !r.missed?.length;
+    $('recMissed').textContent = missedLine(r.missed);
     $('recSteps').textContent = `${r.steps} step${r.steps === 1 ? '' : 's'}`;
     recTimer = setTimeout(recPoll, 1000);
   }
@@ -778,7 +790,7 @@ $('recStop').addEventListener('click', async () => {
   const r = await send({ type: 'macro-record-stop' });
   $('recStop').disabled = false;
   if (r?.ok === false) return say(r.error || 'Recording could not stop.');
-  await chrome.storage.session.set({ macroDraft: { name: r.name || 'New macro', steps: r.steps || [] } });
+  await chrome.storage.session.set({ macroDraft: { name: r.name || 'New macro', steps: r.steps || [], missed: r.missed || [] } });
   openPage('ui/macros.html#draft');
   window.close();
 });

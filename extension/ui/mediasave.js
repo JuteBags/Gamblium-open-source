@@ -56,6 +56,16 @@ async function read() {
   clearTimeout(slowTimer);
   if (!r || r.ok === false) return fail(r?.error || 'The video could not be read.', true);
   info = r;
+  if (r.items) {
+    // Opens on the video that was right-clicked: the one as long, else the one in the same place.
+    const d = Number(q.get('d')), n = Number(q.get('n'));
+    const at = r.items.findIndex((v) => d && v.duration && Math.abs(v.duration - d) < 1);
+    const first = at >= 0 ? at : r.items[n - 1] ? n - 1 : 0;
+    $('which').replaceChildren(...r.items.map((v, i) => new Option([`${i + 1} of ${r.items.length}`, time(v.duration)].filter(Boolean).join(' · '), String(i), false, i === first)));
+    info = r.items[first];
+  }
+  $('whichRow').hidden = !r.items;
+  $('which').onchange = () => { info = r.items[Number($('which').value)]; choices(); $('which').focus(); };
   choices();
 }
 
@@ -116,7 +126,7 @@ $('choose').addEventListener('submit', async (e) => {
   e.preventDefault();
   const v = document.querySelector('input[name=q]:checked')?.value || 'best';
   $('save').disabled = true;
-  const r = await ask({ type: 'media-get', url, quality: v === 'audio' || v === 'best' ? v : Number(v), lyrics: !$('lyricsRow').hidden && $('lyrics').checked, ...(login ? { login } : {}) });
+  const r = await ask({ type: 'media-get', url, item: info?.n || 1, quality: v === 'audio' || v === 'best' ? v : Number(v), lyrics: !$('lyricsRow').hidden && $('lyrics').checked, ...(login ? { login } : {}) });
   $('save').disabled = false;
   if (!r || r.ok === false || !r.download) return fail(r?.error || 'The save could not start.', true);
   $('doneLine').textContent = `Saving ${v === 'audio' ? 'the audio' : 'the video'}. It is on the Downloads page, where you can pause it.`;
@@ -151,6 +161,7 @@ async function demo(msg) {
     await new Promise((r) => setTimeout(r, 400));
     if (d === 'error') return { ok: false, error: 'This video is protected (DRM) and can\'t be saved.' };
     const song = d === 'music';
+    if (d === 'several') return { ok: true, items: [10, 0].map((s, i) => ({ n: i + 1, title: 'Registrations are open', site: 'X', duration: s, qualities: i ? [] : [{ height: 1080, label: '1080p', size: 11e6 }, { height: 720, label: '720p', size: 1.6e6 }], audio: i ? null : { ext: 'mp4', size: 160000 } })) };
     return { ok: true, title: song ? 'Moonlight Drive (Official Audio)' : 'How browsers freeze background tabs', site: d === 'ask' ? 'Instagram' : 'Youtube', duration: d === 'live' ? 0 : song ? 214 : 9100, thumbnail: '', isLive: d === 'live',
       qualities: song ? [{ height: 720, label: '720p', size: 31e6 }] : [{ height: 1080, label: '1080p', size: 2.4e9 }, { height: 720, label: '720p', size: 1.1e9 }, { height: 480, label: '480p', size: 520e6 }, { height: 360, label: '360p', size: null }],
       audio: { ext: 'm4a', size: song ? 3.4e6 : 140e6 }, music: song, artist: song ? 'The Example Band' : '', track: song ? 'Moonlight Drive' : '' };

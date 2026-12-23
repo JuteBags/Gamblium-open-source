@@ -262,7 +262,7 @@ export async function pdfEditCheck() {
     return null;
   };
   try {
-    spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--', '--window-size=1500,1000', ...SEEN], { env: { ...process.env, GAMBLIUM_HOME: repo, GAMBLIUM_PDF_BY_EXTENSION: '1' } });
+    spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--', '--headless=new', '--window-size=1500,1000', ...SEEN], { env: { ...process.env, GAMBLIUM_HOME: repo, GAMBLIUM_PDF_BY_EXTENSION: '1' } });
     for (let i = 0; i < 60; i++) { await sleep(500); if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then((x) => x.ok, () => false)) break; }
     await sleep(3000);
     if (!pdf) {
@@ -288,6 +288,8 @@ export async function pdfEditCheck() {
     const c = await open(`http://127.0.0.1:${SITE}/fonts.pdf`, '/pdf/viewer.html');
     if (!c) return { problems: ['the PDF did not open in Gamblium PDF'], notes };
     await c.send('Runtime.enable');
+    console.log('  note: window', JSON.stringify(await ev(c, '[innerWidth, innerHeight]')));
+    await c.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 1000, deviceScaleFactor: 1, mobile: false });
     await c.send('Page.bringToFront');
     await sleep(3500);
     const errors = () => c.events.filter((e) => e.method === 'Runtime.exceptionThrown').map((e) => e.params.exceptionDetails?.exception?.description?.split('\n')[0]);

@@ -23,6 +23,9 @@
     <a href="sessions.html">Sessions</a>
     <a href="downloads.html">Downloads</a>
     <a href="history.html">History</a>
+    <a href="phone.html">Phone</a>
+    <a href="macros.html">Macros</a>
+    <a href="watching.html">Watching</a>
     <a href="security.html">Security</a>
     <a href="settings.html" aria-current="page">Settings</a>
   </nav>
@@ -41,6 +44,7 @@
       <a href="#tabs" data-area="tabs">Tabs<span>Freezing and sleeping</span></a>
       <a href="#look" data-area="look">Appearance<span>Colours, light sites</span></a>
       <a href="#downloads" data-area="downloads">Downloads<span>Folder, Gamblium's downloader, torrents</span></a>
+      <a href="#phone" data-area="phone">Phone<span>Send files and links both ways</span></a>
       <a href="#network" data-area="network">Network<span>Proxy</span></a>
       <a href="#agents" data-area="agents">Agents<span>Control from the command line</span></a>
       <a href="#gamblium" data-area="gamblium">Gamblium<span>Version and updates</span></a>
@@ -183,6 +187,10 @@
           <div class="field">
             <label class="check"><input type="checkbox" id="ownRightClick"> Use Gamblium's right-click menu</label>
             <p class="hint">Shift + right-click always gives the browser's own menu. Open pages change when reloaded.</p>
+          </div>
+          <div class="field" id="toolbarField" hidden>
+            <label class="check"><input type="checkbox" id="toolbarIcons"> Show other extensions' icons in the toolbar</label>
+            <p class="hint">Off: only Gamblium's menu button is there, and the puzzle piece lists your extensions. Applies at the next start.</p>
           </div>
           <div class="field" id="brandField" hidden>
             <label class="check"><input type="checkbox" id="brandOfficial"> Show Brave's own name and logo</label>
@@ -337,6 +345,16 @@
           <div class="field">
             <div><button type="button" id="saveFolder">Choose the folder and how you are asked</button></div>
             <p class="hint">Opens the browser's own settings.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" data-area="phone" aria-labelledby="phone-title">
+        <header><h2 id="phone-title">Your phone</h2></header>
+        <div class="fields">
+          <div class="field">
+            <div><button type="button" id="phoneOpen">Send to phone</button></div>
+            <p class="hint">Shows a code to scan. Files and links then go both ways over your own Wi-Fi, with no account. Also in the Gamblium menu.</p>
           </div>
         </div>
       </section>

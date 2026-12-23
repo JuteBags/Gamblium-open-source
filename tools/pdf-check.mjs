@@ -110,7 +110,7 @@ export async function pdfCheck(shots = null) {
   const exe = join(process.env.LOCALAPPDATA, 'Gamblium', 'app', 'gamblium.exe');
   const profile = mkdtempSync(join(tmpdir(), 'gamblium-pdfchk-'));
   try {
-    spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--', '--window-size=1400,950', ...SEEN], { env: { ...process.env, GAMBLIUM_HOME: repo, GAMBLIUM_PDF_BY_EXTENSION: '1' } });
+    spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--', '--headless=new', '--window-size=1400,950', ...SEEN], { env: { ...process.env, GAMBLIUM_HOME: repo, GAMBLIUM_PDF_BY_EXTENSION: '1' } });
     for (let i = 0; i < 60; i++) { await sleep(500); if (await fetch(`http://127.0.0.1:${PORT}/json/version`).then((x) => x.ok, () => false)) break; }
     await sleep(3000);
     const t = await fetch(`http://127.0.0.1:${PORT}/json/new?http://127.0.0.1:${SITE}/report.pdf`, { method: 'PUT' }).then((r) => r.json());
@@ -119,6 +119,8 @@ export async function pdfCheck(shots = null) {
     if (!viewerTab) return ['a PDF from a website did not open in Gamblium PDF'];
     const c = await connect(viewerTab.webSocketDebuggerUrl);
     await c.send('Runtime.enable');
+    console.log('  note: window', JSON.stringify(await ev(c, '[innerWidth, innerHeight]')));
+    await c.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 950, deviceScaleFactor: 1, mobile: false });
     await c.send('Page.bringToFront');
     await sleep(4000);
     const errors = () => c.events.filter((e) => e.method === 'Runtime.exceptionThrown').map((e) => e.params.exceptionDetails?.exception?.description?.split('\n')[0]);

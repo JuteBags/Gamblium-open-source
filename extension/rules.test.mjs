@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { describeTemp, freezeReason, menuInkOfTheme, schemeOfTheme, tabsToFreeze, tabsToWake, tempOf, tempPlan, isPageTab, restoredToSleep } from "./rules.js";
+import { describeTemp, freezeReason, menuInkOfTheme, schemeOfTheme, tabsToFreeze, tabsToWake, tempOf, tempPlan, isPageTab, restoredToSleep, untitled } from "./rules.js";
 import { test } from "node:test";
 import { DEFAULTS, effectiveDelaySec, isAllowlisted, keepReason, lightSiteMatches, tabsToSleep } from "./rules.js";
 
@@ -283,4 +283,11 @@ test("only tabs the browser brought back are put to sleep at its start (issue #2
   assert.equal(restoredToSleep(tab({ audible: true }), s, start), false);
   assert.equal(restoredToSleep(tab({ discarded: true }), s, start), false);
   assert.equal(restoredToSleep(tab({ url: "chrome://newtab/" }), s, start), false);
+});
+
+test("a tab that shows its address has no title yet", () => {
+  assert.equal(untitled({ title: "127.0.0.1:8000/page1", url: "http://127.0.0.1:8000/page1" }), true);
+  assert.equal(untitled({ title: "example.com", url: "https://www.example.com/" }), true);
+  assert.equal(untitled({ title: "", url: "https://example.com/" }), true);
+  assert.equal(untitled({ title: "Page 1", url: "https://example.com/" }), false);
 });

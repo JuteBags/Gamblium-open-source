@@ -87,7 +87,11 @@ async function poll() {
   if (!document.hidden) timer = setTimeout(poll, 2000);
 }
 
+let waitingSince = 0;
 function setState(state, error = '') {
+  if (state !== 'waiting') waitingSince = 0;
+  else waitingSince ||= Date.now();
+  $('stuck').hidden = !(state === 'waiting' && (Date.now() - waitingSince > 30000 || DEMO === 'stuck'));
   const word = { starting: 'Starting…', waiting: 'Waiting for your phone', connected: `${phoneName(phoneAgent)} connected`, off: 'The phone link is off', error: 'Not connected' }[state];
   $('pword').textContent = word;
   $('pstate').querySelector('.status').dataset.state = state === 'connected' ? 'on' : state === 'waiting' || state === 'starting' ? 'wait' : 'off';
@@ -260,8 +264,8 @@ function DEMO_START() {
 }
 function DEMO_STATUS() {
   if (DEMO === 'off') return null;
-  const connected = DEMO !== 'waiting';
-  return { items: DEMO === 'empty' || DEMO === 'waiting' ? [] : demoItems, phoneSeen: connected ? Date.now() - 1000 : 0, phoneAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36', folder: 'C:\\Users\\you\\Downloads\\Gamblium phone' };
+  const connected = DEMO !== 'waiting' && DEMO !== 'stuck';
+  return { items: DEMO === 'empty' || DEMO === 'waiting' || DEMO === 'stuck' ? [] : demoItems, phoneSeen: connected ? Date.now() - 1000 : 0, phoneAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36', folder: 'C:\\Users\\you\\Downloads\\Gamblium phone' };
 }
 async function DEMO_POST(path, body) {
   await new Promise((r) => setTimeout(r, 250));

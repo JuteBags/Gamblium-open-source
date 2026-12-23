@@ -30,7 +30,7 @@ export async function restoreSleepCheck() {
     // Session restore on: the browser brings its tabs back at the next start.
     mkdirSync(join(profile, 'Default'), { recursive: true });
     writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({ session: { restore_on_startup: 1 } }));
-    spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT)], { env });
+    spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--', '--headless=new'], { env });
     if (!(await up())) return ['the test browser did not start'];
     await sleep(2000);
     for (let i = 1; i <= 6; i++) await fetch(`http://127.0.0.1:${PORT}/json/new?${site}/page${i}`, { method: 'PUT' });
@@ -38,7 +38,7 @@ export async function restoreSleepCheck() {
     spawnSync(exe, ['close', '--user-data-dir', profile]);
     await sleep(4000);
     loads.length = 0;
-    spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT)], { env });
+    spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--', '--headless=new'], { env });
     if (!(await up())) return ['the test browser did not start again'];
     await sleep(40000);
     // The worker's own view of the tabs (never attached to a tab: that would load it).
@@ -60,7 +60,7 @@ export async function restoreSleepCheck() {
     if (pages.size > 1) problems.push(`${pages.size} of the 6 restored pages loaded (${[...pages].join(', ')}); only the one in front should`);
     const awake = (tabs || []).filter((t) => !t.active && !t.discarded);
     if (awake.length) problems.push(`${awake.length} hidden restored tabs are awake`);
-    if ((tabs || []).some((t) => t.discarded && !/Page/.test(t.title || ''))) problems.push('an asleep tab lost its title');
+    if ((tabs || []).some((t) => t.discarded && !/Page/.test(t.title || ''))) problems.push(`an asleep tab lost its title: ${JSON.stringify(tabs.map((t) => t.title))}`);
     return problems;
   } catch (e) {
     return [`the check itself failed: ${e.message}`];

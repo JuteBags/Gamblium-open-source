@@ -57,13 +57,13 @@ export const OPS = {
   storage: ["read", "[tab=<id>] [kind=local|session]", "the page's localStorage or sessionStorage"],
   screenshot: ["read", "[tab=<id>] [full=true | x= y= width= height= | selector=<css> | scroller=<css> [y=] [height=]] [scroll=<px>|bottom] [scrollx=<px>] [viewport=<w>x<h>] [mobile=true] [scale=<0.1..4>] [format=png|jpeg|webp] [quality=<1..100>] [delay=<ms>] [until=<css> | untiltext=<text> [ms=<timeout>]] [out=<file>]", "until= / untiltext= take it once that is on the page; picture of the visible part, the whole page, an area, one element or a box that scrolls on its own; scroll, page size, picture scale and format chosen; in the agent profile the tab need not be showing"],
 
-  click: ["act", "[tab=<id>] selector=<css> | ref=<ref> | text=<visible text> | x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift]", "click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile"],
+  click: ["act", "[tab=<id>] selector=<css> | ref=<ref> | text=<visible text> | x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<address of a frame>]", "click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile"],
   mouse: ["act", "[tab=<id>] x=<px> y=<px> | selector=<css> | ref=<ref> [action=click|double|triple|right|move|down|up] [modifiers=ctrl+shift]", "real mouse input at a point of the page or an element's centre; move hovers (agent profile)"],
   drag: ["act", "[tab=<id>] from=<x,y> to=<x,y> [moves=<12>] [modifiers=shift]", "drag with the real mouse from one point of the page to another (agent profile)"],
-  fill: ["act", "[tab=<id>] selector=<css> | ref=<ref> value=<value>", "set a form field, whatever its kind: text, textarea, select (value or label), checkbox or radio (true/false)"],
+  fill: ["act", "[tab=<id>] selector=<css> | ref=<ref> value=<value> [frame=<address>]", "set a form field, whatever its kind: text, textarea, select (value or label), checkbox or radio (true/false)"],
   upload: ["act", "[tab=<id>] selector=<css> | ref=<ref> files=<path,path,...> | shot=true [from=<tab id>] [selector= | x= y=] [filename=<name.png>]", "put files from this computer into a file field (agent's browser only, never a person's window), or a picture of a tab (shot=true) into a field or dropped at a point"],
   type: ["act", "[tab=<id>] selector=<css> text=<what to type> [submit=true] [real=true] | text=<what> real=true", "fill a field; with real=true and no selector, type into whatever has the focus"],
-  press: ["act", "[tab=<id>] key=<Enter|Tab|Escape|ArrowDown|a...|Control+v|Shift+Tab...> [selector=<css>] [real=true] [repeat=<1..100>]", "send a key or a chord to an element or the focused one (chords such as Control+v need real=true to reach canvas apps); repeat= presses it again"],
+  press: ["act", "[tab=<id>] key=<Enter|Tab|Escape|ArrowDown|a...|Control+v|Shift+Tab...> [selector=<css>] [real=true] [repeat=<1..100>] [frame=<address>]", "send a key or a chord to an element or the focused one (chords such as Control+v need real=true to reach canvas apps); repeat= presses it again"],
   paste: ["act", "[tab=<id>] text=<what to paste> [selector=<css>]", "paste text into the focused field or the selected cell, as Ctrl+V would (Sheets and Docs take a whole tab-separated block)"],
   login: ["act", "[tab=<id>] [username=<which one>] [submit=false]", "sign in on this https page (or a dev site on this computer: localhost:<port>, *.localhost, 127.0.0.1) with the owner's saved login for its site; the agent never sees it (the owner allows it once, and adds logins in Settings > Agents)"],
   select: ["act", "[tab=<id>] selector=<css> value=<option value or label>", "choose an option in a select"],
@@ -72,7 +72,7 @@ export const OPS = {
   focus: ["act", "[tab=<id>] selector=<css>", "focus an element"],
   submit: ["act", "[tab=<id>] selector=<css>", "submit the form the element belongs to"],
   scroll: ["act", "[tab=<id>] y=<pixels> | by=<pixels> | selector=<css> | to=bottom|top | direction=up|down|left|right [amount=<ticks>] [x= y=] [real=true]", "scroll the page; direction= scrolls whatever is under x,y (a list, a map) by wheel ticks of 100 px, with the real wheel when real=true"],
-  wait: ["act", "[tab=<id>] selector=<css> | text=<text> [gone=true] [ms=<timeout>] | ms=<pause>", "wait until something appears (or is gone); ms= alone just waits (up to 30 s)"],
+  wait: ["act", "[tab=<id>] selector=<css> | text=<text> [gone=true] [ms=<timeout>] [frame=<address>] | ms=<pause>", "wait until something appears (or is gone); ms= alone just waits (up to 30 s)"],
   run: ["act", "file=<steps.json>|file=- [tab=<id>]", "several commands in one call, in order: a JSON list of steps such as {\"op\":\"click\",\"text\":\"Format\",\"real\":true}, {\"op\":\"wait\",\"text\":\"Wrapping\"}, {\"op\":\"pause\",\"ms\":300}; every step is checked first, it stops at the first that fails and says which, with the page's text. Or chained on the command line with then: click ref=ref_3 then wait ms=5000 then screenshot out=a.png"],
   "wait-load": ["act", "[tab=<id>] [ms=<timeout>]", "wait until the tab has finished loading"],
   eval: ["act", "[tab=<id>] code=<javascript> [json=true] [limit=<s>] [real=true]", "run code in the page and return its value, waiting for a promise it returns (10 s, or limit= up to 120 with a --timeout above it); its console.log lines come back as logs; json=true parses a JSON string it returns; in the agent profile it also works on sites that forbid eval"],
@@ -291,6 +291,8 @@ function pageStorage(kind) {
 // x, y: click whatever is at that point of the visible page.
 // nth: the nth match (1 = first) when several match the selector or text.
 function pageClick(selector, text, pointOnly, x, y, nth) {
+  // "my-card >>> button" goes into that component's shadow root.
+  const deep = (s) => s.split(" >>> ").reduce((r, p) => (r ? (r.shadowRoot || r).querySelector(p) : null), document);
   let el = null;
   if (typeof x === "number" && typeof y === "number") {
     el = document.elementFromPoint(x, y);
@@ -308,7 +310,7 @@ function pageClick(selector, text, pointOnly, x, y, nth) {
   const n = Math.max(1, Math.floor(Number(nth) || 1));
   let matches = 0;
   if (selector) {
-    const all = document.querySelectorAll(selector);
+    const all = selector.includes(" >>> ") ? [deep(selector)].filter(Boolean) : document.querySelectorAll(selector);
     matches = all.length;
     el = all[n - 1] || null;
   } else if (text) {
@@ -367,7 +369,9 @@ function pageType(selector, text, submit) {
 
 // action: press | select | check | hover | focus | submit
 function pageAct(action, selector, value) {
-  const el = selector ? document.querySelector(selector) : document.activeElement || document.body;
+  // "my-card >>> button" goes into that component's shadow root.
+  const deep = (s) => s.split(" >>> ").reduce((r, p) => (r ? (r.shadowRoot || r).querySelector(p) : null), document);
+  const el = selector ? deep(selector) : document.activeElement || document.body;
   if (!el) return { ok: false, error: "nothing matches " + selector };
   if (selector) el.scrollIntoView({ block: "center", behavior: "instant" });
   if (action === "press") {
@@ -440,7 +444,7 @@ function pageScroll(y, by, selector, to) {
 function pageHas(selector, text) {
   if (selector) {
     try {
-      return !!document.querySelector(selector);
+      return !!selector.split(" >>> ").reduce((r, p) => (r ? (r.shadowRoot || r).querySelector(p) : null), document);
     } catch {
       return { ok: false, badSelector: true, error: selector + " is not a CSS selector" };
     }
@@ -602,7 +606,9 @@ function pageFind(query, max) {
 
 // One form field set to a value, whatever its kind (Claude in Chrome's form_input).
 function pageFill(selector, value) {
-  const el = document.querySelector(selector);
+  // "my-card >>> button" goes into that component's shadow root.
+  const deep = (s) => s.split(" >>> ").reduce((r, p) => (r ? (r.shadowRoot || r).querySelector(p) : null), document);
+  const el = deep(selector);
   if (!el) return { ok: false, error: "nothing matches " + selector };
   el.scrollIntoView({ block: "center", behavior: "instant" });
   const type = (el.getAttribute("type") || "").toLowerCase();
@@ -628,7 +634,18 @@ function pageFill(selector, value) {
   }
   el.focus();
   if (el.isContentEditable) {
-    el.textContent = String(value);
+    // Typed as a person would, so an editor that keeps its own copy of the text takes it in too;
+    // set directly only where that did nothing.
+    const seen = () => el.innerText.replace(/\s+/g, "");
+    const want = String(value).replace(/\s+/g, "");
+    const all = document.createRange();
+    all.selectNodeContents(el);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(all);
+    document.execCommand(want ? "insertText" : "delete", false, String(value));
+    if (seen() === want) return { ok: true, filled: "text", length: String(value).length };
+    el.innerText = String(value);
   } else {
     const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, "value");
@@ -1516,9 +1533,22 @@ function pageLogin(user, pass, submit, site) {
   return { ok: true, step: pw ? "password" : "username" };
 }
 
+/** The tab, aimed at one of its frames when a command names it (frame=<address>): the exact
+ *  address, else the same page with other parameters, else the only frame of that site. */
+async function inFrame(tab, address) {
+  if (!address) return tab;
+  const frames = ((await chrome.webNavigation.getAllFrames({ tabId: tab.id }).catch(() => null)) || []).filter((f) => f.frameId !== 0);
+  const cut = (u, n) => { try { const x = new URL(u); return n ? x.origin : x.origin + x.pathname; } catch { return ""; } };
+  const only = (list) => (list.length === 1 ? list[0] : null);
+  const f = frames.find((x) => x.url === address) || only(frames.filter((x) => cut(x.url) === cut(address))) || only(frames.filter((x) => cut(x.url, 1) === cut(address, 1)));
+  if (!f) throw new Error("the page has no frame " + String(address).slice(0, 120));
+  return { ...tab, inFrame: f.frameId };
+}
+
 async function inPage(tab, func, args, world, again = false, limitMs = 10000) {
+  const frame = tab.inFrame;
   tab = await wake(tab);
-  const run = chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args, ...(world ? { world } : {}) });
+  const run = chrome.scripting.executeScript({ target: { tabId: tab.id, ...(frame ? { frameIds: [frame] } : {}) }, func, args, ...(world ? { world } : {}) });
   const timeout = new Promise((r) => setTimeout(() => r("timeout"), limitMs));
   let result;
   try {
@@ -1532,7 +1562,7 @@ async function inPage(tab, func, args, world, again = false, limitMs = 10000) {
       const url = now ? now.pendingUrl || now.url || "" : "";
       if (now && (/^https?:/i.test(url) || !url || url === "about:blank" || now.status === "loading")) {
         const loaded = await waitLoaded(tab.id, 15000).catch(() => now);
-        return inPage(loaded || now, func, args, world, true, limitMs);
+        return inPage({ ...(loaded || now), inFrame: frame }, func, args, world, true, limitMs);
       }
       if (now) tab = now;
     }
@@ -1943,7 +1973,7 @@ export function makeCtl(deps) {
         return at ? realMouse(t.id, c.x, c.y, "click", mods) : realClickElement(t.id, c.selector || null, text, mods, c.nth);
       }
       if (c.real !== true) {
-        const r = await inPage(t, pageClick, [c.selector || null, text, false, at ? c.x : null, at ? c.y : null, c.nth ?? 1]);
+        const r = await inPage(await inFrame(t, c.frame), pageClick, [c.selector || null, text, false, at ? c.x : null, at ? c.y : null, c.nth ?? 1]);
         // A point in a minimised window: only real input can reach it.
         if (at && r && r.ok === false && chrome.debugger && /window is minimised/.test(r.error || "")) return realMouse(t.id, c.x, c.y, "click");
         return r;
@@ -1991,7 +2021,7 @@ export function makeCtl(deps) {
         const key = chord ? { key: chord.event.key, modifiers: chord.event.modifiers || 0 } : String(c.key);
         let r;
         for (let i = 0; i < times; i++) {
-          r = await inPage(i ? await chrome.tabs.get(t.id) : t, pageAct, ["press", i ? null : c.selector || null, key]);
+          r = await inPage(await inFrame(i ? await chrome.tabs.get(t.id) : t, c.frame), pageAct, ["press", i ? null : c.selector || null, key]);
           if (!r || r.ok === false) return r;
         }
         return times > 1 ? { ...r, times } : r;
@@ -2083,7 +2113,8 @@ export function makeCtl(deps) {
       const end = Date.now() + (Number(c.ms) || 10000);
       const wantGone = c.gone === true;
       for (;;) {
-        const found = await inPage(await chrome.tabs.get(t.id), pageHas, [c.selector || null, c.text === undefined ? null : String(c.text)]);
+        const at = await inFrame(await chrome.tabs.get(t.id), c.frame).catch(() => null); // its frame may still be on the way
+        const found = !at ? false : await inPage(at, pageHas, [c.selector || null, c.text === undefined ? null : String(c.text)]);
         if (found && found.ok === false && (found.needsPageAccess || found.badSelector)) return found;
         // A page that gave no answer (moving on, frozen) says neither "there" nor "gone".
         if (typeof found === "boolean" && found !== wantGone) return { ok: true, found: found === true };
@@ -2124,7 +2155,7 @@ export function makeCtl(deps) {
     fill: async (c) => {
       need(c, "selector");
       needGiven(c, "value");
-      return inPage(await resolveTab(c.tab), pageFill, [c.selector, c.value]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageFill, [c.selector, c.value]);
     },
     drag: async (c) => {
       const from = point(c.from);

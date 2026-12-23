@@ -1,14 +1,14 @@
 import { discardTab } from "./discard.js";
 import { volumeLevel, volumeInPage } from "./volume.js";
 import { mediaSite, hasSignIn } from "./mediasite.js";
-import { cleanSteps, replaySteps, macroName, macroError, schedulePlan, MACRO_MAX_STEPS } from "./macro.js";
+import { cleanSteps, replaySteps, macroName, macroError, exportSteps, schedulePlan, MACRO_MAX_STEPS } from "./macro.js";
 import { needsRoute, withRoute } from "./netroute.js";
 import { cpuLimitValue, cpuPlan, cpuChanges, hostOf as siteOf } from "./cpulimit.js";
-import { WATCH_MAX, dueWatches, makeWatch, afterCheck } from "./watch.js";
+import { WATCH_MAX, dueWatches, makeWatch, afterCheck, watchPeriod, watchMinutes } from "./watch.js";
 import { STREAM_PATTERNS, addStream, streamCandidates } from "./streams.js";
 import {
   DEFAULTS, effectiveDelaySec, freezeReason, hostOf, isAllowlisted, keepReason, lightSiteMatches, menuInkOfTheme, schemeOfTheme, tabsToFreeze, nextFreezeDue, holdForLoading,
-  sleepPlan, tabsToSleep, tabsToWake, tempOf, MAX_TEMP, trimPlan, trimWaiting, restoredToSleep,
+  sleepPlan, tabsToSleep, tabsToWake, tempOf, MAX_TEMP, trimPlan, trimWaiting, restoredToSleep, untitled,
 } from "./rules.js";
 import { DOWNLOAD_DEFAULTS, OWN_DEFAULTS, isBrowserDownloadsPage, isTorrent, routedFilename, splitPath, stayReason } from "./download-rules.js";
 import { showDownloadCard } from "./dl-card.js";
@@ -892,7 +892,7 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
     await new Promise((r) => setTimeout(r, 300));
     const t = await chrome.tabs.get(d.tabId).catch(() => null);
     if (t && restoredToSleep(t, await settings(), browserStartAt, { awakeTabs: await awakeTabs() })) {
-      discardTab(d.tabId).catch(() => {});
+      sleepWithTitle(t).catch(() => {});
       return;
     }
     // A tab of this run (opened by the person): the usual rules below.
@@ -976,7 +976,32 @@ async function sleepRestored() {
     if (i >= 0 && !t.active && !ofThisRun) loadQueue.splice(i, 1), saveQueue();
     if (!restoredToSleep(t, s, browserStartAt, ctx)) continue;
     if (await inCall(t.id)) continue;
-    discardTab(t.id).catch(() => {});
+    sleepWithTitle(t).catch(() => {});
+  }
+}
+// A restored tab that already began to load has no title yet, only its address, and asleep it would
+// keep that: its title is waited for, at most 3 s, and then it is looked at once more.
+const awaitingTitle = new Set();
+const titleAsked = new Set();
+async function sleepWithTitle(tab) {
+  if (awaitingTitle.has(tab.id)) return;
+  awaitingTitle.add(tab.id);
+  try {
+    let t = tab;
+    for (let i = 0; i < 12 && untitled(t); i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      t = await chrome.tabs.get(tab.id);
+    }
+    // Not begun at all, and the browser does not come back to it: loaded once for its title, and
+    // onCommitted brings it back here.
+    if (untitled(t) && t.status === "unloaded" && !t.discarded && !titleAsked.has(t.id)) {
+      titleAsked.add(t.id);
+      return void (await chrome.tabs.reload(t.id));
+    }
+    if (t !== tab && !restoredToSleep(t, await settings(), browserStartAt, { awakeTabs: await awakeTabs() })) return;
+    await discardTab(t.id);
+  } finally {
+    awaitingTitle.delete(tab.id);
   }
 }
 // A browser start, known by its session storage being empty (onStartup does not reach every
@@ -1492,9 +1517,15 @@ async function mediaCookies(url, incognito = false) {
 // page's frame, so a website could load it with any address; the media requests that come from
 // inside a tab are honoured only with a ticket our own right-click menu got for that very tab and
 // address. Requests from our own pages outside tabs (Settings) need none.
+const sameHost = (a, b) => { try { return new URL(a).hostname === new URL(b).hostname; } catch { return false; } };
+/** The save sheet opened in a tab from outside its page (the toolbar menu, the browser's menu). */
+async function mediaSheetOpen(tabId) {
+  const sent = () => chrome.tabs.sendMessage(tabId, { type: "media-sheet-open" }, { frameId: 0 }).then(() => true, (e) => !/Receiving end|Could not establish/i.test(String(e?.message || e)));
+  return (await sent()) ? { ok: true } : { ok: false, error: "This page was open before Gamblium started: reload it, then try again." };
+}
 const mediaTickets = new Map(); // ticket -> { tabId, url, until }
 function mediaTicket(sender, url) {
-  if (!sender?.tab?.id || !/^https?:/.test(url) || (sender.url && sender.url !== url && sender.tab.url !== url)) return { ok: false, error: "no ticket for this page" };
+  if (!sender?.tab?.id || !/^https?:/.test(url) || !sameHost(url, sender.tab.url)) return { ok: false, error: "no ticket for this page" };
   const ticket = crypto.randomUUID();
   const now = Date.now();
   for (const [k, v] of mediaTickets) if (v.until < now) mediaTickets.delete(k);
@@ -1615,7 +1646,7 @@ async function mediaGet(msg, sender) {
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     return kept(await native({ type: "media-get", ...(await streamRequest(msg, stream, tab)), quality: q, lyrics: false }));
   }
-  return kept(await native({ type: "media-get", ...(await mediaWithLogin(msg, incognito)), quality: q, lyrics: !!msg.lyrics }));
+  return kept(await native({ type: "media-get", ...(await mediaWithLogin(msg, incognito)), quality: q, item: Number(msg.item) || 1, lyrics: !!msg.lyrics }));
 }
 async function mediaForget(site) {
   const all = await mediaAlways(); delete all[site];
@@ -1629,18 +1660,26 @@ async function mediaForget(site) {
 const macroRec = async () => (await chrome.storage.session.get({ macroRec: null })).macroRec;
 const macroList = async () => (await chrome.storage.local.get({ macros: [] })).macros || [];
 
-async function macroInject(tabId) {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["content/recorder.js"] }).catch(() => {});
+async function macroInject(tabId, frameId) {
+  const target = frameId === undefined ? { tabId, allFrames: true } : { tabId, frameIds: [frameId] };
+  await chrome.scripting.executeScript({ target, files: ["content/recorder.js"], injectImmediately: true }).catch(() => {});
 }
+/** The tabs of a recording in the order they came: the first, then those opened from them. */
+const macroTabs = (rec) => rec?.tabs || (rec ? [{ id: rec.tabId }] : []);
+const macroBadge = (tabId, on) => {
+  chrome.action.setBadgeText({ tabId, text: on ? "REC" : "" }).catch(() => {});
+  if (on) chrome.action.setBadgeBackgroundColor({ tabId, color: "#c23b3b" }).catch(() => {});
+};
 
 async function macroRecordStart(tabId) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab || !/^https?:/.test(tab.url || "")) return { ok: false, error: "Recording works on web pages: open the page to start from first." };
-  await chrome.storage.session.set({ macroRec: { tabId, steps: [{ op: "navigate", url: tab.url, at: Date.now() }], startedAt: Date.now() } });
+  const web = /^https?:/.test(tab?.url || "");
+  // From New Tab: the first page opened in this tab is step 1 (owner, Dec 23 2026).
+  if (!tab || (!web && !/^(chrome:\/\/newtab|about:blank)/.test(tab.url || "") && !String(tab.url || "").startsWith(chrome.runtime.getURL("newtab/")))) return { ok: false, error: "Recording works on web pages: open the page to start from, or a new tab, first." };
+  await chrome.storage.session.set({ macroRec: { tabId, tabs: [{ id: tabId }], now: 0, missed: [], steps: web ? [{ op: "navigate", url: tab.url, at: Date.now() }] : [], startedAt: Date.now() } });
   await macroInject(tabId);
-  chrome.action.setBadgeText({ tabId, text: "REC" }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ tabId, color: "#c23b3b" }).catch(() => {});
-  return { ok: true, tabId };
+  macroBadge(tabId, true);
+  return { ok: true, tabId, ...(web ? {} : { waiting: true }) };
 }
 
 const macroRecordStop = () => macroInOrder(macroRecordStopNow);
@@ -1648,9 +1687,9 @@ async function macroRecordStopNow() {
   const rec = await macroRec();
   if (!rec) return { ok: false, error: "Nothing is being recorded." };
   await chrome.storage.session.remove("macroRec");
-  chrome.action.setBadgeText({ tabId: rec.tabId, text: "" }).catch(() => {});
+  for (const t of macroTabs(rec)) macroBadge(t.id, false);
   const steps = cleanSteps(rec.steps);
-  return { ok: true, steps, name: macroName(steps) };
+  return { ok: true, steps, name: macroName(steps), missed: rec.missed || [] };
 }
 
 // One change at a time: two quick steps both read the same list, and the second dropped the first.
@@ -1663,30 +1702,75 @@ function macroInOrder(fn) {
 const macroStep = (sender, step) => macroInOrder(() => macroStepNow(sender, step));
 async function macroStepNow(sender, step) {
   const rec = await macroRec();
-  if (!rec || sender?.tab?.id !== rec.tabId || !step || typeof step.op !== "string") return { ok: false };
+  const n = macroTabs(rec).findIndex((t) => t.id === sender?.tab?.id);
+  if (!rec || n < 0 || !step || typeof step.op !== "string") return { ok: false };
+  // Something the person did that no step can hold: said in the recording bar, never silently lost.
+  if (step.op === "missed") {
+    const why = String(step.why || "").slice(0, 40);
+    if (!(rec.missed || []).includes(why)) await chrome.storage.session.set({ macroRec: { ...rec, missed: [...(rec.missed || []), why] } });
+    return { ok: true, missed: true };
+  }
+  macroGoTo(rec, n, step.at);
   if (rec.steps.length >= MACRO_MAX_STEPS * 3) return { ok: false, error: "too many steps" };
   rec.steps.push(step);
   await chrome.storage.session.set({ macroRec: rec });
   return { ok: true, count: cleanSteps(rec.steps).length };
 }
 
+/** The steps from here on happen in the recording's tab n. */
+function macroGoTo(rec, n, at) {
+  if (n === (rec.now || 0)) return;
+  const url = n ? macroTabs(rec)[n].url : "";
+  rec.steps.push({ op: "tab", n, ...(url ? { url } : {}), at });
+  rec.now = n;
+}
+
 // While recording: the recorder comes back after each page load, and an address typed by the
 // person (not a click) becomes a navigate step.
 chrome.webNavigation.onCommitted.addListener((d) => {
-  if (d.frameId === 0) void macroInOrder(() => macroNavigated(d)).catch(() => {});
+  void macroInOrder(() => macroNavigated(d)).catch(() => {});
 });
+// A tab opened from a recorded one is recorded too.
+chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => void macroInOrder(async () => {
+  const rec = await macroRec();
+  if (!rec || !macroTabs(rec).some((t) => t.id === d.sourceTabId) || macroTabs(rec).some((t) => t.id === d.tabId)) return;
+  rec.tabs = [...macroTabs(rec), { id: d.tabId, url: /^https?:/.test(d.url) ? d.url : "" }];
+  await chrome.storage.session.set({ macroRec: rec });
+  macroBadge(d.tabId, true);
+  await macroInject(d.tabId);
+}).catch(() => {}));
+// A tab the person opens while recording (Ctrl+T, middle click) belongs to it once it shows a page.
+chrome.tabs.onCreated.addListener((t) => void macroInOrder(async () => {
+  const rec = await macroRec();
+  if (!rec || macroTabs(rec).some((x) => x.id === t.id)) return;
+  const first = await chrome.tabs.get(rec.tabId).catch(() => null);
+  if (first && first.windowId === t.windowId) await chrome.storage.session.set({ macroRec: { ...rec, born: [...(rec.born || []), t.id] } });
+}).catch(() => {}));
 async function macroNavigated(d) {
   const rec = await macroRec();
-  if (!rec || d.tabId !== rec.tabId) return;
-  if (["typed", "auto_bookmark", "generated", "keyword"].includes(d.transitionType) && /^https?:/.test(d.url)) {
-    rec.steps.push({ op: "navigate", url: d.url, at: Date.now() });
+  let n = macroTabs(rec).findIndex((t) => t.id === d.tabId);
+  if (rec && n < 0 && d.frameId === 0 && rec.born?.includes(d.tabId) && /^https?:/.test(d.url)) {
+    rec.tabs = [...macroTabs(rec), { id: d.tabId, url: d.url }];
+    n = rec.tabs.length - 1;
+    if ((await chrome.tabs.get(d.tabId).catch(() => null))?.active) macroGoTo(rec, n, Date.now());
+    await chrome.storage.session.set({ macroRec: rec });
+    macroBadge(d.tabId, true);
+    return macroInject(d.tabId);
+  }
+  if (!rec || n < 0) return;
+  // The new page's recorder goes in as it starts: a click before it has finished loading counts.
+  await macroInject(d.tabId, d.frameId);
+  if (d.frameId !== 0) return;
+  macroBadge(d.tabId, true); // a navigation clears a tab's badge
+  if (!rec.steps.length ? n === 0 : n === (rec.now || 0) && ["typed", "auto_bookmark", "generated", "keyword"].includes(d.transitionType)) {
+    if (/^https?:/.test(d.url)) rec.steps.push({ op: "navigate", url: d.url, at: Date.now() });
     await chrome.storage.session.set({ macroRec: rec });
   }
 }
+// Once more when it has loaded (harmless where it already is): a frame that came in between.
 chrome.webNavigation.onCompleted.addListener(async (d) => {
   if (d.frameId !== 0) return;
-  const rec = await macroRec();
-  if (rec && d.tabId === rec.tabId) macroInject(d.tabId);
+  if (macroTabs(await macroRec()).some((t) => t.id === d.tabId)) macroInject(d.tabId);
 });
 
 /** Changes the saved list from what is stored now, one change at a time: `fn(list)` edits it (or
@@ -1713,6 +1797,38 @@ async function macroSave(name, steps, id) {
   return { ok: true, id: savedId };
 }
 
+// A tab nobody looks at draws nothing, and pages such as Gmail wait for that before they go on
+// (owner, Dec 23 2026: "Back to Inbox" never came). For the length of a replay its tab is treated
+// as looked at; where that is not possible the replay goes on without it.
+async function macroAsSeen(tabId) {
+  const { launchFreeze } = await chrome.storage.local.get({ launchFreeze: null });
+  if (!chrome.debugger || launchFreeze !== true) return;
+  const target = { tabId };
+  try {
+    await chrome.debugger.attach(target, "1.3");
+    await chrome.debugger.sendCommand(target, "Emulation.setFocusEmulationEnabled", { enabled: true });
+  } catch { /* developer tools are open there, or the tab is gone */ }
+}
+/** "Tell me when it changes": the text of the page the run ended on, against the run before. */
+async function macroCompare(id, tabId) {
+  const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => (document.querySelector("main, [role=main]") || document.body).innerText.slice(0, 200000) }).catch(() => []);
+  if (!r || typeof r.result !== "string") return;
+  let said = null;
+  await macroEdit((all) => {
+    const m = all.find((x) => x.id === id);
+    if (!m) return;
+    const after = afterCheck({ hash: null, text: "", ...(m.seen || {}) }, { text: r.result }, Date.now()).watch;
+    if (m.seen && after.hash !== m.seen.hash) said = { name: m.name, change: after.change };
+    m.seen = { hash: after.hash, text: after.text };
+  });
+  if (said) chrome.notifications?.create(`macro:${id}`, { type: "basic", iconUrl: "ui/icons/icon-128.png", title: `Changed: ${said.name}`, message: said.change?.after ? `Now: ${said.change.after}` : "The page this macro ends on has changed.", priority: 1 }).catch?.(() => {});
+}
+chrome.notifications?.onClicked.addListener((nid) => {
+  if (!nid.startsWith("macro:")) return;
+  chrome.tabs.create({ url: chrome.runtime.getURL("ui/macros.html") }).catch(() => {});
+  chrome.notifications.clear(nid).catch(() => {});
+});
+
 // A replay: in a new tab, one step at a time through the agent command path (ctl), so the page
 // can show which step runs; it stops at the first that fails and says which.
 const macroRunning = new Set();
@@ -1729,19 +1845,43 @@ async function macroRunNow(id, how) {
   const m = (await macroList()).find((x) => x.id === id);
   if (!m) return { ok: false, error: "No such macro." };
   const steps = replaySteps(m.steps);
-  const tab = await chrome.tabs.create({ url: "about:blank", active: how === "person" });
+  // Behind what the person is doing; the Macros page shows its steps and leads to the tab.
+  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  await macroAsSeen(tab.id);
   const state = { id, tab: tab.id, total: m.steps.length, done: 0, at: Date.now(), state: "running", error: null };
   const show = () => chrome.storage.session.set({ macroRun: state }).catch(() => {});
   // The result goes to the macro as it is saved now; one deleted meanwhile stays deleted.
   const ended = async (lastResult) => {
     await macroEdit((all) => { const now = all.find((x) => x.id === id); if (now) Object.assign(now, { lastRun: Date.now(), lastResult }); });
     // Nobody watches a scheduled run: its tab goes, or one every 15 minutes piles up.
-    if (how !== "person") await chrome.tabs.remove(tab.id).catch(() => {});
+    chrome.tabs.onCreated.removeListener(onNew);
+    if (how === "scheduled" && lastResult.ok && m.schedule?.tell) await macroCompare(id, now).catch(() => {});
+    for (const t of tabs.filter(Boolean)) await chrome.debugger?.detach({ tabId: t }).catch(() => {});
+    if (how !== "person") await chrome.tabs.remove(tabs.filter(Boolean)).catch(() => {});
+  };
+  // The macro's tabs by number: 0 is the first. One that a click opens waits in `opened` until a
+  // "tab" step asks for it; where the browser blocked it, that step opens its address itself.
+  const tabs = [tab.id];
+  const opened = [];
+  const onNew = (t) => { if (tabs.includes(t.openerTabId)) opened.push(t.id); };
+  chrome.tabs.onCreated.addListener(onNew);
+  let now = tab.id;
+  const toTab = async (st) => {
+    const n = Number(st.n) || 0;
+    for (let i = 0; i < 12 && !tabs[n] && !opened.length; i++) await new Promise((r) => setTimeout(r, 250));
+    if (!tabs[n] && opened.length) tabs[n] = opened.shift();
+    if (!tabs[n] && /^https?:/i.test(st.url || "")) tabs[n] = (await chrome.tabs.create({ url: st.url, active: false, openerTabId: now })).id;
+    if (!tabs[n]) return { ok: false, error: "the new tab did not open" };
+    if (now !== tabs[n]) {
+      now = tabs[n];
+      if (n) await macroAsSeen(now);
+    }
+    return { ok: true };
   };
   await show();
   let done = 0;
   for (const [i, st] of steps.entries()) {
-    const r = await ctl({ ...st, tab: tab.id }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+    const r = await (st.op === "tab" ? toTab(st) : ctl({ ...st, tab: now })).catch((e) => ({ ok: false, error: String(e?.message || e) }));
     if (!r || r.ok === false) {
       Object.assign(state, { state: "failed", step: done, error: r?.error || "the step failed" });
       await show();
@@ -1756,13 +1896,13 @@ async function macroRunNow(id, how) {
   return { ok: true, steps: done, tab: tab.id };
 }
 
-// Schedules: while the browser runs (chrome.alarms). every: minutes (15 or more), or daily at
+// Schedules: while the browser runs (chrome.alarms). every: minutes (1 or more), or daily at
 // "HH:MM". Scheduled runs open their tab in the background.
 async function macroSchedule(id, schedule) {
   const plan = schedule ? schedulePlan(schedule) : null;
-  if (schedule && !plan) return { ok: false, error: "A schedule is every 15 minutes or more, or a time of day (HH:MM)." };
+  if (schedule && !plan) return { ok: false, error: "A schedule is every so many minutes (1 or more), or a time of day (HH:MM)." };
   let found = false;
-  await macroEdit((all) => { const m = all.find((x) => x.id === id); if (m) { m.schedule = plan?.schedule ?? null; found = true; } });
+  await macroEdit((all) => { const m = all.find((x) => x.id === id); if (m) { m.schedule = plan ? { ...plan.schedule, ...(schedule.tell ? { tell: true } : {}) } : null; delete m.seen; found = true; } });
   if (!found) return { ok: false, error: "No such macro." };
   await chrome.alarms.clear(`macro:${id}`);
   if (plan) await chrome.alarms.create(`macro:${id}`, plan.alarm);
@@ -1957,7 +2097,16 @@ async function watchAdd(input) {
   return { ok: true, id: made.watch.id };
 }
 
-chrome.alarms.get(WATCH_ALARM).then((a) => { if (!a) chrome.alarms.create(WATCH_ALARM, { periodInMinutes: 5 }); }).catch(() => {});
+// Looked at as often as the most eager watch asks, every 5 minutes at most otherwise; not at all
+// while nothing is watched.
+async function watchAlarm() {
+  const period = watchPeriod(await watchList());
+  const have = await chrome.alarms.get(WATCH_ALARM);
+  if (!period) return void (have && (await chrome.alarms.clear(WATCH_ALARM)));
+  if (have?.periodInMinutes !== period) await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: period });
+}
+watchAlarm().catch(() => {});
+chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.watches) watchAlarm().catch(() => {}); });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === WATCH_ALARM) watchCheck().catch(() => {}); });
 chrome.notifications?.onClicked.addListener((nid) => {
   if (!nid.startsWith("watch:")) return;
@@ -3015,7 +3164,7 @@ const NATIVE_HOST = "com.gamblium.host";
 const NATIVE_TYPES = new Set([
   "closed-all", "open-in-main", "lyrics-style-get", "lyrics-style-set", "lyrics-knob-upload",
   "session-fork", "fork-cookies", "fork-done", "fork-ask", "fork-ask-done", "cli-view",
-  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "cpu-cap", "media-info", "media-get", "media-logins", "media-login-forget", "link-rules", "link-rule-remove", "audit", "scan", "cve",
+  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "cpu-cap", "media-info", "media-get", "media-logins", "media-login-forget", "toolbar-icons", "link-rules", "link-rule-remove", "audit", "scan", "cve",
 ]);
 
 // What the helper fetches goes out the way the browser does (netroute.js): through the VPN or the
@@ -3597,6 +3746,8 @@ function createMenus() {
     chrome.contextMenus.create({ id: "awake-site", type: "checkbox", title: "Always keep this site awake", contexts });
     chrome.contextMenus.create({ id: "awake-sep", type: "separator", contexts });
     for (const m of MENU) chrome.contextMenus.create({ id: m.id, title: m.title, contexts });
+    // A player in a frame (Dailymotion, embedded videos): our own menu is not in there.
+    chrome.contextMenus.create({ id: "video-save", title: "Download video…", contexts: ["video", "frame"], documentUrlPatterns: ["*://*/*"] });
     // Shown only on magnet links and links to .torrent files.
     chrome.contextMenus.create({ id: "torrent", title: "Download this torrent with Gamblium", contexts: ["link"], targetUrlPatterns: ["magnet:*", "*://*/*.torrent", "*://*/*.torrent?*"] });
   });
@@ -3623,6 +3774,7 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab && info.menuItemId === "awake-tab") return void awakeSet({ tabId: tab.id, tab: !!info.checked });
   if (tab && info.menuItemId === "awake-site") return void awakeSet({ tabId: tab.id, site: !!info.checked });
+  if (tab && info.menuItemId === "video-save") return void mediaSheetOpen(tab.id);
   if (info.menuItemId === "torrent") {
     // Private windows never hand anything to our downloader (it keeps a list on disk).
     if (!isTorrent(info.linkUrl) || (tab && tab.incognito)) return;
@@ -4131,15 +4283,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "macro-step" ? macroStep(_sender, msg.step)
     : msg.type === "macro-record-start" ? macroRecordStart(Number(msg.tabId ?? _sender?.tab?.id))
     : msg.type === "macro-record-stop" ? macroRecordStop()
-    : msg.type === "macro-record-state" ? macroRec().then((r) => ({ ok: true, recording: !!r, tabId: r?.tabId ?? null, steps: r ? cleanSteps(r.steps).length : 0 }))
+    : msg.type === "macro-record-state" ? macroRec().then((r) => ({ ok: true, recording: !!r, tabId: r?.tabId ?? null, steps: r ? cleanSteps(r.steps).length : 0, missed: r?.missed || [] }))
     : msg.type === "macro-save" ? macroSave(msg.name, msg.steps, msg.id)
     : msg.type === "macro-list" ? macroList().then((macros) => ({ ok: true, macros }))
     : msg.type === "macro-delete" ? macroEdit((all) => all.filter((m) => m.id !== msg.id)).then(() => chrome.alarms.clear(`macro:${msg.id}`)).then(() => ({ ok: true }))
     : msg.type === "macro-run" ? macroRun(String(msg.id || ""))
     : msg.type === "macro-run-state" ? chrome.storage.session.get({ macroRun: null }).then((r) => ({ ok: true, run: r.macroRun }))
     : msg.type === "macro-schedule" ? macroSchedule(String(msg.id || ""), msg.schedule || null)
-    : msg.type === "macro-export" ? macroList().then((all) => { const m = all.find((x) => x.id === msg.id); return m ? { ok: true, name: m.name, json: JSON.stringify({ steps: replaySteps(m.steps) }, null, 2) } : { ok: false, error: "No such macro." }; })
+    : msg.type === "macro-export" ? macroList().then((all) => { const m = all.find((x) => x.id === msg.id); const x = m && exportSteps(m.steps); return m ? (x.error ? { ok: false, error: x.error } : { ok: true, name: m.name, json: JSON.stringify({ steps: x.steps }, null, 2) }) : { ok: false, error: "No such macro." }; })
     : msg.type === "commandbar-ticket" ? Promise.resolve(commandBarAllowed(msg.ticket, _sender))
+    : msg.type === "media-sheet" ? mediaSheetOpen(Number(msg.tabId))
     : msg.type === "media-ticket" ? Promise.resolve(mediaTicket(_sender, String(msg.url || "")))
     : msg.type === "media-login-state" || msg.type === "media-info" || msg.type === "media-get" ? mediaAllowed(msg, _sender).then((ok) => !ok ? { ok: false, error: "Open this from Gamblium's right-click menu on the video." }
         : msg.type === "media-login-state" ? mediaLoginState(String(msg.url || ""), _sender)
@@ -4155,7 +4308,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "watch-list" ? watchList().then((watches) => ({ ok: true, watches }))
     : msg.type === "watch-check" ? watchCheck(msg.id ? [String(msg.id)] : undefined)
     : msg.type === "watch-remove" ? watchEdit((ws) => ws.filter((w) => w.id !== msg.id)).then(() => ({ ok: true }))
-    : msg.type === "watch-set" ? watchEdit((ws) => ws.map((w) => (w.id !== msg.id ? w : { ...w, ...(msg.every ? { every: Number(msg.every) } : {}), ...(typeof msg.paused === "boolean" ? { paused: msg.paused } : {}), ...(msg.seen ? { unseen: false } : {}) }))).then(() => ({ ok: true }))
+    : msg.type === "watch-set" ? watchEdit((ws) => ws.map((w) => (w.id !== msg.id ? w : { ...w, ...(msg.every ? { every: watchMinutes(msg.every) } : {}), ...(typeof msg.paused === "boolean" ? { paused: msg.paused } : {}), ...(msg.seen ? { unseen: false } : {}) }))).then(() => ({ ok: true }))
     : msg.type === "split-last" ? frontTab(msg.windowId).then((t) => (t ? splitWith(t) : { ok: false, error: "no tab" }))
     : msg.type === "unsplit" ? frontTab(msg.windowId).then((t) => (t ? unsplitTab(t) : { ok: true }))
     : msg.type === "floating-lyrics-now" ? Promise.resolve({ ok: true, tabId: lyricsNow ? lyricsNow.tabId : null })

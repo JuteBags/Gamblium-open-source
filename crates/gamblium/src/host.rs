@@ -768,6 +768,18 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
                 .ok_or("no download folder")?;
             crate::media::start(req, &download_profile(browser_pid), &folder)
         }
+        // Other extensions' icons on this profile's toolbar (launch.rs ensure_pinned): read, or set
+        // with `on`; the launcher acts on it at the next start.
+        "toolbar-icons" => {
+            let dir = profile_of(browser_pid).map(std::path::PathBuf::from).ok_or("no profile folder")?;
+            let file = dir.join(crate::launch::SHOW_ICONS_FILE);
+            match req["on"].as_bool() {
+                Some(true) => std::fs::write(&file, "").map_err(|e| e.to_string())?,
+                Some(false) if file.is_file() => std::fs::remove_file(&file).map_err(|e| e.to_string())?,
+                _ => {}
+            }
+            Ok(json!({ "on": file.is_file() }))
+        }
         "media-logins" => Ok(json!({ "sites": crate::media::login_sites() })),
         "media-login-forget" => Ok(json!({ "forgotten": crate::media::login_forget(text(req, "site")?) })),
         // Accounts and saved-login sites of the other browsers on this computer (never a password).

@@ -80,6 +80,30 @@ Every bug found while reading the whole codebase, old and new code alike.
 | New Tab: "Recent sessions" was an empty box while it loaded, and claimed "No sessions" when it could not read them | Fixed |
 | Pen-test list gave no sign that it was showing one endpoint only | Fixed |
 
+## Macros, watching and the menu (after the owner's recording and issues #35 to #37)
+
+| What was wrong | State |
+| --- | --- |
+| A replay stopped at "Back to Inbox" in Gmail once its tab was not in front: a hidden tab draws nothing, and the page waited for that | Tested, and shown to fail without the fix |
+| A replay took over the screen; it now runs in a tab behind the one in use | Tested |
+| Recording could not start from a new tab, and a tab opened by the person was not followed | Tested |
+| #36: text in rich editors, buttons inside components, frames, new tabs and clicks on a page still loading were lost, and the replay still said it worked | Tested |
+| Schedules started at 15 minutes and the page watcher offered four fixed rates; both now take any number of minutes from 1, and a scheduled macro can tell when the page it ends on changes | Tested |
+| The page watcher woke every 5 minutes with nothing to watch | Fixed |
+| #35: video players with their own right-click menu hid "Download video"; it is now on the first right-click, in the toolbar menu and in Save and share | Tested |
+| A post with several videos (X) showed no qualities to choose | Tested on a real post |
+| #37: the phone page did not say what to do when Windows' firewall blocks the phone | Fixed |
+| "Send to phone" was hidden two levels deep; it is now in the menu, the side list and Settings | Fixed |
+| Other extensions' icons filled the toolbar; only Gamblium's button and the puzzle piece stay (Settings, Appearance brings them back) | Tested |
+| The first tab brought back at a start could keep its address for a title | Tested |
+
+## Tools
+
+| What was wrong | State |
+| --- | --- |
+| Four checks opened real windows; now they run with no window | Fixed |
+| `tools/pages-smoke.mjs` still expected an older Sessions page and stopped there, so Downloads, Settings and the menu were not being checked | Tested |
+
 ## Documentation
 
 | What was wrong | State |
@@ -90,6 +114,8 @@ Every bug found while reading the whole codebase, old and new code alike.
 
 ## Known, left for later
 
+- PDF: new letters in bold Bahnschrift are written in a look-alike (Windows ships it as one variable file, with no separate bold).
+- A page that is only complete after its scripts ran is read by the page watcher as the site sends it; a scheduled macro reads it as shown.
 - A torrent with a slow web address waits before its peers take over; multi-file torrents and magnet links use peers only.
 - Sites' partitioned cookies are not handed to the downloader.
 - Two different streams with the same tab title are offered under the same file name.

@@ -28,7 +28,7 @@ async function evalIn(url, expression) {
 }
 
 try {
-  let r = spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT)], { encoding: 'utf8' });
+  let r = spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--', '--headless=new'], { encoding: 'utf8' });
   check('first start says it switched private windows on', /private windows: the Gamblium extension is now allowed/.test(r.stdout), (r.stdout.match(/private windows:.*/) || [''])[0].slice(0, 160));
   check('the profile remembers it', existsSync(join(profile, 'gamblium-private-access')));
   let up = false;
@@ -37,7 +37,7 @@ try {
   check('the browser itself reports private access as on', JSON.parse(info || '{}').on === true, info);
   spawnSync(exe, ['close', '--user-data-dir', profile], { encoding: 'utf8' });
   await sleep(2000);
-  r = spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT)], { encoding: 'utf8' });
+  r = spawnSync(exe, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--', '--headless=new'], { encoding: 'utf8' });
   check('the second start does not do it again', !/private windows:/.test(r.stdout));
 } catch (e) {
   check('the run finished', false, String(e?.stack ?? e).slice(0, 300));
