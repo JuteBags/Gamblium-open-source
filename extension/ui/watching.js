@@ -1,9 +1,28 @@
 // Watching: the page watcher's list (../watch.js, background.js watch*). Each watch with what
 // changed last (the old words struck, the new ones green), how often it is checked, Check now,
 // Pause and Remove. Opened from a change's notification (with #<id>), the command bar or the menu.
-import { $, send, el } from './page.js';
+import { $, send, el, say } from './page.js';
 import { fmtAgo } from './pages-logic.js';
 import { WATCH_EVERY } from '../watch.js';
+import { webAddress } from '../webaddress.js';
+import { demoVideo } from './demo.js';
+
+$('addForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = webAddress($('addUrl').value);
+  if (!url) return say($('said'), 'bad', 'That is not a web address. Try one like example.com/news.');
+  const b = $('addBtn');
+  b.disabled = true;
+  b.textContent = 'Reading it…';
+  const r = await send({ type: 'watch-add', url, every: Number($('addEvery').value) });
+  b.disabled = false;
+  b.textContent = 'Watch';
+  if (r?.ok === false) return say($('said'), 'bad', `Not watched: ${r.error || 'the page could not be read'}.`);
+  $('addUrl').value = '';
+  say($('said'), 'ok', r?.already ? 'You watch that page already.' : 'Watching. You get a notification when it changes, while Gamblium is open.');
+  load();
+});
+demoVideo();
 
 const focus = location.hash.slice(1);
 

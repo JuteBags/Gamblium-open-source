@@ -109,7 +109,7 @@ try {
   // ---- Tabs and memory ----
   const dash = await open("ui/dashboard.html?raw");
   await sleep(7500); // two readings, so processor use is known
-  const tabsShown = Number(await text(dash, "#fTabs"));
+  const tabsShown = Number((await text(dash, "#fTabs")).match(/(\d+)\s*$/)?.[1]) /* "5 of 6": one has no reading */;
   const rowCount = await dash.$$eval("#rows tr", (r) => r.length);
   check("dashboard counts the open tabs", tabsShown >= 5 && rowCount === tabsShown, `${tabsShown} tabs, ${rowCount} rows`);
   check("dashboard shows memory and processor totals", /MB|GB/.test(await text(dash, "#fMem")) && /%/.test(await text(dash, "#fCpu")), `${await text(dash, "#fMem")}, ${await text(dash, "#fCpu")}`);

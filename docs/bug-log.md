@@ -107,6 +107,17 @@ Every bug found while reading the whole codebase, old and new code alike.
 | Tick boxes and sliders were the browser's grey ones; filters not chosen looked like buttons; scrollbars were bright on dark | Fixed |
 | Macros, Phone and Sessions had smaller titles than the other pages; the menu's Zoom row was 6 pixels off | Fixed |
 
+## Getting started with macros, watching and the phone (after 1.4.1)
+
+| What was wrong | State |
+| --- | --- |
+| A recording could be started and stopped only from the toolbar menu; Macros has a Record button now, and the recorded page a bar with Stop | Tested |
+| A watch could only be started by right-clicking the page; Watching takes an address and a rate now | Tested |
+| After saving a schedule, a new name or steps, the form stayed open | Tested (`tools/make-demos.mjs` stops if it does) |
+| "What changed" ran words together ("pages₹2,499Add to basket") and cut words in half | Tested; watches made before are not told of a change that is only this |
+| Phone and laptop had to share a Wi-Fi; the laptop can make its own | The page is tested; switching it on, and joining with a real phone, are not yet |
+| When Windows' firewall blocked the phone there were only instructions; a button asks Windows now | The button is not yet tried: Windows' question is for a person |
+
 ## Tools
 
 | What was wrong | State |

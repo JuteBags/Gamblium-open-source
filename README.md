@@ -111,10 +111,20 @@ checksum, and shows **Restart to update** in its menu; your windows and tabs com
 - **Gamblium PDF**: read, edit text in place, sign, fill forms, redact for good, merge, reorder and
   lock PDFs. Nothing leaves the computer.
 - **Text from a picture**: right-click an image to read or copy its words, with Windows' own reader.
-- **Macros**: record steps on a page and replay them, also on a schedule.
+- **Macros**: record steps on a page and replay them, also on a schedule ([demo](#macros-and-watching)).
 - **Watch a page**, or one part of it, and be told when it changes.
 - **Phone drop**: scan a code to pass files, links and text between phone and computer, encrypted.
+  No shared Wi-Fi? The laptop can make its own.
 - **Volume and CPU limits per site**, split view, a pop-out player and synced lyrics.
+
+#### Macros and watching
+Type a page, press **Record**, use it once, press **Stop**. Then replay it or put it on a schedule:
+
+![A macro is recorded on a shop page, saved, replayed and scheduled](docs/design/demo-macro.gif)
+
+Type a page and how often to check it. Gamblium tells you what changed:
+
+![A page is watched every 5 minutes and its price drops](docs/design/demo-watch.gif)
 
 ### Private and quiet
 - Telemetry, P3A, usage stats and Web Discovery **off**, checked with a 10-minute network log.

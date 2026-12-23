@@ -5,6 +5,7 @@ import { cleanSteps, replaySteps, macroName, macroError, exportSteps, schedulePl
 import { needsRoute, withRoute } from "./netroute.js";
 import { cpuLimitValue, cpuPlan, cpuChanges, hostOf as siteOf } from "./cpulimit.js";
 import { WATCH_MAX, dueWatches, makeWatch, afterCheck, watchPeriod, watchMinutes } from "./watch.js";
+import { webAddress } from "./webaddress.js";
 import { STREAM_PATTERNS, addStream, streamCandidates } from "./streams.js";
 import {
   DEFAULTS, effectiveDelaySec, freezeReason, hostOf, isAllowlisted, keepReason, lightSiteMatches, menuInkOfTheme, schemeOfTheme, tabsToFreeze, nextFreezeDue, holdForLoading,
@@ -1682,12 +1683,38 @@ async function macroRecordStart(tabId) {
   return { ok: true, tabId, ...(web ? {} : { waiting: true }) };
 }
 
+/** The Macros page's Record: opens the address (or a new tab for none) and records from it on. */
+async function macroRecordOpen(text) {
+  if (await macroRec()) return { ok: false, error: "A recording is running already. Stop it first." };
+  if (!String(text || "").trim()) return macroRecordStart((await chrome.tabs.create({})).id);
+  const url = webAddress(text);
+  if (!url) return { ok: false, error: "That is not a web address. Try one like example.com." };
+  const tab = await chrome.tabs.create({ url: "about:blank" });
+  await chrome.storage.session.set({ macroRec: { tabId: tab.id, tabs: [{ id: tab.id }], now: 0, missed: [], steps: [{ op: "navigate", url, at: Date.now() }], startedAt: Date.now() } });
+  await chrome.tabs.update(tab.id, { url });
+  return { ok: true, tabId: tab.id };
+}
+/** Stop from the bar on the recorded page or from the Macros page: the steps wait there for a name. */
+async function macroRecordFinish(sender) {
+  const rec = await macroRec();
+  const fromBar = sender?.tab && !String(sender.url || "").startsWith(chrome.runtime.getURL(""));
+  if (fromBar && !macroTabs(rec).some((t) => t.id === sender.tab.id)) return { ok: false, error: "This tab is not being recorded." };
+  const r = await macroRecordStop();
+  if (r.ok === false) return r;
+  await chrome.storage.session.set({ macroDraft: { name: r.name || "New macro", steps: r.steps, missed: r.missed } });
+  if (fromBar) await chrome.tabs.create({ url: chrome.runtime.getURL("ui/macros.html#draft"), windowId: sender.tab.windowId });
+  return { ok: true, steps: r.steps.length };
+}
+
 const macroRecordStop = () => macroInOrder(macroRecordStopNow);
 async function macroRecordStopNow() {
   const rec = await macroRec();
   if (!rec) return { ok: false, error: "Nothing is being recorded." };
   await chrome.storage.session.remove("macroRec");
-  for (const t of macroTabs(rec)) macroBadge(t.id, false);
+  for (const t of macroTabs(rec)) {
+    macroBadge(t.id, false);
+    chrome.tabs.sendMessage(t.id, { type: "macro-bar-off" }).catch(() => {});
+  }
   const steps = cleanSteps(rec.steps);
   return { ok: true, steps, name: macroName(steps), missed: rec.missed || [] };
 }
@@ -1704,6 +1731,7 @@ async function macroStepNow(sender, step) {
   const rec = await macroRec();
   const n = macroTabs(rec).findIndex((t) => t.id === sender?.tab?.id);
   if (!rec || n < 0 || !step || typeof step.op !== "string") return { ok: false };
+  if (step.op === "count") return { ok: true, count: cleanSteps(rec.steps).length }; // the bar on a new page asks
   // Something the person did that no step can hold: said in the recording bar, never silently lost.
   if (step.op === "missed") {
     const why = String(step.why || "").slice(0, 40);
@@ -2065,6 +2093,11 @@ async function watchCheckNow(ids) {
     const hit = results.find(([id]) => id === w.id);
     if (!hit) return w;
     const r = afterCheck(w, hit[1], Date.now());
+    if (r.watch.named === false && !hit[1].error) {
+      delete r.watch.named;
+      const title = String(hit[1].title || "").replace(/\s+/g, " ").trim();
+      if (title) r.watch.label = title.slice(0, 120);
+    }
     if (r.changed) changed.push(r.watch);
     return r.watch;
   }));
@@ -2085,6 +2118,7 @@ async function watchAdd(input) {
   if (all.some((w) => w.url === input.url && (w.selector || "") === (input.selector || ""))) return { ok: true, already: true };
   const made = makeWatch(input, Date.now(), Math.random().toString(36).slice(2, 10));
   if (made.error) return { ok: false, error: made.error };
+  if (!input.label) made.watch.named = false; // the page's own title, once it is read
   await watchEdit((ws) => [...ws, made.watch]);
   // The first check is the baseline, now, so a part that cannot be found is said at once.
   await watchCheck([made.watch.id]);
@@ -3164,7 +3198,7 @@ const NATIVE_HOST = "com.gamblium.host";
 const NATIVE_TYPES = new Set([
   "closed-all", "open-in-main", "lyrics-style-get", "lyrics-style-set", "lyrics-knob-upload",
   "session-fork", "fork-cookies", "fork-done", "fork-ask", "fork-ask-done", "cli-view",
-  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "cpu-cap", "media-info", "media-get", "media-logins", "media-login-forget", "toolbar-icons", "link-rules", "link-rule-remove", "audit", "scan", "cve",
+  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "phone-firewall", "ocr", "cpu-cap", "media-info", "media-get", "media-logins", "media-login-forget", "toolbar-icons", "link-rules", "link-rule-remove", "audit", "scan", "cve",
 ]);
 
 // What the helper fetches goes out the way the browser does (netroute.js): through the VPN or the
@@ -4045,7 +4079,7 @@ async function menuDo(msg, sender) {
 const OUR_ORIGIN = new URL(chrome.runtime.getURL("")).origin;
 // dl-card / dl-card-do: the download card that background.js itself puts into the page.
 // peek / peek-open: Peek's own script in pages (content/peek.js) and its "Open as tab".
-const FROM_A_PAGE = new Set(["menu-open", "menu-do", "dl-card", "dl-card-do", "peek-frame", "peek-done", "peek-open", "peek-esc", "media-ticket", "macro-step"]);
+const FROM_A_PAGE = new Set(["menu-open", "menu-do", "dl-card", "dl-card-do", "peek-frame", "peek-done", "peek-open", "peek-esc", "media-ticket", "macro-step", "macro-record-finish"]);
 
 // ---- Closed tab groups (owner, Nov 14 2026) ------------------------------------------
 // The browser's own "recently closed" list has tabs and windows, not groups. So the extension
@@ -4283,6 +4317,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "macro-step" ? macroStep(_sender, msg.step)
     : msg.type === "macro-record-start" ? macroRecordStart(Number(msg.tabId ?? _sender?.tab?.id))
     : msg.type === "macro-record-stop" ? macroRecordStop()
+    : msg.type === "macro-record-open" ? macroRecordOpen(msg.url)
+    : msg.type === "macro-record-finish" ? macroRecordFinish(_sender)
     : msg.type === "macro-record-state" ? macroRec().then((r) => ({ ok: true, recording: !!r, tabId: r?.tabId ?? null, steps: r ? cleanSteps(r.steps).length : 0, missed: r?.missed || [] }))
     : msg.type === "macro-save" ? macroSave(msg.name, msg.steps, msg.id)
     : msg.type === "macro-list" ? macroList().then((macros) => ({ ok: true, macros }))

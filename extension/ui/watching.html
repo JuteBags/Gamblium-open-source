@@ -34,8 +34,23 @@
     <h1>Watching</h1>
     <p class="sub" id="line">&nbsp;</p>
   </div>
+  <section class="panel" aria-labelledby="addTitle">
+    <h2 id="addTitle">Watch a page</h2>
+    <form id="addForm" class="startform" autocomplete="off">
+      <label class="sr" for="addUrl">Page to watch</label>
+      <input type="text" id="addUrl" inputmode="url" spellcheck="false" placeholder="Page to watch, such as example.com/news">
+      <span class="every"><label for="addEvery">Every</label><input type="number" id="addEvery" class="num" min="1" max="10080" value="60"> minutes</span>
+      <button type="submit" class="primary" id="addBtn">Watch</button>
+    </form>
+    <p id="said" class="notice" role="status" hidden></p>
+    <p class="hint">To watch just one part, such as a price, right-click it on its page: More &rsaquo; Watch this part. If the page needs a click or a sign-in first, <a href="macros.html">schedule a macro</a>.</p>
+    <div class="howto">
+      <button type="button" class="quiet" id="demoBtn" aria-expanded="false" aria-controls="demo">See how it works</button>
+      <video id="demo" src="demo/watch.webm" width="960" height="600" muted playsinline controls preload="none" hidden aria-label="Demo without sound: a page is watched every 5 minutes and its price changes"></video>
+    </div>
+  </section>
   <section class="panel">
-    <p id="none" class="empty" hidden>Nothing watched yet. Right-click a page: More &rsaquo; Watch this page for changes, or right-click a part of it to watch just that.</p>
+    <p id="none" class="empty" hidden>Nothing watched yet.</p>
     <ul id="list" class="watches"></ul>
   </section>
 </main>

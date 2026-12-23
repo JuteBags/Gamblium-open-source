@@ -32,6 +32,11 @@ check('wrong token refused', (await fetch(phoneBase.replace(/\/p\/[0-9a-f]+\//, 
 const lanLaptop = link.laptopUrl.replace('127.0.0.1', link.address);
 check('laptop paths refused from the network', (await fetch(`${lanLaptop}status`)).status === 403);
 
+// This laptop's own Wi-Fi: only its state is read here. Switching it on is for a person, with a phone.
+const spot = await (await fetch(`${link.laptopUrl}hotspot`)).json();
+check('the hotspot state can be read', spot.on === false || (typeof spot.ssid === 'string' && /<svg/.test(spot.wifiSvg) && /<svg/.test(spot.pageSvg)), JSON.stringify({ on: spot.on }));
+check('and is refused from the network', (await fetch(`${lanLaptop}hotspot`)).status === 403 && (await fetch(`${lanLaptop}hotspot/on`, { method: 'POST' })).status === 403);
+
 // Phone -> laptop: a 2.5 MiB file in three sealed pieces.
 const data = randomBytes(2.5 * PIECE);
 const name = `phone-check ${Date.now()}.bin`;

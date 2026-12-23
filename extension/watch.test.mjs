@@ -48,3 +48,21 @@ test('a watch: web pages only, any rate from a minute up, the first check sets t
   assert.equal(failed.changed, false);
   assert.equal(failed.watch.hash, next.watch.hash); // a failed check keeps what was known
 });
+
+test('a watch from 1.4 is not told of a change that is only how the text is read now', () => {
+  const { v, ...w } = afterCheck(makeWatch({ url: 'https://a.b/' }, 1, 'w').watch, { text: 'Price₹5Buy' }, 2).watch;
+  const same = afterCheck(w, { text: 'Price ₹5 Buy', old: 'Price₹5Buy' }, 3);
+  assert.equal(same.changed, false);
+  assert.equal(same.watch.v, 2);
+  assert.equal(afterCheck(same.watch, { text: 'Price ₹5 Buy', old: 'Price₹5Buy' }, 4).changed, false);
+  const real = afterCheck(w, { text: 'Price ₹4 Buy', old: 'Price₹4Buy' }, 3);
+  assert.equal(real.changed, true);
+  assert.match(real.watch.change.after, /₹4/);
+});
+
+test('what changed is said in whole words', () => {
+  const t = (p) => `A long line about a book that is for sale here, hardback, ${p} Add to basket and read more about it below`;
+  const c = changeSnippet(t('₹2,499'), t('₹1,899'));
+  assert.match(c.before, /^…(for|sale|here,|that|is) .*₹2,499 Add to basket.*…$/);
+  assert.doesNotMatch(c.after, /\s…$/);
+});

@@ -15,6 +15,7 @@ mod media;
 mod logins;
 mod ocr;
 mod permit;
+mod hotspot;
 mod phone;
 mod private;
 mod procs;
@@ -1009,6 +1010,13 @@ fn main() {
             },
             "status" => println!("{}", phone::status()),
             "stop" => println!("{}", phone::stop()),
+            // Run with admin rights by phone::ask_firewall, after Windows has asked the person.
+            "firewall-allow" => {
+                if let Err(e) = phone::firewall_allow() {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
             _ => {
                 eprintln!("error: serve, start, status or stop");
                 std::process::exit(2);

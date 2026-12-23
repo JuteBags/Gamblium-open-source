@@ -3,8 +3,41 @@
 // sends each to the worker ('macro-step'); the worker keeps them only for the tab it records.
 // Password fields are noted as "sign in here", never with their value.
 (() => {
-  if (window.__gambliumRecorder) return;
-  window.__gambliumRecorder = true;
+  if (window.__gambliumRecorder) return void window.__gambliumRecorder();
+
+  // The bar on the page being recorded: that it is, how many steps, and Stop. In its own closed
+  // component, so the page's styles do not reach it and what is done in it is no step.
+  let bar = null;
+  let count = null;
+  const steps = (n) => { if (count && Number.isFinite(n)) count.textContent = `${n} step${n === 1 ? '' : 's'}`; };
+  function showBar() {
+    if (window !== window.top || bar) return;
+    bar = document.createElement('gamblium-macro-bar');
+    const root = bar.attachShadow({ mode: 'closed' });
+    const css = new CSSStyleSheet();
+    css.replaceSync(`:host { all: initial; position: fixed; z-index: 2147483647; left: 50%; bottom: 20px; transform: translateX(-50%); }
+      div { display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 16px; border-radius: 999px; background: #17181b; color: #e6e8ec; font: 500 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; white-space: nowrap; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 8px 28px rgb(0 0 0 / 0.35); }
+      i { width: 9px; height: 9px; border-radius: 50%; background: #e5484d; }
+      span { color: #a3a7b0; font-variant-numeric: tabular-nums; }
+      button { height: 30px; padding: 0 16px; border: 0; border-radius: 999px; background: #e6e8ec; color: #121316; font: inherit; font-weight: 600; cursor: pointer; }
+      button:hover { background: #fff; } button:focus-visible { outline: 2px solid #8fb4ff; outline-offset: 2px; }`);
+    root.adoptedStyleSheets = [css];
+    const box = document.createElement('div');
+    box.setAttribute('role', 'status');
+    count = document.createElement('span');
+    const stop = document.createElement('button');
+    stop.type = 'button';
+    stop.textContent = 'Stop';
+    stop.addEventListener('click', (e) => { if (e.isTrusted) { stop.disabled = true; chrome.runtime.sendMessage({ type: 'macro-record-finish' }).catch(() => {}); } });
+    box.append(document.createElement('i'), 'Recording', count, stop);
+    root.append(box);
+    const put = () => { if (bar && !bar.isConnected) document.documentElement?.append(bar); };
+    if (document.body) put(); else addEventListener('DOMContentLoaded', put, { once: true });
+    chrome.runtime.sendMessage({ type: 'macro-step', step: { op: 'count' } }).then((r) => steps(r?.count), () => {});
+  }
+  window.__gambliumRecorder = showBar;
+  chrome.runtime.onMessage.addListener((m) => { if (m?.type === 'macro-bar-off') { bar?.remove(); bar = null; } });
+  showBar();
   const page = `${location.href}#${Date.now()}`;
 
   const esc = (s) => (globalThis.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/[^\w-]/g, (c) => `\\${c}`));
@@ -45,9 +78,10 @@
     const id = el.id && el.getRootNode().querySelector(`label[for="${esc(el.id)}"]`);
     return (el.getAttribute('aria-label') || (id && visibleText(id)) || el.getAttribute('placeholder') || el.getAttribute('name') || '').slice(0, 60);
   };
-  const send = (step) => { try { chrome.runtime.sendMessage({ type: 'macro-step', step: { ...step, ...(window === window.top ? {} : { frame: location.href }), at: Date.now(), page } }); } catch {} };
+  const send = (step) => { try { chrome.runtime.sendMessage({ type: 'macro-step', step: { ...step, ...(window === window.top ? {} : { frame: location.href }), at: Date.now(), page } }).then((r) => steps(r?.count), () => {}); } catch {} };
   // What the person really used: `target` stops at a web component's outer element.
   const usedBy = (e) => e.composedPath().find((n) => n instanceof Element) || e.target;
+  const ours = (e) => !!bar && e.composedPath().includes(bar);
   // A rich-text box (chat, mail, comments): its outermost editable element.
   const richBox = (el) => { let box = null; for (let n = el; n instanceof Element; n = n.parentElement) if (n.isContentEditable) box = n; return box; };
   const missed = (why) => send({ op: 'missed', why });
@@ -57,7 +91,7 @@
   const CLICKABLE = 'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="option"], [role="checkbox"], [onclick]';
   let enterAt = -1000;
   addEventListener('click', (e) => {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || ours(e)) return;
     // Enter in a field makes the browser click the form's button itself: the Enter is the step.
     if (e.detail === 0 && performance.now() - enterAt < 150) return;
     // The page itself as the target (seen on a link's edge, design session Dec 18 2026): the

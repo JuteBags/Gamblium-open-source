@@ -14,6 +14,7 @@ history (removed Nov 12 2026).
 | Library | `library-history.png`, `library-downloads.png` |
 | Sessions, with a search typed | `sessions.png` |
 | Downloads, a job opened | `torrent-view-dark.png`, `torrent-view-light.png` |
+| Macros and Watching, filmed by `tools/make-demos.mjs` | `demo-macro.gif`, `demo-watch.gif` |
 | Settings | `settings-appearance.png`, `settings-downloads-one-place.png` |
 | Keyboard shortcuts | `shortcuts-editor.png` |
 | Security check-up | `security-checkup.png` |

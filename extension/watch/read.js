@@ -12,7 +12,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     }
     // Block elements end a line, so words of two paragraphs do not run together.
     for (const b of part.querySelectorAll('p, div, li, tr, br, h1, h2, h3, h4, h5, h6, section, article')) b.append(' ');
-    reply({ text: part.textContent || '', title: doc.title || '' });
+    // As read up to 1.4.1: a watch from then is compared by this once (afterCheck), so it does not
+    // report a change that is only ours.
+    const old = part.textContent || '';
+    for (const b of part.querySelectorAll('p, div, li, br, h1, h2, h3, h4, h5, h6, section, article, header, footer, main, nav, aside, ul, ol, dl, dt, dd, table, tr, td, th, form, label, button, option, pre, blockquote, figure, figcaption')) { b.before(' '); b.after(' '); }
+    reply({ text: part.textContent || '', old, title: doc.title || '' });
   } catch (e) {
     reply({ error: String(e?.message || e) });
   }

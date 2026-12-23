@@ -13,6 +13,8 @@
 //!   The phone's side is `extension/phone/aead.js` (a page on plain http has no WebCrypto).
 //! - What this does not stop: the page itself arrives over plain http, so somebody actively
 //!   tampering with the Wi-Fi could change the page's script. It stops anyone merely listening.
+//! - Without a shared Wi-Fi the laptop makes one (hotspot.rs): the page shows a code to join it,
+//!   then this link's code with the laptop's address there. It ends with the link.
 //! - The laptop page talks to `/l/<laptop token>/...`, accepted from this computer only.
 //! - Received files go to `Downloads\Gamblium phone`.
 
@@ -191,6 +193,9 @@ struct State {
     phone_agent: String,
     last: Instant,
     stop: bool,
+    port: u16,
+    /// The hotspot is on because this link switched it on: it goes off with it.
+    hotspot_ours: bool,
 }
 
 // ---------- the helper's side ----------
@@ -200,7 +205,6 @@ pub fn start() -> Result<Value, String> {
     if let Some(v) = running_link() {
         return Ok(v);
     }
-    let ip = lan_address().ok_or("This computer isn't on a home or office network a phone can reach (no private network address).")?;
     let dir = phone_dir().ok_or("LOCALAPPDATA is not set")?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let _ = fs::remove_file(dir.join("link.json"));
@@ -213,7 +217,7 @@ pub fn start() -> Result<Value, String> {
             return Ok(v);
         }
     }
-    Err(format!("the phone link did not start (address {ip})"))
+    Err("the phone link did not start".into())
 }
 
 /// link.json of a server that is still running, with the addresses filled in.
@@ -225,11 +229,13 @@ fn running_link() -> Option<Value> {
     }
     let (ip, port) = (v["ip"].as_str()?, v["port"].as_u64()?);
     let (token, ltoken, key) = (v["token"].as_str()?, v["ltoken"].as_str()?, v["key"].as_str()?);
+    // No address: no network a phone could share. The page offers the hotspot then.
+    let url = if ip.is_empty() { String::new() } else { format!("http://{ip}:{port}/p/{token}/#{key}") };
     Some(json!({
-        "phoneUrl": format!("http://{ip}:{port}/p/{token}/#{key}"),
+        "phoneUrl": url,
         "laptopUrl": format!("http://127.0.0.1:{port}/l/{ltoken}/"),
         "address": ip, "port": port, "since": v["since"],
-        "qrSvg": qr_svg(&format!("http://{ip}:{port}/p/{token}/#{key}")),
+        "qrSvg": if url.is_empty() { String::new() } else { qr_svg(&url) },
     }))
 }
 
@@ -277,7 +283,7 @@ pub fn status() -> Value {
 // ---------- the server ----------
 
 pub fn serve() -> Result<(), String> {
-    let ip = lan_address().ok_or("no private network address")?;
+    let ip = lan_address().map(|ip| ip.to_string()).unwrap_or_default();
     // Every interface, so the phone reaches it on the LAN address and the laptop page on
     // 127.0.0.1; the laptop's paths refuse anything but this computer.
     let listener = TcpListener::bind(("0.0.0.0", 0)).map_err(|e| e.to_string())?;
@@ -294,11 +300,13 @@ pub fn serve() -> Result<(), String> {
         phone_agent: String::new(),
         last: Instant::now(),
         stop: false,
+        port,
+        hotspot_ours: false,
     }));
     {
         let s = st.lock().unwrap();
         let link = json!({
-            "pid": std::process::id(), "ip": ip.to_string(), "port": port,
+            "pid": std::process::id(), "ip": ip, "port": port,
             "token": s.token, "ltoken": s.ltoken, "key": hex(&s.key), "since": now_ms(),
         });
         let dir = phone_dir().ok_or("LOCALAPPDATA is not set")?;
@@ -325,6 +333,9 @@ pub fn serve() -> Result<(), String> {
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }
+    }
+    if st.lock().unwrap().hotspot_ours {
+        crate::hotspot::off();
     }
     // Files the phone was given are copies: remove them. Received files stay.
     if let Some(d) = phone_dir() {
@@ -540,12 +551,87 @@ fn laptop_route(stream: &mut TcpStream, req: &Request, rest: &[&str], st: &Arc<M
                 Err(e) => err_reply(stream, 400, &e),
             }
         }
+        // This laptop's own Wi-Fi: on, as it is, off. What it answers carries both codes.
+        ("POST", ["hotspot", "on"]) => match crate::hotspot::on() {
+            Ok((v, ours)) => {
+                let mut s = st.lock().unwrap();
+                s.hotspot_ours |= ours;
+                json_reply(stream, hotspot_view(&s, v))
+            }
+            Err(e) => err_reply(stream, 400, &e),
+        },
+        ("GET", ["hotspot"]) => {
+            let now = crate::hotspot::now();
+            let s = st.lock().unwrap();
+            json_reply(stream, now.map_or(json!({ "on": false }), |v| hotspot_view(&s, v)))
+        }
+        ("POST", ["hotspot", "off"]) => {
+            let ours = std::mem::take(&mut st.lock().unwrap().hotspot_ours);
+            if ours {
+                crate::hotspot::off();
+            }
+            json_reply(stream, json!({ "on": false }))
+        }
         ("POST", ["stop"]) => {
             st.lock().unwrap().stop = true;
             json_reply(stream, json!({ "state": "off" }))
         }
         _ => err_reply(stream, 404, "not found"),
     }
+}
+
+fn hotspot_view(s: &State, v: Value) -> Value {
+    let url = format!("http://{}:{}/p/{}/#{}", v["address"].as_str().unwrap_or(""), s.port, s.token, hex(&s.key));
+    json!({
+        "on": true, "ours": s.hotspot_ours, "ssid": v["ssid"], "password": v["password"], "phones": v["phones"],
+        "address": v["address"], "port": s.port,
+        "wifiSvg": qr_svg(v["wifi"].as_str().unwrap_or("")), "pageSvg": qr_svg(&url),
+    })
+}
+
+// ---------- Windows Firewall ----------
+
+/// Asks Windows to run `firewall-allow` below with admin rights: Windows shows its own question,
+/// and the person answers it. Waits for the end, so the page can say how it went.
+pub fn ask_firewall() -> Result<Value, String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_CANCELLED};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let me = wide(std::env::current_exe().map_err(|e| e.to_string())?.as_os_str());
+    let (verb, args) = (wide("runas".as_ref()), wide("phone firewall-allow".as_ref()));
+    let mut i: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    i.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    i.fMask = SEE_MASK_NOCLOSEPROCESS;
+    i.lpVerb = verb.as_ptr();
+    i.lpFile = me.as_ptr();
+    i.lpParameters = args.as_ptr();
+    unsafe {
+        if ShellExecuteExW(&mut i) == 0 {
+            return Err(if GetLastError() == ERROR_CANCELLED { "Nothing was changed: Windows' question was answered with No.".into() } else { "Windows could not ask for permission.".into() });
+        }
+        let mut code = 1;
+        WaitForSingleObject(i.hProcess, 30_000);
+        GetExitCodeProcess(i.hProcess, &mut code);
+        CloseHandle(i.hProcess);
+        if code == 0 { Ok(json!({ "allowed": true })) } else { Err("Windows Firewall did not take the change.".into()) }
+    }
+}
+
+/// Lets phones reach this program, and nothing else: incoming TCP, from the local network only.
+/// A "block" rule for it (left by Cancel on Windows' first question) wins over any allow, so the
+/// program's own incoming rules go first.
+pub fn firewall_allow() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let program = format!("program={}", std::env::current_exe().map_err(|e| e.to_string())?.display());
+    let netsh = PathBuf::from(std::env::var_os("SystemRoot").ok_or("SystemRoot is not set")?).join("System32").join("netsh.exe");
+    let run = |args: &[&str]| {
+        std::process::Command::new(&netsh).args(["advfirewall", "firewall"]).args(args).creation_flags(0x0800_0000).output().map_err(|e| e.to_string())
+    };
+    run(&["delete", "rule", "name=all", "dir=in", &program])?; // none there is fine
+    let r = run(&["add", "rule", "name=Gamblium phone", "dir=in", "action=allow", "protocol=TCP", "remoteip=localsubnet", "profile=any", &program])?;
+    if r.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&r.stdout).trim().to_owned()) }
 }
 
 fn computer_name() -> String {

@@ -4,6 +4,7 @@
 // macro-export (background.js, macros backend #26).
 import { $, send, el, button, say } from './page.js';
 import { stepLabel, missedLine } from '../macro.js';
+import { demoVideo } from './demo.js';
 
 const q = new URLSearchParams(location.search);
 const demo = q.has('demo');
@@ -49,6 +50,37 @@ async function readDraft() {
   renderDraft();
 }
 
+// ---- Record from here -----------------------------------------------------------------------
+let recTab = null;
+let recTimer = null;
+async function readRec() {
+  clearTimeout(recTimer);
+  const r = await call({ type: 'macro-record-state' });
+  const on = !!r?.recording;
+  $('recForm').hidden = on;
+  $('recNow').hidden = !on;
+  recTab = r?.tabId ?? null;
+  if (!on) return;
+  $('recSteps').textContent = plural(r.steps, 'step');
+  if (!document.hidden) recTimer = setTimeout(readRec, 1000);
+}
+$('recForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  say($('said'), '', '');
+  const r = await call({ type: 'macro-record-open', url: $('recUrl').value });
+  if (r?.ok === false) return say($('said'), 'bad', r.error || 'Recording could not start.');
+  $('recUrl').value = '';
+  readRec();
+});
+$('recShow').addEventListener('click', () => recTab !== null && chrome.tabs.update(recTab, { active: true }).catch(() => {}));
+$('recStop').addEventListener('click', async () => {
+  const r = await call({ type: 'macro-record-finish' });
+  if (r?.ok === false) say($('said'), 'bad', r.error || 'Recording could not stop.');
+  await readRec();
+  readDraft();
+});
+demoVideo();
+
 // ---- The draft ------------------------------------------------------------------------------
 function stepsEditor(list, onChange) {
   return list.map((s, i) => el('li', {}, [
@@ -93,6 +125,8 @@ function render() {
   if (document.activeElement?.closest?.('.medit')) return; // someone is typing a name or a time
   $('list').replaceChildren(...macros.map(item));
 }
+// Saved or cancelled: the form lets go of the keyboard, or render() takes it for still in use.
+const letGo = () => document.activeElement?.closest?.('.medit') && document.activeElement.blur();
 
 function item(m) {
   const site = siteOf(m.steps || []);
@@ -140,12 +174,12 @@ function moreRow(m) {
 }
 
 function editor(m) {
-  const cancel = button('Cancel', () => { editing = null; render(); }, 'quiet');
+  const cancel = button('Cancel', () => { editing = null; letGo(); render(); }, 'quiet');
   if (editing.mode === 'rename') {
     const input = el('input', { type: 'text', value: m.name, maxLength: 80, ariaLabel: `New name for ${m.name}` });
     const form = el('form', { className: 'medit' }, [input, cancel, el('button', { type: 'submit', className: 'primary', textContent: 'Rename' })]);
     form.addEventListener('submit', (e) => { e.preventDefault(); saveIt(m, { name: input.value.trim() || m.name }, `Renamed to "${input.value.trim() || m.name}".`); });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { editing = null; render(); } });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { editing = null; letGo(); render(); } });
     return form;
   }
   if (editing.mode === 'steps') {
@@ -183,6 +217,7 @@ function editor(m) {
     const r = await call({ type: 'macro-schedule', id: m.id, schedule });
     if (r?.ok === false) return say($('said'), 'bad', r.error || 'The schedule could not be set.');
     editing = null;
+    letGo();
     say($('said'), 'ok', schedule ? `"${m.name}": ${scheduleWords(schedule).toLowerCase()}, while Gamblium is open.` : `"${m.name}" is not scheduled any more.`);
     read();
   });
@@ -193,6 +228,7 @@ async function saveIt(m, change, done) {
   const r = await call({ type: 'macro-save', id: m.id, name: change.name ?? m.name, steps: change.steps ?? m.steps });
   if (r?.ok === false) return say($('said'), 'bad', r.error || 'Not saved.');
   editing = null;
+  letGo();
   say($('said'), 'ok', done);
   read();
 }
@@ -255,7 +291,7 @@ async function pollRun() {
 }
 
 $('retry').addEventListener('click', read);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !(run && run.state === 'running')) { readDraft(); read(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; readRec(); if (!(run && run.state === 'running')) { readDraft(); read(); } });
 
 // ---- ?demo ---------------------------------------------------------------------------------
 const T = Date.now();
@@ -291,6 +327,7 @@ async function demoCall(msg) {
   }
 }
 
+readRec();
 readDraft();
 read();
 if (demo && (DEMO === 'run' || DEMO === 'fail')) setTimeout(() => { const m = demoMacros.find((x) => x.id === (DEMO === 'run' ? 'm3' : 'm2')); replayIt(m); }, 300);

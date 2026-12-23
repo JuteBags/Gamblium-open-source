@@ -34,11 +34,26 @@
   <div class="title">
     <div class="titlerow">
       <h1>Macros</h1>
-      <p class="lead" id="howto">To record one, open the page to start from (or a new tab), then Gamblium menu › Macros › Record steps on this page.</p>
+      <p class="lead" id="howto">Do something once on a page, and Gamblium repeats it when you ask or on a schedule.</p>
     </div>
   </div>
 
   <div id="said" class="notice" role="status" hidden></div>
+
+  <!-- Record starts here (owner, Dec 23 2026: "a lot of hurdles"); the menu's way stays too. -->
+  <section class="panel" aria-labelledby="recTitle">
+    <h2 id="recTitle">Record a macro</h2>
+    <form id="recForm" class="startform" autocomplete="off">
+      <label class="sr" for="recUrl">Page to start from</label>
+      <input type="text" id="recUrl" inputmode="url" spellcheck="false" placeholder="Page to start from, such as example.com">
+      <button type="submit" class="primary" id="recBtn">Record</button>
+    </form>
+    <div id="recNow" class="startform" role="status" hidden><p><i class="recdot" aria-hidden="true"></i>Recording <span class="num" id="recSteps"></span></p><button type="button" id="recShow">Show the tab</button><button type="button" class="primary" id="recStop">Stop</button></div>
+    <div class="howto">
+      <button type="button" class="quiet" id="demoBtn" aria-expanded="false" aria-controls="demo">See how it works</button>
+      <video id="demo" src="demo/macro.webm" width="960" height="600" muted playsinline controls preload="none" hidden aria-label="Demo without sound: a macro is recorded on a shop page, saved, replayed and scheduled"></video>
+    </div>
+  </section>
 
   <!-- A recording just stopped: name it, drop wrong steps, keep it. -->
   <section class="panel draft" id="draft" aria-labelledby="draftTitle" hidden>
@@ -60,7 +75,7 @@
   <section class="panel mlist" aria-labelledby="listTitle">
     <h2 id="listTitle">Saved <span class="n num" id="count"></span></h2>
     <ul class="macros" id="list"></ul>
-    <p class="empty" id="none" hidden>No macros yet. Open a page, then Gamblium menu › Macros › Record steps on this page.</p>
+    <p class="empty" id="none" hidden>No macros yet.</p>
     <div class="blockerr" id="down" role="alert" hidden><span id="downText"></span> <button type="button" class="quiet" id="retry">Try again</button></div>
   </section>
 </main>
