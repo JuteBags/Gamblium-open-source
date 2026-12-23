@@ -564,6 +564,7 @@ async function openSub(b, m) {
 }
 function closeSub() {
   $('flyout').hidden = true;
+  $('menuRows').dataset.back = '';
   $('menuRows').hidden = false;
   subFrom?.focus();
   subFrom = null;
