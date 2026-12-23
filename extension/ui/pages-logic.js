@@ -211,7 +211,10 @@ export function cleanHost(raw) {
   let s = String(raw ?? '').trim().toLowerCase();
   if (!s) return '';
   s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/[/?#].*$/, '').replace(/^.*@/, '').replace(/:\d+$/, '').replace(/^\*\./, '');
-  return s.replace(/\.$/, '');
+  s = s.replace(/\.$/, '');
+  // A name in its own letters (bücher.de) is kept the way the browser writes addresses.
+  if (/[^\x00-\x7f]/.test(s)) { try { s = new URL(`http://${s}`).hostname; } catch { /* said to be unusable by the caller */ } }
+  return s;
 }
 
 /** Lines of text into host names. `bad` lists what could not be used. */

@@ -20,6 +20,9 @@
     <a href="sessions.html">Sessions</a>
     <a href="downloads.html">Downloads</a>
     <a href="history.html">History</a>
+    <a href="phone.html" aria-current="page">Phone</a>
+    <a href="macros.html">Macros</a>
+    <a href="watching.html">Watching</a>
     <a href="security.html">Security</a>
     <a href="settings.html">Settings</a>
   </nav>
@@ -46,7 +49,15 @@
         <li>Open the link it shows. No app is needed.</li>
       </ol>
       <p class="hint" id="wifi">Your phone must be on the same Wi-Fi as this laptop.</p>
-      <p class="hint" id="firewall" hidden>The first time, Windows asks whether Gamblium may use private networks. Choose Allow, or the phone can't reach this laptop.</p>
+      <p class="hint" id="firewall" hidden>The first time, Windows asks whether Gamblium may accept connections on this network. Choose Allow, or your phone can't reach this laptop.</p>
+      <div class="hint" id="stuck" role="status" hidden>
+        <p>No phone yet. If the link doesn't open on it, check that:</p>
+        <ul>
+          <li>Windows Firewall lets Gamblium through on this network. Search Windows for "Allow an app through firewall";</li>
+          <li>both are on the same Wi-Fi, and it isn't a guest network (those keep devices apart);</li>
+          <li>no VPN is on, on the phone or here.</li>
+        </ul>
+      </div>
       <p class="linkline"><span class="num" id="addr"></span> <button type="button" class="quiet" id="newCode">New code</button></p>
       <div class="blockerr" id="joinErr" role="alert" hidden><span id="joinErrText"></span> <button type="button" class="quiet" id="startBtn">Try again</button></div>
     </section>

@@ -47,6 +47,10 @@ struct Args {
     /// Extra request header, "Name: value". May be repeated (cookies, referer).
     #[arg(short = 'H', long = "header")]
     headers: Vec<String>,
+    /// Send everything through this proxy: http://, socks4:// or socks5://host:port. Not for
+    /// torrents, whose peers would be reached directly all the same.
+    #[arg(long)]
+    proxy: Option<String>,
     /// Progress as one JSON object per line on standard output.
     #[arg(long)]
     json: bool,
@@ -125,6 +129,14 @@ fn main() {
     if as_torrent && a.urls.len() > 1 {
         eprintln!("error: one torrent or magnet link at a time");
         std::process::exit(2);
+    }
+    if let Some(p) = &a.proxy {
+        let bad = if as_torrent { Some("a torrent cannot go through a proxy: the other computers would see your real address".to_owned()) } else { http::set_proxy(p).err() };
+        if let Some(e) = bad {
+            status::event(&serde_json::json!({ "event": "error", "error": e }));
+            eprintln!("error: {e}");
+            std::process::exit(2);
+        }
     }
     for u in a.urls.iter().filter(|_| !as_torrent) {
         let ok = url::Url::parse(u).map(|p| matches!(p.scheme(), "http" | "https")).unwrap_or(false);

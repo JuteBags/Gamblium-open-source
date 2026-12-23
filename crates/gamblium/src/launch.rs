@@ -258,6 +258,10 @@ fn apply_prefs_file(path: &Path, prefs: &Map<String, Value>, dry_run: bool) -> i
 /// extensions area puts the puzzle first and the pinned buttons after it). Other pins stay.
 /// Only new folders got the pin before; an older profile, or one unpinned by accident, had the
 /// menu four clicks deep (owner, Nov 14 2026). The pref is not protected on Brave 1.99.57.
+///
+/// Other extensions' icons are taken off the toolbar (owner, Dec 23 2026: only the menu button
+/// there); the puzzle still lists them. What was pinned is kept in `HIDDEN_PINS_FILE` and comes
+/// back when the profile has `SHOW_ICONS_FILE` (Settings > Appearance).
 pub fn ensure_pinned(user_data_dir: &Path, profile_directory: &str, extension_id: &str, dry_run: bool) -> io::Result<bool> {
     let path = user_data_dir.join(profile_directory).join("Preferences");
     let root: Value = match fs::read_to_string(&path) {
@@ -266,15 +270,38 @@ pub fn ensure_pinned(user_data_dir: &Path, profile_directory: &str, extension_id
         Err(e) => return Err(e),
     };
     let mut pins: Vec<Value> = root.pointer("/extensions/pinned_extensions").and_then(Value::as_array).cloned().unwrap_or_default();
-    if pins.last().is_some_and(|v| v == extension_id) {
+    let before = pins.clone();
+    pins.retain(|v| v != extension_id);
+    let kept_file = user_data_dir.join(profile_directory).join(HIDDEN_PINS_FILE);
+    let mut kept: Vec<Value> = fs::read_to_string(&kept_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let show = user_data_dir.join(SHOW_ICONS_FILE).is_file();
+    if show {
+        let back: Vec<Value> = kept.drain(..).filter(|k| !pins.contains(k)).collect();
+        pins.extend(back);
+    } else {
+        let hide: Vec<Value> = pins.drain(..).filter(|p| !kept.contains(p)).collect();
+        kept.extend(hide);
+    }
+    if !dry_run {
+        if !kept.is_empty() {
+            fs::write(&kept_file, Value::Array(kept).to_string())?;
+        } else if kept_file.is_file() {
+            fs::remove_file(&kept_file)?;
+        }
+    }
+    pins.push(json!(extension_id));
+    if pins == before {
         return Ok(false);
     }
-    pins.retain(|v| v != extension_id);
-    pins.push(json!(extension_id));
     let mut one = Map::new();
     one.insert("extensions.pinned_extensions".into(), Value::Array(pins));
     Ok(!apply_prefs_file(&path, &one, dry_run)?.is_empty())
 }
+
+/// In a profile's data folder: other extensions' icons stay on its toolbar.
+pub const SHOW_ICONS_FILE: &str = "gamblium-show-extension-icons";
+/// In the profile itself: the extensions whose icons were taken off, to put them back.
+const HIDDEN_PINS_FILE: &str = "gamblium-hidden-pins.json";
 
 /// How this profile was last started, for the helper to pass on to the
 /// extension: its pages cannot read browser prefs, so this is how they learn
@@ -1258,16 +1285,25 @@ mod tests {
 
 
     #[test]
-    fn our_button_is_pinned_last_and_other_pins_stay() {
+    fn only_our_button_is_on_the_toolbar_and_other_pins_can_come_back() {
         let dir = std::env::temp_dir().join(format!("gpin-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("Default")).unwrap();
         fs::write(dir.join("Default").join("Preferences"), r#"{"extensions":{"pinned_extensions":["ours","other"]},"keep":1}"#).unwrap();
         assert!(ensure_pinned(&dir, "Default", "ours", false).unwrap());
         let v: Value = serde_json::from_str(&fs::read_to_string(dir.join("Default").join("Preferences")).unwrap()).unwrap();
-        assert_eq!(v["extensions"]["pinned_extensions"], json!(["other", "ours"]));
+        assert_eq!(v["extensions"]["pinned_extensions"], json!(["ours"]));
         assert_eq!(v["keep"], json!(1));
-        assert!(!ensure_pinned(&dir, "Default", "ours", false).unwrap()); // already there: nothing written
+        assert!(!ensure_pinned(&dir, "Default", "ours", false).unwrap()); // already so: nothing written
+        // Switched on: what was hidden is back, before ours; off again: gone, and remembered.
+        fs::write(dir.join(SHOW_ICONS_FILE), "").unwrap();
+        assert!(ensure_pinned(&dir, "Default", "ours", false).unwrap());
+        let pins = || serde_json::from_str::<Value>(&fs::read_to_string(dir.join("Default").join("Preferences")).unwrap()).unwrap()["extensions"]["pinned_extensions"].clone();
+        assert_eq!(pins(), json!(["other", "ours"]));
+        assert!(!ensure_pinned(&dir, "Default", "ours", false).unwrap());
+        fs::remove_file(dir.join(SHOW_ICONS_FILE)).unwrap();
+        assert!(ensure_pinned(&dir, "Default", "ours", false).unwrap());
+        assert_eq!(pins(), json!(["ours"]));
         let _ = fs::remove_dir_all(&dir);
     }
 }

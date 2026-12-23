@@ -5,7 +5,7 @@
 // Injected on demand by background.js, and loaded by our new tab page for the same use.
 (() => {
   const ID = 'gamblium-commandbar';
-  const open = (windowId) => {
+  const open = (windowId, ticket) => {
     const old = document.getElementById(ID);
     if (old) return old.remove(); // Alt+K again closes it
     const host = document.createElement('div');
@@ -26,7 +26,7 @@
     const shade = document.createElement('div');
     shade.className = 'shade';
     const frame = document.createElement('iframe');
-    frame.src = chrome.runtime.getURL(`ui/commandbar.html?overlay=1&w=${windowId ?? ''}`);
+    frame.src = chrome.runtime.getURL(`ui/commandbar.html?overlay=1&w=${windowId ?? ''}&t=${ticket ?? ''}`);
     frame.allow = 'clipboard-read; clipboard-write';
     frame.setAttribute('allowtransparency', 'true');
     root.append(style, shade, frame);

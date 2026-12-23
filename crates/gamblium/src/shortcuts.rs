@@ -54,7 +54,8 @@ pub fn script(lnk: &Path, target: &Path, args: &str, icon: &Path, label: &str) -
 
 fn powershell(script: &str) -> Result<String, String> {
     let mut cmd = std::process::Command::new("powershell.exe");
-    cmd.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    // UTF-8 out, or a folder with a letter such as "é" in its path is not found.
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8; {script}")]);
     let out = crate::launch::no_console_window(&mut cmd).output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
@@ -120,6 +121,17 @@ pub fn remove(key: &str) -> usize {
     }
     let _ = save(&all);
     gone
+}
+
+/// How many session shortcuts are there, of every session.
+pub fn count() -> usize {
+    load().as_object().map_or(0, |o| o.keys().map(|k| of(k).len()).sum())
+}
+
+/// Removes every session's shortcuts (uninstall); answers how many went.
+pub fn remove_all() -> usize {
+    let keys: Vec<String> = load().as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+    keys.iter().map(|k| remove(k)).sum()
 }
 
 /// A renamed session's shortcuts take the new name (they keep working either way, by id).

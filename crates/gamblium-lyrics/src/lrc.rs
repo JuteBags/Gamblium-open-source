@@ -102,7 +102,9 @@ pub fn clean_title(t: &str) -> String {
             }
         }
     }
-    let lower = s.to_lowercase();
+    // ASCII only: other letters can change length in lower case ("İ"), and the cut below would then
+    // fall inside a letter and end the program.
+    let lower = s.to_ascii_lowercase();
     let mut out = s.clone();
     for noise in ["official music video", "official video", "official audio", "lyric video", "lyrical video", "full video", "music video", "lyrics", "audio", "video song"] {
         if let Some(i) = lower.rfind(noise) {
@@ -206,8 +208,18 @@ struct LrcLib {
     artist: Option<String>,
 }
 
+/// Requests go out the way the browser does: through its proxy or the VPN, when the helper names
+/// one. An address that cannot be read refuses every request rather than going out directly.
+pub fn web() -> ureq::AgentBuilder {
+    let b = ureq::AgentBuilder::new();
+    match std::env::var("GAMBLIUM_PROXY") {
+        Ok(p) if !p.is_empty() => b.proxy(ureq::Proxy::new(&p).unwrap_or_else(|_| ureq::Proxy::new("socks5://127.0.0.1:1").expect("a plain address"))),
+        _ => b,
+    }
+}
+
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+    web()
         .timeout(std::time::Duration::from_secs(12))
         .user_agent("Gamblium lyrics (https://github.com/JuteBags/Gamblium-open-source)")
         .build()
@@ -543,6 +555,12 @@ mod tests {
         let acoustic = LrcLib { synced: Some("[00:09.60]x".into()), plain: None, duration: Some(212.0), track: Some("Alag Aasmaan (Acoustic)".into()), artist: Some("Anuv Jain".into()) };
         let (u, st, ac) = (fit(&uke, "ALAG AASMAAN", "Anuv Jain", 0.0, raw), fit(&studio, "ALAG AASMAAN", "Anuv Jain", 0.0, raw), fit(&acoustic, "ALAG AASMAAN", "Anuv Jain", 0.0, raw));
         assert!(u > st && st > ac, "{u} {st} {ac}");
+    }
+
+    #[test]
+    fn letters_that_change_length_in_lower_case_do_not_end_the_program() {
+        assert_eq!(clean_title("İİİ şarkı Official Video"), "İİİ şarkı");
+        assert_eq!(clean_title("İİİğ lyrics"), "İİİğ");
     }
 
     #[test]

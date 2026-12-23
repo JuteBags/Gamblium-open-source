@@ -84,13 +84,13 @@ gamblium-cli <session> help                       # this list as JSON, from the 
 
 | Command | Arguments | What it does |
 |---|---|---|
-| `click` | `[tab=<id>] selector=<css> \| ref=<ref> \| text=<visible text> \| x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift]` | click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile |
+| `click` | `[tab=<id>] selector=<css> \| ref=<ref> \| text=<visible text> \| x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<address of a frame>]` | click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile |
 | `mouse` | `[tab=<id>] x=<px> y=<px> \| selector=<css> \| ref=<ref> [action=click\|double\|triple\|right\|move\|down\|up] [modifiers=ctrl+shift]` | real mouse input at a point of the page or an element's centre; move hovers (agent profile) |
 | `drag` | `[tab=<id>] from=<x,y> to=<x,y> [moves=<12>] [modifiers=shift]` | drag with the real mouse from one point of the page to another (agent profile) |
-| `fill` | `[tab=<id>] selector=<css> \| ref=<ref> value=<value>` | set a form field, whatever its kind: text, textarea, select (value or label), checkbox or radio (true/false) |
+| `fill` | `[tab=<id>] selector=<css> \| ref=<ref> value=<value> [frame=<address>]` | set a form field, whatever its kind: text, textarea, select (value or label), checkbox or radio (true/false) |
 | `upload` | `[tab=<id>] selector=<css> \| ref=<ref> files=<path,path,...> \| shot=true [from=<tab id>] [selector= \| x= y=] [filename=<name.png>]` | put files from this computer into a file field (agent's browser only, never a person's window), or a picture of a tab (shot=true) into a field or dropped at a point |
 | `type` | `[tab=<id>] selector=<css> text=<what to type> [submit=true] [real=true] \| text=<what> real=true` | fill a field; with real=true and no selector, type into whatever has the focus |
-| `press` | `[tab=<id>] key=<Enter\|Tab\|Escape\|ArrowDown\|a...\|Control+v\|Shift+Tab...> [selector=<css>] [real=true] [repeat=<1..100>]` | send a key or a chord to an element or the focused one (chords such as Control+v need real=true to reach canvas apps); repeat= presses it again |
+| `press` | `[tab=<id>] key=<Enter\|Tab\|Escape\|ArrowDown\|a...\|Control+v\|Shift+Tab...> [selector=<css>] [real=true] [repeat=<1..100>] [frame=<address>]` | send a key or a chord to an element or the focused one (chords such as Control+v need real=true to reach canvas apps); repeat= presses it again |
 | `paste` | `[tab=<id>] text=<what to paste> [selector=<css>]` | paste text into the focused field or the selected cell, as Ctrl+V would (Sheets and Docs take a whole tab-separated block) |
 | `login` | `[tab=<id>] [username=<which one>] [submit=false]` | sign in on this https page (or a dev site on this computer: localhost:<port>, *.localhost, 127.0.0.1) with the owner's saved login for its site; the agent never sees it (the owner allows it once, and adds logins in Settings > Agents) |
 | `select` | `[tab=<id>] selector=<css> value=<option value or label>` | choose an option in a select |
@@ -99,7 +99,7 @@ gamblium-cli <session> help                       # this list as JSON, from the 
 | `focus` | `[tab=<id>] selector=<css>` | focus an element |
 | `submit` | `[tab=<id>] selector=<css>` | submit the form the element belongs to |
 | `scroll` | `[tab=<id>] y=<pixels> \| by=<pixels> \| selector=<css> \| to=bottom\|top \| direction=up\|down\|left\|right [amount=<ticks>] [x= y=] [real=true]` | scroll the page; direction= scrolls whatever is under x,y (a list, a map) by wheel ticks of 100 px, with the real wheel when real=true |
-| `wait` | `[tab=<id>] selector=<css> \| text=<text> [gone=true] [ms=<timeout>] \| ms=<pause>` | wait until something appears (or is gone); ms= alone just waits (up to 30 s) |
+| `wait` | `[tab=<id>] selector=<css> \| text=<text> [gone=true] [ms=<timeout>] [frame=<address>] \| ms=<pause>` | wait until something appears (or is gone); ms= alone just waits (up to 30 s) |
 | `run` | `file=<steps.json>\|file=- [tab=<id>]` | several commands in one call, in order: a JSON list of steps such as {"op":"click","text":"Format","real":true}, {"op":"wait","text":"Wrapping"}, {"op":"pause","ms":300}; every step is checked first, it stops at the first that fails and says which, with the page's text. Or chained on the command line with then: click ref=ref_3 then wait ms=5000 then screenshot out=a.png |
 | `wait-load` | `[tab=<id>] [ms=<timeout>]` | wait until the tab has finished loading |
 | `eval` | `[tab=<id>] code=<javascript> [json=true] [limit=<s>] [real=true]` | run code in the page and return its value, waiting for a promise it returns (10 s, or limit= up to 120 with a --timeout above it); its console.log lines come back as logs; json=true parses a JSON string it returns; in the agent profile it also works on sites that forbid eval |

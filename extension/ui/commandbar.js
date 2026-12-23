@@ -68,6 +68,7 @@ function linesFor(text) {
 }
 
 function draw() {
+  if (!allowed) return;
   lines = linesFor($('q').value);
   at = Math.min(at, Math.max(0, lines.length - 1));
   const out = [];
@@ -123,7 +124,7 @@ async function openUrl(url) {
 }
 
 async function run(l) {
-  if (!l) return;
+  if (!l || !allowed) return;
   if (l.kind === 'hint') {
     // The bang goes into the field; the words come next.
     $('q').value = `!${l.bang} `;
@@ -175,7 +176,7 @@ $('q').addEventListener('keydown', (e) => {
   else if (e.key === 'Enter') {
     e.preventDefault();
     if (lines[at]) run(lines[at]);
-    else if ($('q').value.trim()) run({ kind: 'search', query: $('q').value.trim() });
+    else if (allowed && $('q').value.trim()) run({ kind: 'search', query: $('q').value.trim() });
   }
   else if (e.key === 'Escape') { e.preventDefault(); close(); }
 });
@@ -183,7 +184,12 @@ $('q').addEventListener('keydown', (e) => {
 // shade closes it.
 if (!overlay) addEventListener('blur', () => setTimeout(() => { if (!document.hasFocus()) window.close(); }, 150));
 
+// Framed by a website, only with the ticket of the Alt+K that opened it (background.js).
+const framedBySite = window !== top && [...(location.ancestorOrigins || [])].some((o) => o !== location.origin && o !== 'chrome://newtab' && o !== 'chrome://new-tab-page');
+let allowed = !framedBySite;
 (async () => {
+  if (!allowed) allowed = (await send({ type: 'commandbar-ticket', ticket: params.get('t') || '' }))?.ok === true;
+  if (!allowed) return close();
   if (!under) under = (await chrome.tabs.getCurrent().catch(() => null))?.windowId ?? null;
   bangPrefs = await chrome.storage.local.get({ ownBangs: {}, bangsOn: true });
   const all = await chrome.tabs.query({});
@@ -191,7 +197,7 @@ if (!overlay) addEventListener('blur', () => setTimeout(() => { if (!document.ha
   tabs = all.filter((t) => !(t.url || '').startsWith(me)).map((t) => ({ id: t.id, windowId: t.windowId, title: t.title, url: t.url }));
   draw();
 })();
-draw();
+if (allowed) draw();
 $('q').focus();
 // Keyboard only (owner, Nov 15 2026: "I press Alt+K and have to click into it"): a frame inside a
 // page may not take the focus by itself, so the page gives it (content/commandbar-host.js) and the

@@ -252,6 +252,12 @@ fn vpn_users_pruned() -> Vec<String> {
     kept
 }
 
+/// Whether the browser running on this profile has the VPN on.
+pub fn vpn_used_by(profile: &Path) -> bool {
+    let me = crate::dl::profile_key(profile);
+    vpn_users_pruned().iter().any(|u| crate::dl::profile_key(Path::new(u)) == me)
+}
+
 /// A session switches the VPN on: listed, and the shared tor started if it is not running.
 pub fn vpn_on(profile: &str) -> Result<serde_json::Value, String> {
     find().ok_or("Brave's Tor client is not downloaded yet. Open one Tor window once (menu \u{2192} New private window with Tor), then try again.")?;

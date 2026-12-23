@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeText, textHash, dueWatches, changeSnippet, makeWatch, afterCheck, WATCH_DEFAULT_MIN } from './watch.js';
+import { normalizeText, textHash, dueWatches, changeSnippet, makeWatch, afterCheck, WATCH_DEFAULT_MIN, watchPeriod } from './watch.js';
 
 test('whitespace alone is no change; any other edit is', () => {
   assert.equal(textHash('Price:  ₹1,299 \n'), textHash('Price: ₹1,299'));
@@ -26,10 +26,14 @@ test('a change is shown where the texts first differ', () => {
   assert.equal(changeSnippet('same', ' same '), null);
 });
 
-test('a watch: web pages only, a known interval, the first check sets the baseline', () => {
+test('a watch: web pages only, any rate from a minute up, the first check sets the baseline', () => {
   assert.ok(makeWatch({ url: 'file:///C:/x' }, 1, 'x').error);
   const { watch } = makeWatch({ url: 'https://www.example.com/p', every: 7 }, 1, 'w1');
-  assert.equal(watch.every, WATCH_DEFAULT_MIN);
+  assert.equal(watch.every, 7);
+  assert.equal(makeWatch({ url: 'https://a.b/', every: 'x' }, 1, 'w').watch.every, WATCH_DEFAULT_MIN);
+  assert.equal(watchPeriod([]), 0);
+  assert.equal(watchPeriod([{ every: 60 }, { every: 2 }, { every: 1, paused: true }]), 2);
+  assert.equal(watchPeriod([{ every: 60 }]), 5);
   assert.equal(watch.label, 'example.com');
   const first = afterCheck(watch, { text: 'v1' }, 100);
   assert.equal(first.changed, false);

@@ -19,7 +19,18 @@ function card(w, now) {
     : el('p', { className: 'wmeta', textContent: [w.checkedAt ? `Checked ${fmtAgo(w.checkedAt, now)}` : 'Not checked yet', w.changedAt ? `changed ${fmtAgo(w.changedAt, now)}` : 'no change seen yet'].join(' · ') });
   const change = w.change ? el('p', { className: 'wchange' }, [el('del', { textContent: w.change.before || '(nothing)' }), el('span', { className: 'arrow', textContent: ' → ' }), el('ins', { textContent: w.change.after || '(nothing)' })]) : null;
   const every = el('select', { ariaLabel: 'How often' }, WATCH_EVERY.map((e) => el('option', { value: String(e.min), textContent: e.label, selected: e.min === w.every })));
-  every.addEventListener('change', () => send({ type: 'watch-set', id: w.id, every: Number(every.value) }).then(load));
+  // Any other rate: "Every … minutes" opens a box for the number.
+  if (!WATCH_EVERY.some((e) => e.min === w.every)) every.append(el('option', { value: String(w.every), textContent: `Every ${w.every} minutes`, selected: true }));
+  every.append(el('option', { value: 'own', textContent: 'Other…' }));
+  const set = (n) => send({ type: 'watch-set', id: w.id, every: n }).then(load);
+  every.addEventListener('change', () => {
+    if (every.value !== 'own') return void set(Number(every.value));
+    const n = el('input', { type: 'number', min: '1', max: '10080', value: String(w.every), ariaLabel: 'Minutes between checks', className: 'num' });
+    const form = el('form', { className: 'wown' }, [el('span', { textContent: 'Every' }), n, el('span', { textContent: 'minutes' }), el('button', { type: 'submit', className: 'primary', textContent: 'Set' })]);
+    form.addEventListener('submit', (e) => { e.preventDefault(); set(Number(n.value)); });
+    every.replaceWith(form);
+    n.select();
+  });
   const btn = (text, fn, cls = 'quiet') => Object.assign(el('button', { type: 'button', className: cls, textContent: text }), { onclick: fn });
   const acts = el('div', { className: 'wacts' }, [
     every,

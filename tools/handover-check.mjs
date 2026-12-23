@@ -97,7 +97,7 @@ const helper = (request) => inWorker(`chrome.runtime.sendNativeMessage('com.gamb
 const openTab = (url) => fetch(`http://127.0.0.1:${PORT}/json/new?${url}`, { method: 'PUT' }).then((r) => r.ok, () => false);
 
 try {
-  const launched = spawnSync(app, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--preset-file', preset], { encoding: 'utf8' });
+  const launched = spawnSync(app, ['launch', '--user-data-dir', profile, '--debug-port', String(PORT), '--preset-file', preset, '--', '--headless=new'], { encoding: 'utf8' });
   check('the browser started', launched.status === 0, launched.status === 0 ? '' : (launched.stderr || launched.stdout).slice(-200));
   let up = false;
   for (let i = 0; i < 40 && !up; i++) { await sleep(500); up = await fetch(`http://127.0.0.1:${PORT}/json/version`).then((r) => r.ok, () => false); }

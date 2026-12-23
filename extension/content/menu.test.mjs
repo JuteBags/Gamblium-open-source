@@ -5,7 +5,7 @@ import fs from 'node:fs';
 // The menu is a classic script; its pure part hands itself over when this object is there.
 globalThis.__gambliumMenuTest = {};
 new Function(fs.readFileSync(new URL('./menu.js', import.meta.url), 'utf8'))();
-const { menuFor, isTorrentLink, cleanLink, destination, highlightLink } = globalThis.__gambliumMenuTest;
+const { menuFor, isTorrentLink, cleanLink, destination, highlightLink, twinField } = globalThis.__gambliumMenuTest;
 // "awake-tab", "shot" and "inspect" are on every web page menu; the first test looks at them.
 const ids = (items) => items.flatMap((i) => (i.strip ? i.strip.map((s) => s.id) : i.id && !['awake-tab', 'shot', 'inspect'].includes(i.id) ? [i.id] : []));
 const subs = (items) => Object.fromEntries(items.filter((i) => i.sub).map((i) => [i.label, ids(i.sub)]));
@@ -163,4 +163,16 @@ test('split view: a link opens beside this tab; a tab already split offers to le
   assert.ok(tab({ split: true }).includes('tab-unsplit') && !tab({ split: true }).includes('tab-split'));
   const link = menuFor({ link: 'https://a.example/x', state: {} });
   assert.ok(link.some((i) => i.id === 'link-split'));
+});
+
+test('a suggested password goes into the repeat field, never into the current one', () => {
+  const f = (name, extra = {}) => ({ name, id: '', placeholder: '', value: '', autocomplete: '', disabled: false, getAttribute: () => null, ...extra });
+  const [cur, fresh, again] = [f('old_password'), f('password'), f('password_confirm')];
+  assert.equal(twinField(fresh, [cur, fresh, again]), again);
+  assert.equal(twinField(fresh, [cur, fresh]), null);
+  const plain = [f('p1'), f('p2'), f('p3')]; // no names to go by: only one after it
+  assert.equal(twinField(plain[1], plain), plain[2]);
+  assert.equal(twinField(plain[2], plain), null);
+  const marked = f('p1', { autocomplete: 'current-password' });
+  assert.equal(twinField(plain[1], [marked, plain[1]]), null);
 });

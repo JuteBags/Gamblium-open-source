@@ -456,7 +456,7 @@ document.addEventListener('visibilitychange', () => {
 // ---- One view per area -------------------------------------------------------------
 // The address picks the area (settings.html#network). "#all" shows every area on
 // one page, which is what the tests and a search of the page (Ctrl+F) want.
-const AREAS = ['tabs', 'look', 'downloads', 'network', 'agents', 'gamblium', 'profile', 'browser', 'bring'];
+const AREAS = ['tabs', 'look', 'downloads', 'phone', 'network', 'agents', 'gamblium', 'profile', 'browser', 'bring'];
 let bringShown = false;
 function showArea() {
   const asked = location.hash.slice(1);
@@ -491,7 +491,8 @@ function applyFind() {
     const fields = [...sec.querySelectorAll('.field')];
     let shown = 0;
     for (const f of fields) {
-      const hit = findMatches(`${title} ${f.textContent} ${[...f.querySelectorAll('[placeholder]')].map((i) => i.placeholder).join(' ')}`, query);
+      // A setting this Gamblium does not offer (hidden) does not keep its area up.
+      const hit = !f.hidden && findMatches(`${title} ${f.textContent} ${[...f.querySelectorAll('[placeholder]')].map((i) => i.placeholder).join(' ')}`, query);
       f.classList.toggle('nomatch', !hit);
       if (hit) shown += 1;
     }
@@ -617,6 +618,9 @@ chrome.storage.local.get({ darkLinks: null }).then(({ darkLinks: d }) => {
 });
 
 // Our own right-click menu on websites: on unless switched off here.
+$('phoneOpen').addEventListener('click', () => { location.href = 'phone.html'; });
+send({ type: 'native', request: { type: 'toolbar-icons' } }).then((r) => { if (typeof r?.on === 'boolean') { $('toolbarIcons').checked = r.on; $('toolbarField').hidden = false; } });
+$('toolbarIcons').addEventListener('change', () => send({ type: 'native', request: { type: 'toolbar-icons', on: $('toolbarIcons').checked } }));
 chrome.storage.local.get({ ownRightClick: true }).then(({ ownRightClick }) => { $('ownRightClick').checked = ownRightClick; });
 $('ownRightClick').addEventListener('change', () => chrome.storage.local.set({ ownRightClick: $('ownRightClick').checked }));
 

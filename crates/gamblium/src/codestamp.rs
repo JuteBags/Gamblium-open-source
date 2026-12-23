@@ -70,7 +70,7 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 fn reload_from_outside(profile: &Path, child: &mut std::process::Child) -> Result<(), String> {
     use crate::private::call;
     let (port, path) = crate::private::read_port(profile, Duration::from_secs(2), child)?;
-    let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}{path}")).map_err(|e| e.to_string())?;
+    let mut ws = crate::private::connect(port, &path)?;
     let target = call(&mut ws, 1, "Target.createTarget", serde_json::json!({ "url": "chrome://extensions/" }), None)?;
     let target_id = target["targetId"].as_str().ok_or("no page")?.to_owned();
     let attached = call(&mut ws, 2, "Target.attachToTarget", serde_json::json!({ "targetId": target_id, "flatten": true }), None)?;

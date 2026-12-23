@@ -1127,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "gamblium"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "chacha20poly1305",
  "clap",
@@ -1151,7 +1151,7 @@ dependencies = [
 
 [[package]]
 name = "gamblium-dl"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "clap",
  "librqbit",
@@ -1163,7 +1163,7 @@ dependencies = [
 
 [[package]]
 name = "gamblium-lyrics"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "cosmic-text",
  "image",
@@ -3382,6 +3382,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "socks"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0c3dbbd9ae980613c6dd8e28a9407b50509d3803b57624d5dfe8315218cd58b"
+dependencies = [
+ "byteorder",
+ "libc",
+ "winapi",
+]
+
+[[package]]
 name = "spinning_top"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3942,6 +3953,7 @@ dependencies = [
  "rustls-pki-types",
  "serde",
  "serde_json",
+ "socks",
  "url",
  "webpki-roots 0.26.11",
 ]

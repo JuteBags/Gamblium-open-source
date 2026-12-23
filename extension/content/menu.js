@@ -208,7 +208,7 @@
   }
 
   // For the test: hand the pure part over and stop (there is no page there).
-  if (typeof globalThis.__gambliumMenuTest === 'object') return void Object.assign(globalThis.__gambliumMenuTest, { menuFor, short, isTorrentLink, cleanLink, destination, highlightLink });
+  if (typeof globalThis.__gambliumMenuTest === 'object') return void Object.assign(globalThis.__gambliumMenuTest, { menuFor, short, isTorrentLink, cleanLink, destination, highlightLink, twinField });
   if (typeof document === 'undefined' || globalThis.__gambliumMenu) return;
   globalThis.__gambliumMenu = true;
   // On our own pages the script is part of the page (extension pages take no content scripts):
@@ -338,6 +338,7 @@
   }
   function onOutside(e) {
     if (!e.isTrusted || e.composedPath().includes(host)) return;
+    if (e.button === 2) oursAt = performance.now();
     close();
   }
 
@@ -461,7 +462,7 @@
     const list = [...panel.querySelectorAll('button')];
     const i = list.indexOf(at);
     const stop = () => { e.preventDefault(); e.stopPropagation(); };
-    if (e.key === 'Escape') { stop(); return panels.length > 1 ? (closeSub(), setAt(root.querySelector('button.open') ?? at)) : close(); }
+    if (e.key === 'Escape') { stop(); if (panels.length < 2) return close(); const opener = root.querySelector('button.open'); closeSub(); return setAt(opener); }
     if (e.key === 'ArrowDown') { stop(); return setAt(list[(i + 1) % list.length] ?? list[0]); }
     if (e.key === 'ArrowUp') { stop(); return setAt(list[(i - 1 + list.length) % list.length] ?? list.at(-1)); }
     if (e.key === 'ArrowRight' && at?._sub) { stop(); return openSub(at, at._sub, true); }
@@ -490,14 +491,20 @@
     field.dispatchEvent(new Event('input', { bubbles: true }));
     field.dispatchEvent(new Event('change', { bubbles: true }));
   }
+  /** The "repeat password" field of a form, or null. Never the current password: on a change-password
+   *  form it stands first and empty, and the new one was written into it too (Dec 23 2026). */
+  function twinField(field, all) {
+    const says = (f, re) => re.test(`${f.name} ${f.id} ${f.placeholder} ${f.getAttribute('aria-label') || ''}`);
+    const rest = all.filter((f) => f !== field && !f.disabled && f.autocomplete !== 'current-password' && !says(f, /current|old|existing/i));
+    return rest.find((f) => says(f, /confirm|repeat|again|verify|retype|re-?enter/i)) || all.slice(all.indexOf(field) + 1).find((f) => rest.includes(f) && !f.value) || null;
+  }
   function suggestPassword(field) {
     if (!(field instanceof HTMLInputElement)) return;
     const pw = strongPassword();
     setTyped(field, pw);
     // Its twin: the "confirm password" field of the same form, if it is empty or asks to repeat.
     const scope = field.form || document;
-    const others = [...scope.querySelectorAll('input[type=password]')].filter((f) => f !== field && !f.disabled);
-    const twin = others.find((f) => !f.value || /confirm|repeat|again|verify|retype/i.test(`${f.name} ${f.id} ${f.placeholder} ${f.getAttribute('aria-label') || ''}`));
+    const twin = twinField(field, [...scope.querySelectorAll('input[type=password]')]);
     if (twin) setTyped(twin, pw);
     field.focus();
     passwordCard(field, pw, !!twin);
@@ -687,20 +694,20 @@
     mediaHost?.remove();
     // A one-time ticket for this tab and address: the sheet is web-accessible, so any website
     // could frame it with an address of its choosing; without our ticket it does nothing.
-    const ticket = await chrome.runtime.sendMessage({ type: 'media-ticket', url: location.href }).then((r) => r?.ticket).catch(() => null);
+    const url = c.postUrl || location.href;
+    const ticket = await chrome.runtime.sendMessage({ type: 'media-ticket', url }).then((r) => r?.ticket).catch(() => null);
     if (!ticket) return;
     const v = c.videoEl;
     const r = v?.isConnected ? v.getBoundingClientRect() : null;
-    const url = location.href;
     const host = document.createElement('gamblium-menu');
     const root = host.attachShadow({ mode: 'closed' });
     const style = document.createElement('style');
     style.textContent = `:host { all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
       iframe { position: fixed; width: min(400px, calc(100vw - 16px)); height: 120px; border: 0; background: transparent; color-scheme: normal; pointer-events: auto; border-radius: 16px; }`;
     const frame = document.createElement('iframe');
-    frame.src = chrome.runtime.getURL(`ui/mediasave.html?url=${encodeURIComponent(url)}&t=${encodeURIComponent(ticket)}`);
+    frame.src = chrome.runtime.getURL(`ui/mediasave.html?url=${encodeURIComponent(url)}&t=${encodeURIComponent(ticket)}${v ? whichOf(v) : ''}`);
     frame.setAttribute('allowtransparency', 'true');
-    frame.title = 'Save video';
+    frame.title = 'Download video';
     // Over the video's top right corner, kept on screen.
     const w = Math.min(400, innerWidth - 16);
     frame.style.left = `${Math.max(8, Math.min((r ? r.right - w - 12 : innerWidth - w - 16), innerWidth - w - 8))}px`;
@@ -814,6 +821,29 @@
     }
   }
 
+  /** The post a video belongs to, on sites whose feed shows many (X, Instagram, Facebook, Reddit):
+   *  the feed's own address says nothing about the video. '' when the page is the video's own. */
+  function postOf(video) {
+    const box = video?.closest?.('article, shreddit-post, [role="article"]');
+    if (!box) return '';
+    for (const a of box.querySelectorAll('a[href]')) {
+      const m = /^(https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/[^/]+\/status\/\d+|https:\/\/www\.instagram\.com\/(?:[^/]+\/)?(?:p|reel|tv)\/[\w-]+|https:\/\/www\.facebook\.com\/(?:reel\/\d+|watch\/\?v=\d+|[^/]+\/videos\/\d+)|https:\/\/www\.reddit\.com\/r\/[^/]+\/comments\/\w+)/.exec(a.href);
+      if (m && new URL(m[1]).hostname === location.hostname) return m[1];
+    }
+    return '';
+  }
+  /** Which of the post's videos this is: its place among them, and its length to be surer. */
+  function whichOf(video) {
+    const all = [...(video?.closest?.('article, shreddit-post, [role="article"]')?.querySelectorAll('video') || [])];
+    return `&n=${Math.max(0, all.indexOf(video)) + 1}${Number.isFinite(video?.duration) ? `&d=${video.duration.toFixed(1)}` : ''}`;
+  }
+  /** The video at a point, under a player's own layers too. YouTube keeps its <video> off to the
+   *  side until it plays: there the player itself says which one it is. */
+  function videoAt(e) {
+    const at = document.elementsFromPoint(e.clientX, e.clientY);
+    return at.find((n) => n instanceof HTMLVideoElement) || at.map((n) => n.closest?.('.html5-video-player')).find(Boolean)?.querySelector('video') || null;
+  }
+
   function contextOf(e) {
     const el = e.composedPath()[0] instanceof Element ? e.composedPath()[0] : e.target;
     const a = el.closest?.('a[href], area[href]');
@@ -821,6 +851,7 @@
     const bare = /^image\//.test(document.contentType || '') ? document.querySelector('body > img') : null;
     const img = el instanceof HTMLImageElement ? el : bare;
     const vid = el instanceof HTMLVideoElement ? el : null;
+    const under = vid || (OURS ? null : videoAt(e));
     const field = el.closest?.('textarea, input, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
     const typed = field && (!(field instanceof HTMLInputElement) || /^(text|search|url|email|tel|password|number|)$/i.test(field.getAttribute('type') || ''));
     let text = String(getSelection?.() ?? '');
@@ -832,9 +863,9 @@
       linkText: a ? short((a.textContent || '').trim().replace(/\s+/g, ' '), 36) : '',
       canBack: globalThis.navigation?.canGoBack, canForward: globalThis.navigation?.canGoForward, x: e.clientX, y: e.clientY,
       // What was right-clicked, for "Watch this part": something smaller than the whole page.
-      imageEl: img, videoEl: vid || (OURS ? null : document.elementsFromPoint(e.clientX, e.clientY).find((n) => n instanceof HTMLVideoElement) || null),
+      imageEl: img, videoEl: under, postUrl: under ? postOf(under) : '',
       // A video with no address of its own yet (or under a player's layer) still gets its entries.
-      frameVideo: !OURS && !(vid && (vid.currentSrc || vid.src)) && (!!vid || document.elementsFromPoint(e.clientX, e.clientY).some((n) => n instanceof HTMLVideoElement)),
+      frameVideo: !OURS && !(vid && (vid.currentSrc || vid.src)) && !!under,
       node: e.target, part: !!(e.target && e.target.nodeType === 1 && e.target !== document.body && e.target !== document.documentElement && (e.target.textContent || '').trim()),
     };
     if (!OURS) return base;
@@ -856,6 +887,33 @@
     if (e.shiftKey || e.defaultPrevented || !e.isTrusted || !enabled) return;
     if (!chrome.runtime?.id) return; // the extension was reloaded: this copy is orphaned, the browser's menu serves
     e.preventDefault();
+    openAt(e);
+  }, false);
+  // On a video the first right-click is ours: players (YouTube, X) cancel it for a menu of their
+  // own, and "Download video…" was out of reach. A right-click while ours is open gives theirs.
+  // Never over a live picture (a call), a text box, or with Shift.
+  let oursAt = -1e4; // when a right button press closed our menu
+  addEventListener('contextmenu', (e) => {
+    if (OURS || e.shiftKey || !e.isTrusted || !enabled || !chrome.runtime?.id || performance.now() - oursAt < 1500) return;
+    const el = e.composedPath()[0];
+    if (el instanceof Element && el.closest('textarea, input, [contenteditable=""], [contenteditable="true"]')) return;
+    const v = videoAt(e);
+    if (!v || v.srcObject) return;
+    const box = (v.closest('.html5-video-player') || v).getBoundingClientRect();
+    if (box.width < 200 || box.height < 110) return;
+    if (host) close();
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    openAt(e);
+  }, true);
+  // From the toolbar menu, or the browser's own menu on a player in a frame: the page's main video.
+  chrome.runtime.onMessage.addListener((m, sender) => {
+    if (m?.type !== 'media-sheet-open' || sender.id !== chrome.runtime.id || window !== window.top) return;
+    const area = (n) => { const r = n.getBoundingClientRect(); return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)); };
+    const v = [...document.querySelectorAll('video')].sort((a, b) => area(b) - area(a))[0] || null;
+    mediaSheet({ videoEl: v, postUrl: v ? postOf(v) : '' });
+  });
+  function openAt(e) {
     const x = e.clientX;
     const y = e.clientY;
     ctx = contextOf(e);
@@ -889,7 +947,7 @@
       place(next, x, y);
       if (hadAt >= 0) setAt(next.querySelectorAll('button')[hadAt] ?? null);
     }).catch(() => {});
-  }, false);
+  }
 
   // Alt+P: this page's video into Gamblium's pop-out window, or back (owner, Nov 23 2026). The
   // extension's four keyboard shortcuts are taken, so the page listens; only where it has a video.

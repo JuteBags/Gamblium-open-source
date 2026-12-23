@@ -86,6 +86,13 @@ export function describeTemp(kelvin) {
   return `Frozen, wakes for ${p.wakeForSec} s every ${p.wakeEveryMin} min · ${k} K`;
 }
 
+/** True while a tab shows its address where its title belongs (the page has not said it yet). */
+export function untitled(tab) {
+  const bare = (x) => String(x || "").replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
+  const title = bare(tab.title);
+  return !title || title === bare(tab.url) || title === bare(tab.pendingUrl);
+}
+
 // The level that applies to a tab: its own mark, then its site, then the default.
 /**
  * A tab the browser brought back at its start, to be put to sleep until opened: hidden, a web

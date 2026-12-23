@@ -182,9 +182,11 @@ $('auditBtn').addEventListener('click', runAudit);
 
 $('scanBtn').addEventListener('click', async () => {
   working($('scanOut'), 'Scanning…');
+  $('scanBtn').disabled = true;
   const request = { type: 'scan', target: host };
   if ($('scanPorts').value.trim()) request.ports = $('scanPorts').value.trim();
   const r = await helper(request);
+  $('scanBtn').disabled = false;
   if (r.ok === false) return failed($('scanOut'), r.error);
   const open = r.open ?? [];
   const risky = open.filter((p) => portInfo(p.port).risky).length;
@@ -348,6 +350,7 @@ import('../decode.js').then(({ OPS, readJwt, weakSecret }) => {
   };
   let checking = 0;
   const readToken = async () => {
+    const mine = ++checking; // whatever was being tried for the text before is not this one's answer
     const j = readJwt(input.value);
     jwtBox.hidden = !j;
     if (!j) return;
@@ -363,7 +366,6 @@ import('../decode.js').then(({ OPS, readJwt, weakSecret }) => {
     );
     show(JSON.stringify({ header: j.header, payload: j.payload }, null, 2), 'Header and payload');
     if (/^HS/.test(j.alg)) {
-      const mine = ++checking;
       const s = await weakSecret(j);
       if (mine !== checking || !$('decWeak')) return;
       $('decWeak').className = s ? 'warn' : 'muted';

@@ -118,7 +118,9 @@ pub fn copy_tree(from: &Path, to: &Path) -> std::io::Result<usize> {
 
 fn powershell(script: &str) -> Result<String, String> {
     let out = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        // Its output in UTF-8: in the console's own code page a name such as "José" came back
+        // broken, and on_path would have written the broken PATH.
+        .args(["-NoProfile", "-NonInteractive", "-Command", &format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8; {script}")])
         .output()
         .map_err(|e| e.to_string())?;
     if !out.status.success() {
@@ -612,6 +614,11 @@ pub fn remove(dry_run: bool) -> Result<Vec<String>, String> {
             }
             log.push(did(&format!("shortcut {}", lnk.display())));
         }
+    }
+    // The shortcuts made for single sessions would point at nothing.
+    let of_sessions = if dry_run { crate::shortcuts::count() } else { crate::shortcuts::remove_all() };
+    if of_sessions > 0 {
+        log.push(did(&format!("{of_sessions} session shortcut(s)")));
     }
     if !dry_run {
         crate::host::install(crate::host::EXTENSION_ID, true)?;

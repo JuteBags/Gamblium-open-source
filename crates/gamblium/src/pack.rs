@@ -59,7 +59,7 @@ fn old_store_of(dir: &Path) -> Option<PathBuf> {
     dir.parent().map(|p| p.join(".components"))
 }
 /// A version folder's number, part by part ("1.0.10431" after "1.0.9999").
-fn version_key(p: &Path) -> Vec<u64> {
+pub fn version_key(p: &Path) -> Vec<u64> {
     p.file_name().map(|n| n.to_string_lossy().split(['.', '_']).map(|x| x.parse().unwrap_or(0)).collect()).unwrap_or_default()
 }
 /// The newest version folder of a component in a store.

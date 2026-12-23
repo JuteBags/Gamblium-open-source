@@ -45,16 +45,36 @@ let view = "requests";
 let endpointFilter = null; // when set (from the Endpoints view), the list shows only this endpoint
 const scopeCache = new Map();
 const issueStore = {};
+const IDENTITIES_LABEL = "pentest-identities";
+let identitiesLocked = ""; // why a kept list could not be opened
 let identities = []; // [{ label, fields: { user, pass, cookie, auth } }] — $1, $2, … for resend
 
 async function loadIdentities() {
+  // They hold passwords and session cookies: kept sealed for this Windows account by the helper.
+  // A list from an older version, stored readable, is sealed here and its readable copy removed.
   try {
-    const { pentestIdentities } = await chrome.storage.local.get({ pentestIdentities: [] });
-    identities = Array.isArray(pentestIdentities) ? pentestIdentities : [];
+    const got = await chrome.storage.local.get({ pentestIdentitiesSealed: null, pentestIdentities: null });
+    if (got.pentestIdentitiesSealed) {
+      const r = await send({ type: "native", request: { type: "open", label: IDENTITIES_LABEL, sealed: got.pentestIdentitiesSealed } });
+      if (!r?.ok) { identitiesLocked = r?.error || "the helper did not answer"; return; }
+      identities = JSON.parse(r.text);
+    } else if (Array.isArray(got.pentestIdentities) && got.pentestIdentities.length) {
+      identities = got.pentestIdentities;
+      await saveIdentities();
+    }
+    if (!Array.isArray(identities)) identities = [];
   } catch { identities = []; }
 }
+/** "" once kept, or why it was not: then they last only as long as this window. */
 async function saveIdentities() {
-  try { await chrome.storage.local.set({ pentestIdentities: identities }); } catch { /* ignore */ }
+  const r = await send({ type: "native", request: { type: "seal", label: IDENTITIES_LABEL, text: JSON.stringify(identities) } });
+  if (!r?.ok || typeof r.sealed !== "string") return r?.error || "the helper did not answer";
+  try {
+    await chrome.storage.local.set({ pentestIdentitiesSealed: r.sealed });
+    await chrome.storage.local.remove("pentestIdentities");
+    identitiesLocked = "";
+    return "";
+  } catch (e) { return String(e?.message || e); }
 }
 
 // A request/response body via the adapter, decoded to text.
@@ -80,12 +100,16 @@ const send = (msg) => new Promise((res) => chrome.runtime.sendMessage(msg, (r) =
 
 async function scopeOf(host) {
   if (!host) return "?";
-  if (scopeCache.has(host)) return scopeCache.get(host);
-  scopeCache.set(host, "?");
-  const r = await send({ type: "native", request: { type: "scope-check", host } });
-  const v = r && r.ok !== false ? (r.inScope ? "in" : "out") : "?";
-  scopeCache.set(host, v);
-  return v;
+  // The answer being fetched is shared: a page's many requests to one host ask once and all get
+  // it (only the first did, the others stayed "Unknown"). A failed ask is not remembered.
+  if (!scopeCache.has(host)) {
+    scopeCache.set(host, send({ type: "native", request: { type: "scope-check", host } }).then((r) => {
+      if (r && r.ok !== false) return r.inScope ? "in" : "out";
+      scopeCache.delete(host);
+      return "?";
+    }));
+  }
+  return scopeCache.get(host);
 }
 
 async function addRequest(har) {
@@ -93,12 +117,20 @@ async function addRequest(har) {
   const rec = { id: nextId++, har, scope: "?", hints: idHints(requestPairs(har)) };
   entries.push(rec);
   if (entries.length > 3000) entries.shift();
-  renderList();
+  renderSoon();
   rec.scope = await scopeOf(hostOf(har.request?.url || ""));
-  renderList();
+  renderSoon();
+  if (selected === rec.id) showScope(rec); // opened before the answer came
   harvest(rec).catch(() => {});
   if (view === "endpoints") renderEndpoints();
   else updateEndpointsCount();
+}
+// A page loading fires hundreds of requests: the list is drawn once a frame, not twice a request.
+let renderWaiting = false;
+function renderSoon() {
+  if (renderWaiting) return;
+  renderWaiting = true;
+  requestAnimationFrame(() => { renderWaiting = false; renderList(); });
 }
 function updateEndpointsCount() {
   const keys = new Set();
@@ -159,6 +191,12 @@ function renderList() {
     rows.append(tr);
   }
   $("listEmpty").style.display = shown ? "none" : "block";
+  // Opened from the Endpoints view: the list says so, and one click shows everything again.
+  const only = $("onlyEndpoint");
+  if (only) {
+    only.hidden = !endpointFilter;
+    only.textContent = endpointFilter ? `Only ${endpointFilter}  ×` : "";
+  }
 }
 
 // ---- the detail -----------------------------------------------------------
@@ -183,8 +221,16 @@ function select(id) {
     document.createTextNode(size ? `  ·  ${fmtSize(size)}` : ""),
     document.createTextNode(ms != null ? `  ·  ${ms} ms` : "")
   );
+  showScope(rec);
+  showPane("req");
+  renderReq(rec);
+  renderRes(rec);
+  renderFindings(rec);
+  renderDecode(rec);
+}
+function showScope(rec) {
   const state = $("scopeState");
-  const host = hostOf(req.url || "");
+  const host = hostOf(rec.har.request?.url || "");
   if (rec.scope === "in") {
     state.className = "muted";
     state.textContent = "in scope";
@@ -200,11 +246,6 @@ function select(id) {
     state.textContent = "checking scope…";
     $("resend").disabled = true;
   }
-  showPane("req");
-  renderReq(rec);
-  renderRes(rec);
-  renderFindings(rec);
-  renderDecode(rec);
 }
 
 function addToScopeBtn(host) {
@@ -372,7 +413,7 @@ function renderDecode(rec) {
   const req = rec.har.request || {};
   const found = [];
   for (const h of req.headers || []) {
-    for (const tok of String(h.value || "").split(/[\s;,]+/)) if (looksLikeJwt(tok)) found.push(tok);
+    for (const tok of String(h.value || "").split(/[\s;,]+/)) if (parseJwt(tok)) found.push(tok); // "mail.google.com" has a token's shape too
   }
   if (found.length) {
     pane.append(el("h4", { textContent: "JWTs in this request" }));
@@ -427,10 +468,15 @@ function openIdentities() {
     });
   };
   draw();
+  if (identitiesLocked) rows.prepend(el("div", { className: "finding", textContent: `The identities you saved could not be opened (${identitiesLocked}). Saving here replaces them.` }));
   const add = el("button", { textContent: "Add identity" });
   add.addEventListener("click", () => { identities.push({ label: "", fields: {} }); draw(); });
   const save = el("button", { className: "primary", textContent: "Save" });
-  save.addEventListener("click", async () => { await saveIdentities(); $("overlay").hidden = true; });
+  save.addEventListener("click", async () => {
+    const bad = await saveIdentities();
+    if (bad) { help.className = "finding"; help.textContent = `Not saved (${bad}). They work until this window closes.`; return; }
+    $("overlay").hidden = true;
+  });
   const help = el("div", { className: "muted", style: "margin-bottom:10px", textContent: "In Edit & resend, reference these with $1.user, $1.cookie, $2.auth, and so on. “Replay across identities” fires the request as each one and compares access." });
   showOverlay("Identities", [help, rows, el("div", { className: "row", style: "margin-top:10px" }, [add, save])]);
 }
@@ -440,7 +486,7 @@ async function cookiesForTarget() {
     const origin = await adapter.origin();
     const host = hostOf(origin);
     if (!host || !chrome.cookies) return "";
-    const list = await chrome.cookies.getAll({ domain: host });
+    const list = await chrome.cookies.getAll({ url: origin }) /* what the site is sent, a parent domain's cookies too */;
     return list.map((c) => `${c.name}=${c.value}`).join("; ");
   } catch { return ""; }
 }
@@ -470,7 +516,7 @@ function openResend(rec) {
   const pane = $("pane-req");
   pane.replaceChildren();
   pane.append(el("h4", { textContent: "Edit & resend (in-scope target)" }));
-  const method = el("select", {}, ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].map((m) => el("option", { textContent: m, selected: m === req.method })));
+  const method = el("select", {}, ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => el("option", { textContent: m, selected: m === req.method })));
   const url = el("input", { type: "text", value: req.url || "", style: "width:100%" });
   pane.append(el("div", { className: "row" }, [method, el("span", { className: "muted", textContent: "method" })]));
   pane.append(el("h4", { textContent: "URL" }), url);
@@ -804,6 +850,7 @@ export function initView(a) {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);
   });
+  $("onlyEndpoint")?.addEventListener("click", () => { endpointFilter = null; renderList(); });
   $("viewReq").addEventListener("click", () => { endpointFilter = null; setView("requests"); renderList(); });
   $("viewEndpoints").addEventListener("click", () => setView("endpoints"));
   $("viewIssues").addEventListener("click", () => setView("issues"));

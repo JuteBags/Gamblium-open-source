@@ -67,17 +67,20 @@ const ENGINES = [
   { host: /(^|\.)perplexity\.ai$/, path: /^\/search/, param: 'q' },
 ];
 
+// "!constructor x" is no bang: every object has one of those by itself.
+const known = (bangs, key) => Object.hasOwn(bangs, key) && !!bangs[key];
+
 /** The words and the bang in a typed text: "!w moon", "moon !w", or null without one. */
 export function splitBang(text, bangs = BANGS) {
   const t = String(text ?? '').trim();
   const m = /^!(\S+)\s+([\s\S]+)$/.exec(t) || /^([\s\S]+?)\s+!(\S+)$/.exec(t);
   if (!m) {
     const only = /^!(\S+)$/.exec(t); // "!gh" alone opens the site's search page empty
-    return only && bangs[only[1].toLowerCase()] ? { bang: only[1].toLowerCase(), query: '' } : null;
+    return only && known(bangs, only[1].toLowerCase()) ? { bang: only[1].toLowerCase(), query: '' } : null;
   }
   const [bang, query] = t.startsWith('!') ? [m[1], m[2]] : [m[2], m[1]];
   const key = bang.toLowerCase();
-  return bangs[key] ? { bang: key, query: query.trim() } : null;
+  return known(bangs, key) ? { bang: key, query: query.trim() } : null;
 }
 
 /** Where a search engine address should go instead, or null when it carries no known bang. */

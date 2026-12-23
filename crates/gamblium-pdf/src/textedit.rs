@@ -73,7 +73,7 @@ struct FontInfo {
     base: String,
 }
 
-fn resolve<'a>(doc: &'a Document, mut o: &'a Object) -> &'a Object {
+pub(super) fn resolve<'a>(doc: &'a Document, mut o: &'a Object) -> &'a Object {
     for _ in 0..16 {
         match o {
             Object::Reference(r) => match doc.get_object(*r) {
@@ -236,7 +236,7 @@ const WIN_HIGH: [u16; 32] = [
     0x017E, 0x0178,
 ];
 
-fn win_ansi(code: u32) -> Option<char> {
+pub(super) fn win_ansi(code: u32) -> Option<char> {
     match code {
         32..=126 | 160..=255 => char::from_u32(code),
         128..=159 => char::from_u32(WIN_HIGH[(code - 128) as usize] as u32).filter(|c| *c != '\0'),
@@ -244,7 +244,7 @@ fn win_ansi(code: u32) -> Option<char> {
     }
 }
 
-fn win_ansi_code(c: char) -> Option<u8> {
+pub(super) fn win_ansi_code(c: char) -> Option<u8> {
     let u = c as u32;
     if (32..=126).contains(&u) || (160..=255).contains(&u) {
         return Some(u as u8);
@@ -1617,13 +1617,17 @@ fn write_added(t: &mut PageText) {
         }
         if let Some(tu) = grow.to_unicode {
             if let Some(mut data) = t.doc.get_object(tu).ok().and_then(|o| stream_bytes(&t.doc, o)) {
-                let mut block = format!("{} beginbfchar\n", f.added.len().min(100));
-                for (code, ch, _) in f.added.iter().take(100) {
-                    let mut units = [0u16; 2];
-                    let hex: String = ch.encode_utf16(&mut units).iter().map(|u| format!("{u:04X}")).collect();
-                    block.push_str(&format!("<{code:04X}> <{hex}>\n"));
+                // One block of a character map holds at most 100 entries.
+                let mut block = String::new();
+                for part in f.added.chunks(100) {
+                    block.push_str(&format!("{} beginbfchar\n", part.len()));
+                    for (code, ch, _) in part {
+                        let mut units = [0u16; 2];
+                        let hex: String = ch.encode_utf16(&mut units).iter().map(|u| format!("{u:04X}")).collect();
+                        block.push_str(&format!("<{code:04X}> <{hex}>\n"));
+                    }
+                    block.push_str("endbfchar\n");
                 }
-                block.push_str("endbfchar\n");
                 let at = data.windows(7).rposition(|w| w == b"endcmap").unwrap_or(data.len());
                 data.splice(at..at, block.into_bytes());
                 if let Ok(Object::Stream(s)) = t.doc.get_object_mut(tu) {

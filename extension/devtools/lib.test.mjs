@@ -47,9 +47,11 @@ test("header findings on an html document", () => {
   const f = headerFindings([{ name: "Content-Type", value: "text/html" }], "text/html");
   assert.ok(f.some((x) => /Content-Security-Policy/.test(x)));
   assert.ok(f.some((x) => /Strict-Transport-Security/.test(x)));
-  // With a CSP present, X-Frame-Options is not demanded.
-  const g = headerFindings([{ name: "content-security-policy", value: "default-src 'self'" }], "text/html");
+  // X-Frame-Options is not demanded when the CSP says who may frame the page; any other CSP does not.
+  const g = headerFindings([{ name: "content-security-policy", value: "default-src 'self'; frame-ancestors 'none'" }], "text/html");
   assert.ok(!g.some((x) => /X-Frame-Options/.test(x)));
+  const h = headerFindings([{ name: "content-security-policy", value: "default-src 'self'" }], "text/html");
+  assert.ok(h.some((x) => /X-Frame-Options/.test(x)));
   // A script only gets held to HSTS.
   const s = headerFindings([], "application/javascript");
   assert.deepEqual(s, ["No Strict-Transport-Security: the browser is not told to stay on https"]);
@@ -204,4 +206,35 @@ test("pathTemplate and endpointKey fold ids", async () => {
   assert.equal(pathTemplate("/static/app.js"), "/static/app.js");
   assert.equal(endpointKey("get", "https://x.example/api/users/99?k=1"), "GET x.example/api/users/:id");
   assert.equal(endpointKey("POST", "https://x.example/login"), "POST x.example/login");
+});
+
+test("a form with a stray % or a key without = is still read (it dropped the request)", async () => {
+  const { formParams, requestPairs, formDecode } = await import("./lib.js");
+  assert.equal(formDecode("100%"), "100%");
+  assert.deepEqual(formParams("a+b=1%202&flag&x=5%"), [{ name: "a b", value: "1%202" }, { name: "flag", value: "" }, { name: "x", value: "5%" }]);
+  const pairs = requestPairs({ request: { postData: { params: formParams("q=a+b&x=5%") } } });
+  assert.deepEqual(pairs.map((p) => p.value), ["a b", "5%"]);
+});
+
+test("frame protection: only a CSP that says who may frame counts", async () => {
+  const { headerFindings } = await import("./lib.js");
+  const has = (csp) => headerFindings([{ name: "Content-Security-Policy", value: csp }], "text/html").some((f) => f.includes("X-Frame-Options"));
+  assert.equal(has("default-src 'self'"), true);
+  assert.equal(has("default-src 'self'; frame-ancestors 'none'"), false);
+});
+
+test("an internal address is one of the private ranges, not any 172 or 192", async () => {
+  const { leakFindings } = await import("./lib.js");
+  const internal = (t) => leakFindings(t).some((l) => l.note.includes("internal IP"));
+  for (const t of ["172.217.4.1", "192.0.2.7", "110.1.2.3"]) assert.equal(internal(t), false, t);
+  for (const t of ["host 172.20.4.1", "192.168.1.9", "10.0.0.5"]) assert.equal(internal(t), true, t);
+});
+
+test("a token with an impossible date does not throw, and evidence is never an empty id", async () => {
+  const { parseJwt, mergeIssues } = await import("./lib.js");
+  const b = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  assert.ok(parseJwt(`${b({ alg: "HS256" })}.${b({ exp: 9e20 })}.sig1`).warnings[0].includes("cannot be read"));
+  const store = {};
+  for (let k = 0; k < 2; k++) mergeIssues(store, [{ fingerprint: "a", reqId: null }]);
+  assert.deepEqual(store.a.evidence, []);
 });

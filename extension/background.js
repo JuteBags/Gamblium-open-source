@@ -1,13 +1,14 @@
 import { discardTab } from "./discard.js";
 import { volumeLevel, volumeInPage } from "./volume.js";
 import { mediaSite, hasSignIn } from "./mediasite.js";
-import { cleanSteps, replaySteps, macroName, macroError, MACRO_MAX_STEPS } from "./macro.js";
+import { cleanSteps, replaySteps, macroName, macroError, exportSteps, schedulePlan, MACRO_MAX_STEPS } from "./macro.js";
+import { needsRoute, withRoute } from "./netroute.js";
 import { cpuLimitValue, cpuPlan, cpuChanges, hostOf as siteOf } from "./cpulimit.js";
-import { WATCH_MAX, dueWatches, makeWatch, afterCheck } from "./watch.js";
+import { WATCH_MAX, dueWatches, makeWatch, afterCheck, watchPeriod, watchMinutes } from "./watch.js";
 import { STREAM_PATTERNS, addStream, streamCandidates } from "./streams.js";
 import {
   DEFAULTS, effectiveDelaySec, freezeReason, hostOf, isAllowlisted, keepReason, lightSiteMatches, menuInkOfTheme, schemeOfTheme, tabsToFreeze, nextFreezeDue, holdForLoading,
-  sleepPlan, tabsToSleep, tabsToWake, tempOf, MAX_TEMP, trimPlan, trimWaiting, restoredToSleep,
+  sleepPlan, tabsToSleep, tabsToWake, tempOf, MAX_TEMP, trimPlan, trimWaiting, restoredToSleep, untitled,
 } from "./rules.js";
 import { DOWNLOAD_DEFAULTS, OWN_DEFAULTS, isBrowserDownloadsPage, isTorrent, routedFilename, splitPath, stayReason } from "./download-rules.js";
 import { showDownloadCard } from "./dl-card.js";
@@ -94,6 +95,18 @@ async function availableMb() {
 // `timed`: run by the freeze timer (every few seconds while tabs load), not
 // by the once-a-minute alarm. The slow sweep for frozen tabs still loading
 // runs on the alarm only.
+// What keeps a tab from being frozen or put to sleep, gathered once for every rule that asks:
+// its video popped out, a call, the "Keep this tab awake" mark, an upload, a download it makes.
+async function keepContext(tabs) {
+  return {
+    pipTabs: await videoOutTabs(tabs),
+    callTabs: await callTabsNow(tabs),
+    awakeTabs: await awakeTabs(),
+    busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])],
+    domReady: Object.fromEntries(domReady),
+  };
+}
+
 async function check(timed = false) {
   checkIsTimed = timed;
   // The browser runs this extension's process at idle priority; the helper
@@ -102,7 +115,7 @@ async function check(timed = false) {
   const s = await settings();
   const tabs = await allTabs();
   const now = Date.now();
-  const ctx = { pipTabs: await videoOutTabs(tabs), callTabs: await callTabsNow(tabs), awakeTabs: await awakeTabs(), busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])], domReady: Object.fromEntries(domReady) };
+  const ctx = await keepContext(tabs);
   // In an agent's browser "hidden" means: the agent has left the tab alone.
   if (IS_AGENT_BUILD) {
     const { agentTouched } = await chrome.storage.session.get({ agentTouched: {} });
@@ -181,7 +194,7 @@ async function forgetCloudflareCheck(url) {
   let origin;
   try { origin = new URL(url).origin; } catch { return; }
   const host = new URL(origin).hostname;
-  const site = host.split(".").slice(-2).join(".");
+  const site = mediaSite(origin); // "x.co.uk", not "co.uk": that took every British site's cookies
   // The check itself runs in a frame from challenges.cloudflare.com, which keeps its own cookies
   // and storage (tester, Nov 14 2026: a window try after a hidden one still failed 0/4).
   const said = [];
@@ -462,6 +475,7 @@ async function wakeBriefly(tabId, seconds) {
 // What the last check did, readable from our pages and by the tester:
 // chrome.storage.local "freezeLog".
 async function freezeLog(entry) {
+  // The log stays on disk: nothing of a private window goes into it (freezeCheck leaves them out).
   await chrome.storage.local.set({ freezeLog: { at: new Date().toISOString(), ...entry } });
 }
 
@@ -486,15 +500,19 @@ async function freezeCheck(tabs, s, now, ctx) {
   const reasons = {};
   const leftAwake = []; // hidden tabs neither frozen nor asleep, with the reason
   const failed = [];
-  const frozen = await frozenByUs();
+  let frozen = await frozenByUs();
+  const touched = new Set(); // frozen or woken by this check
+  const before = Object.keys(frozen);
   const open = new Set(tabs.map((t) => t.id));
   for (const id of Object.keys(frozen)) if (!open.has(Number(id))) delete frozen[id];
   // The browser thaws a tab when it is shown; forget those.
   for (const t of tabs) if (t.active && frozen[t.id]) delete frozen[t.id];
+  const dropped = before.filter((id) => !(id in frozen));
   const seen = tabs.map((t) => ({ ...t, frozen: (!t.discarded && !!t.frozen) || !!frozen[t.id] }));
 
   for (const t of tabsToWake(seen, s, now, frozen, ctx)) {
     frozen[t.id] = now;
+    touched.add(t.id);
     wakeBriefly(t.id, t.wakeForSec);
   }
   let n = 0;
@@ -505,7 +523,7 @@ async function freezeCheck(tabs, s, now, ctx) {
     const key = (why ?? "frozen now").replace(/hidden only .*/, "hidden, waiting");
     if (why !== null) {
       reasons[key] = (reasons[key] || 0) + 1;
-      if (!t.active && !t.discarded && !t.frozen && leftAwake.length < 60) leftAwake.push({ site: hostOf(t.url) || (t.url || "").slice(0, 40), why });
+      if (!t.active && !t.discarded && !t.frozen && !t.incognito && leftAwake.length < 60) leftAwake.push({ site: hostOf(t.url) || (t.url || "").slice(0, 40), why });
       continue;
     }
     due.push(t);
@@ -515,13 +533,21 @@ async function freezeCheck(tabs, s, now, ctx) {
   const freezeOne = async (t) => {
     if (await setLifecycle(t.id, "frozen")) {
       frozen[t.id] = now;
+      touched.add(t.id);
       n++;
       reasons["frozen now"] = (reasons["frozen now"] || 0) + 1;
     } else {
-      failed.push({ tab: t.id, url: (t.url || "").slice(0, 80), error: lastFreezeError });
+      failed.push({ tab: t.id, url: t.incognito ? "(private window)" : (t.url || "").slice(0, 80), error: lastFreezeError });
     }
   };
   for (let i = 0; i < due.length; i += 4) await Promise.all(due.slice(i, i + 4).map(freezeOne));
+  // Freezing takes seconds with many tabs, and tabs are opened and woken meanwhile: what is noted
+  // now is brought in line, not written over with the list from before.
+  const nowFrozen = await frozenByUs();
+  for (const id of dropped) delete nowFrozen[id];
+  const shown = new Set((await chrome.tabs.query({ active: true }).catch(() => [])).map((t) => t.id));
+  for (const id of touched) if (!shown.has(id)) nowFrozen[id] = frozen[id];
+  frozen = nowFrozen;
   await chrome.storage.session.set({ frozenTabs: frozen });
   frozenNow.clear();
   for (const id of Object.keys(frozen)) frozenNow.add(Number(id));
@@ -542,7 +568,7 @@ async function freezeCheck(tabs, s, now, ctx) {
   }
   // What this check saw still loading, for the log (to tell a spinner that
   // turns for good from one the check never sees).
-  const loadingSeen = seen.filter((t) => t.status === "loading").slice(0, 12).map((t) => ({
+  const loadingSeen = seen.filter((t) => t.status === "loading" && !t.incognito).slice(0, 12).map((t) => ({
     site: hostOf(t.url) || (t.pendingUrl || t.url || "").slice(0, 40), frozen: !!t.frozen, byUs: !!frozen[t.id], front: !!t.active, asleep: !!t.discarded,
   }));
   const after = await chrome.tabs.query({ status: "loading" }).catch(() => []);
@@ -677,7 +703,7 @@ async function sleepNow(scope, windowId) {
     // A whole other window sleeps, including the tab it was showing.
     tabs = tabs.filter((t) => t.windowId !== windowId).map((t) => ({ ...t, active: false }));
   }
-  return sleep(tabsToSleep(tabs, s, Date.now(), null, { pipTabs: await videoOutTabs(tabs), callTabs: await callTabsNow(tabs) }));
+  return sleep(tabsToSleep(tabs, s, Date.now(), null, await keepContext(tabs)));
 }
 
 async function status() {
@@ -685,8 +711,9 @@ async function status() {
   const tabs = await allTabs();
   const now = Date.now();
   const reasons = {};
+  const ctx = await keepContext(tabs);
   for (const t of tabs) {
-    const r = (keepReason(t, s, now) ?? "due to sleep").replace(/hidden only .*/, "hidden, waiting");
+    const r = (keepReason(t, s, now, ctx) ?? "due to sleep").replace(/hidden only .*/, "hidden, waiting");
     reasons[r] = (reasons[r] || 0) + 1;
   }
   const mb = await availableMb();
@@ -734,7 +761,8 @@ const FREEZE_TIMER_GAP_MS = 3000; // never more often than this
 async function planFreeze() {
   if (IS_AGENT_BUILD) return; // an agent's browser freezes by its own rules (agentRest, AGENT_IDLE_SEC)
   const s = await settings();
-  if (!s.enabled || !(await freezeAllowed(s))) return;
+  // Freezing has a switch of its own: with sleeping off, tabs still freeze on time.
+  if (!(await freezeAllowed(s))) return;
   const tabs = await allTabs();
   const now = Date.now();
   const { firstSeen } = await chrome.storage.session.get({ firstSeen: {} });
@@ -864,7 +892,7 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
     await new Promise((r) => setTimeout(r, 300));
     const t = await chrome.tabs.get(d.tabId).catch(() => null);
     if (t && restoredToSleep(t, await settings(), browserStartAt, { awakeTabs: await awakeTabs() })) {
-      discardTab(d.tabId).catch(() => {});
+      sleepWithTitle(t).catch(() => {});
       return;
     }
     // A tab of this run (opened by the person): the usual rules below.
@@ -948,7 +976,32 @@ async function sleepRestored() {
     if (i >= 0 && !t.active && !ofThisRun) loadQueue.splice(i, 1), saveQueue();
     if (!restoredToSleep(t, s, browserStartAt, ctx)) continue;
     if (await inCall(t.id)) continue;
-    discardTab(t.id).catch(() => {});
+    sleepWithTitle(t).catch(() => {});
+  }
+}
+// A restored tab that already began to load has no title yet, only its address, and asleep it would
+// keep that: its title is waited for, at most 3 s, and then it is looked at once more.
+const awaitingTitle = new Set();
+const titleAsked = new Set();
+async function sleepWithTitle(tab) {
+  if (awaitingTitle.has(tab.id)) return;
+  awaitingTitle.add(tab.id);
+  try {
+    let t = tab;
+    for (let i = 0; i < 12 && untitled(t); i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      t = await chrome.tabs.get(tab.id);
+    }
+    // Not begun at all, and the browser does not come back to it: loaded once for its title, and
+    // onCommitted brings it back here.
+    if (untitled(t) && t.status === "unloaded" && !t.discarded && !titleAsked.has(t.id)) {
+      titleAsked.add(t.id);
+      return void (await chrome.tabs.reload(t.id));
+    }
+    if (t !== tab && !restoredToSleep(t, await settings(), browserStartAt, { awakeTabs: await awakeTabs() })) return;
+    await discardTab(t.id);
+  } finally {
+    awaitingTitle.delete(tab.id);
   }
 }
 // A browser start, known by its session storage being empty (onStartup does not reach every
@@ -1172,6 +1225,8 @@ function callMark(tabId, frameId, live) {
   callWrites = callWrites.then(async () => {
     const { callTabs = {} } = await chrome.storage.session.get({ callTabs: {} }).catch(() => ({ callTabs: {} }));
     const had = new Set(callTabs[tabId] || []);
+    // Every page and frame that loads passes here; nearly none has a call to forget.
+    if (!live && (frameId === null ? !had.size : !had.has(frameId))) return;
     if (live) had.add(frameId);
     else if (frameId === null) had.clear();
     else had.delete(frameId);
@@ -1327,6 +1382,9 @@ let lyricsNow = null; // { tabId, port, title, kept }
 async function startLyrics(tabId, { kept = false } = {}) {
   if (lyricsNow && lyricsNow.tabId !== tabId) stopLyrics();
   if (lyricsNow && kept) lyricsNow.kept = true;
+  // The words are looked up the way the browser goes out; with a proxy they cannot follow, not at all.
+  const route = lyricsNow ? null : await withBrowserRoute({ type: "media-info", url: "https://lrclib.net/", private: false }).catch(() => ({ error: true }));
+  if (route?.error) return false;
   if (!lyricsNow) {
     let port;
     try { port = chrome.runtime.connectNative(NATIVE_HOST); } catch { return false; }
@@ -1338,7 +1396,7 @@ async function startLyrics(tabId, { kept = false } = {}) {
         lyricsNow = null;
       }
     });
-    port.postMessage({ type: "lyrics-start" });
+    port.postMessage({ type: "lyrics-start", ...(route?.request?.proxy ? { proxy: route.request.proxy } : {}) });
   }
   await chrome.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func: lyricsWatch }).catch(() => {});
   return true;
@@ -1441,9 +1499,17 @@ async function ocrImage(url, { credentials = "include" } = {}) {
 // ---- Media saver (crates/gamblium/src/media.rs) ------------------------------------------
 // Sites whose sign-in the person allowed for every save ("always"); asked once per site.
 const mediaAlways = async () => (await chrome.storage.local.get({ mediaLogins: {} })).mediaLogins || {};
-async function mediaCookies(url) {
+// From the window's own cookies: a private window has a store of its own, and must neither use nor
+// show the sign-in of the normal one.
+async function cookieStoreOf(incognito) {
+  if (!incognito) return {};
+  const store = (await chrome.cookies.getAllCookieStores().catch(() => [])).find((s) => s.id !== "0");
+  return store ? { storeId: store.id } : null;
+}
+async function mediaCookies(url, incognito = false) {
   const site = mediaSite(url);
-  return site ? (await chrome.cookies.getAll({ domain: site }).catch(() => [])) : [];
+  const store = await cookieStoreOf(incognito);
+  return site && store ? (await chrome.cookies.getAll({ domain: site, ...store }).catch(() => [])) : [];
 }
 // What the sheet shows before asking: whether the person is signed in to the site, and whether
 // they already said "always" for it.
@@ -1451,9 +1517,15 @@ async function mediaCookies(url) {
 // page's frame, so a website could load it with any address; the media requests that come from
 // inside a tab are honoured only with a ticket our own right-click menu got for that very tab and
 // address. Requests from our own pages outside tabs (Settings) need none.
+const sameHost = (a, b) => { try { return new URL(a).hostname === new URL(b).hostname; } catch { return false; } };
+/** The save sheet opened in a tab from outside its page (the toolbar menu, the browser's menu). */
+async function mediaSheetOpen(tabId) {
+  const sent = () => chrome.tabs.sendMessage(tabId, { type: "media-sheet-open" }, { frameId: 0 }).then(() => true, (e) => !/Receiving end|Could not establish/i.test(String(e?.message || e)));
+  return (await sent()) ? { ok: true } : { ok: false, error: "This page was open before Gamblium started: reload it, then try again." };
+}
 const mediaTickets = new Map(); // ticket -> { tabId, url, until }
 function mediaTicket(sender, url) {
-  if (!sender?.tab?.id || !/^https?:/.test(url) || (sender.url && sender.url !== url && sender.tab.url !== url)) return { ok: false, error: "no ticket for this page" };
+  if (!sender?.tab?.id || !/^https?:/.test(url) || !sameHost(url, sender.tab.url)) return { ok: false, error: "no ticket for this page" };
   const ticket = crypto.randomUUID();
   const now = Date.now();
   for (const [k, v] of mediaTickets) if (v.until < now) mediaTickets.delete(k);
@@ -1474,17 +1546,24 @@ async function mediaAllowed(msg, sender) {
     && String(sender.url || "").startsWith(chrome.runtime.getURL("ui/mediasave.html"));
 }
 
-async function mediaLoginState(url) {
+async function mediaLoginState(url, sender) {
   const site = mediaSite(url);
-  const always = !!(await mediaAlways())[site];
-  const cookies = await mediaCookies(url);
-  return { ok: true, site, signedIn: hasSignIn(site, cookies), always };
+  const incognito = !!sender?.tab?.incognito;
+  const always = !incognito && !!(await mediaAlways())[site];
+  const cookies = await mediaCookies(url, incognito);
+  return { ok: true, site, signedIn: hasSignIn(site, cookies), always, private: incognito };
 }
 // login: "once" (this save), "always" (and every later one, kept sealed by the helper), or
 // absent: the site's "always" decides.
-async function mediaWithLogin(msg) {
+async function mediaWithLogin(msg, incognito = false) {
   const url = String(msg.url || "");
   const site = mediaSite(url);
+  // In a private window: this once at most, nothing kept, and a kept sign-in is not used.
+  if (incognito) {
+    const req = { url, remember: false, private: true };
+    if (msg.login === "once" || msg.login === "always") req.cookies = await mediaCookies(url, true);
+    return req;
+  }
   const always = (await mediaAlways())[site];
   const use = msg.login === "once" || msg.login === "always" || (!msg.login && always);
   if (msg.login === "always" && site) {
@@ -1518,18 +1597,27 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 // The stream a page's save uses, once its address alone gave nothing: "<tab> <page address>".
 const mediaStreamOf = new Map();
+// Kept while the browser runs: the worker may stop between the sheet and the click on Save.
+const mediaStreamOfLoaded = chrome.storage.session.get({ mediaStreamOf: {} }).then((r) => { for (const [k, v] of Object.entries(r.mediaStreamOf || {})) if (!mediaStreamOf.has(k)) mediaStreamOf.set(k, v); }).catch(() => {});
+const saveMediaStreamOf = () => chrome.storage.session.set({ mediaStreamOf: Object.fromEntries([...mediaStreamOf].slice(-50)) }).catch(() => {});
+chrome.tabs.onRemoved.addListener((tabId) => {
+  let gone = false;
+  for (const k of mediaStreamOf.keys()) if (k.startsWith(`${tabId} `)) gone = mediaStreamOf.delete(k) || gone;
+  if (gone) saveMediaStreamOf();
+});
 
 // A request for one captured stream: the page as referer, the tab's title as the name, the
 // cookies the browser itself would send to that address (only with the person's yes for the
 // page's site), and never kept as an "always" sign-in.
 async function streamRequest(msg, stream, tab) {
-  const page = await mediaWithLogin({ ...msg, login: msg.login === "always" ? "once" : msg.login });
-  const req = { url: stream, referer: String(msg.url || ""), title: tab?.title || "", remember: false };
-  if (page.cookies) req.cookies = await chrome.cookies.getAll({ url: stream }).catch(() => []);
+  const page = await mediaWithLogin({ ...msg, login: msg.login === "always" ? "once" : msg.login }, !!tab?.incognito);
+  const req = { url: stream, referer: String(msg.url || ""), title: tab?.title || "", remember: false, private: !!tab?.incognito };
+  const store = await cookieStoreOf(!!tab?.incognito);
+  if (page.cookies && store) req.cookies = await chrome.cookies.getAll({ url: stream, ...store }).catch(() => []);
   return req;
 }
 async function mediaInfo(msg, sender) {
-  const first = await native({ type: "media-info", ...(await mediaWithLogin(msg)) });
+  const first = await native({ type: "media-info", ...(await mediaWithLogin(msg, !!sender?.tab?.incognito)) });
   const tabId = sender?.tab?.id;
   if (!first || first.ok !== false || typeof tabId !== "number" || /protected \(DRM\)/.test(first.error || "")) return first;
   await pageStreamsLoaded;
@@ -1538,6 +1626,7 @@ async function mediaInfo(msg, sender) {
     const r = await native({ type: "media-info", ...(await streamRequest(msg, s.url, tab)) });
     if (r && r.ok !== false) {
       mediaStreamOf.set(`${tabId} ${msg.url}`, s.url);
+      await saveMediaStreamOf();
       return { ...r, fromStream: true };
     }
     // An encrypted stream: say so rather than "nothing found".
@@ -1548,12 +1637,16 @@ async function mediaInfo(msg, sender) {
 async function mediaGet(msg, sender) {
   const q = msg.quality === "audio" || msg.quality === "best" ? msg.quality : Number(msg.quality) || "best";
   const tabId = sender?.tab?.id;
+  const incognito = !!sender?.tab?.incognito;
+  // A private window's save leaves the Downloads list once it is finished, like its other downloads.
+  const kept = (r) => { if (incognito && r?.download) notePrivateJob(r.download); return r; };
+  await mediaStreamOfLoaded;
   const stream = typeof tabId === "number" && mediaStreamOf.get(`${tabId} ${msg.url}`);
   if (stream) {
     const tab = await chrome.tabs.get(tabId).catch(() => null);
-    return native({ type: "media-get", ...(await streamRequest(msg, stream, tab)), quality: q, lyrics: false });
+    return kept(await native({ type: "media-get", ...(await streamRequest(msg, stream, tab)), quality: q, lyrics: false }));
   }
-  return native({ type: "media-get", ...(await mediaWithLogin(msg)), quality: q, lyrics: !!msg.lyrics });
+  return kept(await native({ type: "media-get", ...(await mediaWithLogin(msg, incognito)), quality: q, item: Number(msg.item) || 1, lyrics: !!msg.lyrics }));
 }
 async function mediaForget(site) {
   const all = await mediaAlways(); delete all[site];
@@ -1567,118 +1660,262 @@ async function mediaForget(site) {
 const macroRec = async () => (await chrome.storage.session.get({ macroRec: null })).macroRec;
 const macroList = async () => (await chrome.storage.local.get({ macros: [] })).macros || [];
 
-async function macroInject(tabId) {
-  await chrome.scripting.executeScript({ target: { tabId }, files: ["content/recorder.js"] }).catch(() => {});
+async function macroInject(tabId, frameId) {
+  const target = frameId === undefined ? { tabId, allFrames: true } : { tabId, frameIds: [frameId] };
+  await chrome.scripting.executeScript({ target, files: ["content/recorder.js"], injectImmediately: true }).catch(() => {});
 }
+/** The tabs of a recording in the order they came: the first, then those opened from them. */
+const macroTabs = (rec) => rec?.tabs || (rec ? [{ id: rec.tabId }] : []);
+const macroBadge = (tabId, on) => {
+  chrome.action.setBadgeText({ tabId, text: on ? "REC" : "" }).catch(() => {});
+  if (on) chrome.action.setBadgeBackgroundColor({ tabId, color: "#c23b3b" }).catch(() => {});
+};
 
 async function macroRecordStart(tabId) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
-  if (!tab || !/^https?:/.test(tab.url || "")) return { ok: false, error: "Recording works on web pages: open the page to start from first." };
-  await chrome.storage.session.set({ macroRec: { tabId, steps: [{ op: "navigate", url: tab.url, at: Date.now() }], startedAt: Date.now() } });
+  const web = /^https?:/.test(tab?.url || "");
+  // From New Tab: the first page opened in this tab is step 1 (owner, Dec 23 2026).
+  if (!tab || (!web && !/^(chrome:\/\/newtab|about:blank)/.test(tab.url || "") && !String(tab.url || "").startsWith(chrome.runtime.getURL("newtab/")))) return { ok: false, error: "Recording works on web pages: open the page to start from, or a new tab, first." };
+  await chrome.storage.session.set({ macroRec: { tabId, tabs: [{ id: tabId }], now: 0, missed: [], steps: web ? [{ op: "navigate", url: tab.url, at: Date.now() }] : [], startedAt: Date.now() } });
   await macroInject(tabId);
-  chrome.action.setBadgeText({ tabId, text: "REC" }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ tabId, color: "#c23b3b" }).catch(() => {});
-  return { ok: true, tabId };
+  macroBadge(tabId, true);
+  return { ok: true, tabId, ...(web ? {} : { waiting: true }) };
 }
 
-async function macroRecordStop() {
+const macroRecordStop = () => macroInOrder(macroRecordStopNow);
+async function macroRecordStopNow() {
   const rec = await macroRec();
   if (!rec) return { ok: false, error: "Nothing is being recorded." };
   await chrome.storage.session.remove("macroRec");
-  chrome.action.setBadgeText({ tabId: rec.tabId, text: "" }).catch(() => {});
+  for (const t of macroTabs(rec)) macroBadge(t.id, false);
   const steps = cleanSteps(rec.steps);
-  return { ok: true, steps, name: macroName(steps) };
+  return { ok: true, steps, name: macroName(steps), missed: rec.missed || [] };
 }
 
-async function macroStep(sender, step) {
+// One change at a time: two quick steps both read the same list, and the second dropped the first.
+let macroQueue = Promise.resolve();
+function macroInOrder(fn) {
+  const run = macroQueue.then(fn);
+  macroQueue = run.catch(() => {});
+  return run;
+}
+const macroStep = (sender, step) => macroInOrder(() => macroStepNow(sender, step));
+async function macroStepNow(sender, step) {
   const rec = await macroRec();
-  if (!rec || sender?.tab?.id !== rec.tabId || !step || typeof step.op !== "string") return { ok: false };
+  const n = macroTabs(rec).findIndex((t) => t.id === sender?.tab?.id);
+  if (!rec || n < 0 || !step || typeof step.op !== "string") return { ok: false };
+  // Something the person did that no step can hold: said in the recording bar, never silently lost.
+  if (step.op === "missed") {
+    const why = String(step.why || "").slice(0, 40);
+    if (!(rec.missed || []).includes(why)) await chrome.storage.session.set({ macroRec: { ...rec, missed: [...(rec.missed || []), why] } });
+    return { ok: true, missed: true };
+  }
+  macroGoTo(rec, n, step.at);
   if (rec.steps.length >= MACRO_MAX_STEPS * 3) return { ok: false, error: "too many steps" };
   rec.steps.push(step);
   await chrome.storage.session.set({ macroRec: rec });
   return { ok: true, count: cleanSteps(rec.steps).length };
 }
 
+/** The steps from here on happen in the recording's tab n. */
+function macroGoTo(rec, n, at) {
+  if (n === (rec.now || 0)) return;
+  const url = n ? macroTabs(rec)[n].url : "";
+  rec.steps.push({ op: "tab", n, ...(url ? { url } : {}), at });
+  rec.now = n;
+}
+
 // While recording: the recorder comes back after each page load, and an address typed by the
 // person (not a click) becomes a navigate step.
-chrome.webNavigation.onCommitted.addListener(async (d) => {
-  if (d.frameId !== 0) return;
+chrome.webNavigation.onCommitted.addListener((d) => {
+  void macroInOrder(() => macroNavigated(d)).catch(() => {});
+});
+// A tab opened from a recorded one is recorded too.
+chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => void macroInOrder(async () => {
   const rec = await macroRec();
-  if (!rec || d.tabId !== rec.tabId) return;
-  if (["typed", "auto_bookmark", "generated", "keyword"].includes(d.transitionType) && /^https?:/.test(d.url)) {
-    rec.steps.push({ op: "navigate", url: d.url, at: Date.now() });
+  if (!rec || !macroTabs(rec).some((t) => t.id === d.sourceTabId) || macroTabs(rec).some((t) => t.id === d.tabId)) return;
+  rec.tabs = [...macroTabs(rec), { id: d.tabId, url: /^https?:/.test(d.url) ? d.url : "" }];
+  await chrome.storage.session.set({ macroRec: rec });
+  macroBadge(d.tabId, true);
+  await macroInject(d.tabId);
+}).catch(() => {}));
+// A tab the person opens while recording (Ctrl+T, middle click) belongs to it once it shows a page.
+chrome.tabs.onCreated.addListener((t) => void macroInOrder(async () => {
+  const rec = await macroRec();
+  if (!rec || macroTabs(rec).some((x) => x.id === t.id)) return;
+  const first = await chrome.tabs.get(rec.tabId).catch(() => null);
+  if (first && first.windowId === t.windowId) await chrome.storage.session.set({ macroRec: { ...rec, born: [...(rec.born || []), t.id] } });
+}).catch(() => {}));
+async function macroNavigated(d) {
+  const rec = await macroRec();
+  let n = macroTabs(rec).findIndex((t) => t.id === d.tabId);
+  if (rec && n < 0 && d.frameId === 0 && rec.born?.includes(d.tabId) && /^https?:/.test(d.url)) {
+    rec.tabs = [...macroTabs(rec), { id: d.tabId, url: d.url }];
+    n = rec.tabs.length - 1;
+    if ((await chrome.tabs.get(d.tabId).catch(() => null))?.active) macroGoTo(rec, n, Date.now());
+    await chrome.storage.session.set({ macroRec: rec });
+    macroBadge(d.tabId, true);
+    return macroInject(d.tabId);
+  }
+  if (!rec || n < 0) return;
+  // The new page's recorder goes in as it starts: a click before it has finished loading counts.
+  await macroInject(d.tabId, d.frameId);
+  if (d.frameId !== 0) return;
+  macroBadge(d.tabId, true); // a navigation clears a tab's badge
+  if (!rec.steps.length ? n === 0 : n === (rec.now || 0) && ["typed", "auto_bookmark", "generated", "keyword"].includes(d.transitionType)) {
+    if (/^https?:/.test(d.url)) rec.steps.push({ op: "navigate", url: d.url, at: Date.now() });
     await chrome.storage.session.set({ macroRec: rec });
   }
-});
+}
+// Once more when it has loaded (harmless where it already is): a frame that came in between.
 chrome.webNavigation.onCompleted.addListener(async (d) => {
   if (d.frameId !== 0) return;
-  const rec = await macroRec();
-  if (rec && d.tabId === rec.tabId) macroInject(d.tabId);
+  if (macroTabs(await macroRec()).some((t) => t.id === d.tabId)) macroInject(d.tabId);
 });
+
+/** Changes the saved list from what is stored now, one change at a time: `fn(list)` edits it (or
+ *  returns the new one). A replay takes a while, and used to write back the list from its start. */
+function macroEdit(fn) {
+  return macroInOrder(async () => {
+    const all = await macroList();
+    const next = (await fn(all)) || all;
+    await chrome.storage.local.set({ macros: next.slice(0, 200) });
+  });
+}
 
 async function macroSave(name, steps, id) {
   const err = macroError(steps);
   if (err) return { ok: false, error: err };
-  const all = await macroList();
   const clean = String(name || "").trim().slice(0, 80) || macroName(steps);
-  const existing = id && all.find((m) => m.id === id);
-  if (existing) Object.assign(existing, { name: clean, steps });
-  else all.unshift({ id: crypto.randomUUID().slice(0, 8), name: clean, steps, createdAt: Date.now(), lastRun: null, lastResult: null, schedule: null });
-  await chrome.storage.local.set({ macros: all.slice(0, 200) });
-  return { ok: true, id: existing ? id : all[0].id };
+  let savedId = id;
+  await macroEdit((all) => {
+    const existing = id && all.find((m) => m.id === id);
+    if (existing) return void Object.assign(existing, { name: clean, steps });
+    savedId = crypto.randomUUID().slice(0, 8);
+    all.unshift({ id: savedId, name: clean, steps, createdAt: Date.now(), lastRun: null, lastResult: null, schedule: null });
+  });
+  return { ok: true, id: savedId };
 }
+
+// A tab nobody looks at draws nothing, and pages such as Gmail wait for that before they go on
+// (owner, Dec 23 2026: "Back to Inbox" never came). For the length of a replay its tab is treated
+// as looked at; where that is not possible the replay goes on without it.
+async function macroAsSeen(tabId) {
+  const { launchFreeze } = await chrome.storage.local.get({ launchFreeze: null });
+  if (!chrome.debugger || launchFreeze !== true) return;
+  const target = { tabId };
+  try {
+    await chrome.debugger.attach(target, "1.3");
+    await chrome.debugger.sendCommand(target, "Emulation.setFocusEmulationEnabled", { enabled: true });
+  } catch { /* developer tools are open there, or the tab is gone */ }
+}
+/** "Tell me when it changes": the text of the page the run ended on, against the run before. */
+async function macroCompare(id, tabId) {
+  const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: () => (document.querySelector("main, [role=main]") || document.body).innerText.slice(0, 200000) }).catch(() => []);
+  if (!r || typeof r.result !== "string") return;
+  let said = null;
+  await macroEdit((all) => {
+    const m = all.find((x) => x.id === id);
+    if (!m) return;
+    const after = afterCheck({ hash: null, text: "", ...(m.seen || {}) }, { text: r.result }, Date.now()).watch;
+    if (m.seen && after.hash !== m.seen.hash) said = { name: m.name, change: after.change };
+    m.seen = { hash: after.hash, text: after.text };
+  });
+  if (said) chrome.notifications?.create(`macro:${id}`, { type: "basic", iconUrl: "ui/icons/icon-128.png", title: `Changed: ${said.name}`, message: said.change?.after ? `Now: ${said.change.after}` : "The page this macro ends on has changed.", priority: 1 }).catch?.(() => {});
+}
+chrome.notifications?.onClicked.addListener((nid) => {
+  if (!nid.startsWith("macro:")) return;
+  chrome.tabs.create({ url: chrome.runtime.getURL("ui/macros.html") }).catch(() => {});
+  chrome.notifications.clear(nid).catch(() => {});
+});
 
 // A replay: in a new tab, one step at a time through the agent command path (ctl), so the page
 // can show which step runs; it stops at the first that fails and says which.
+const macroRunning = new Set();
 async function macroRun(id, how = "person") {
-  const all = await macroList();
-  const m = all.find((x) => x.id === id);
+  if (macroRunning.has(id)) return { ok: false, error: "This macro is already running." };
+  macroRunning.add(id);
+  try {
+    return await macroRunNow(id, how);
+  } finally {
+    macroRunning.delete(id);
+  }
+}
+async function macroRunNow(id, how) {
+  const m = (await macroList()).find((x) => x.id === id);
   if (!m) return { ok: false, error: "No such macro." };
   const steps = replaySteps(m.steps);
-  const tab = await chrome.tabs.create({ url: "about:blank", active: how === "person" });
+  // Behind what the person is doing; the Macros page shows its steps and leads to the tab.
+  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  await macroAsSeen(tab.id);
   const state = { id, tab: tab.id, total: m.steps.length, done: 0, at: Date.now(), state: "running", error: null };
   const show = () => chrome.storage.session.set({ macroRun: state }).catch(() => {});
+  // The result goes to the macro as it is saved now; one deleted meanwhile stays deleted.
+  const ended = async (lastResult) => {
+    await macroEdit((all) => { const now = all.find((x) => x.id === id); if (now) Object.assign(now, { lastRun: Date.now(), lastResult }); });
+    // Nobody watches a scheduled run: its tab goes, or one every 15 minutes piles up.
+    chrome.tabs.onCreated.removeListener(onNew);
+    if (how === "scheduled" && lastResult.ok && m.schedule?.tell) await macroCompare(id, now).catch(() => {});
+    for (const t of tabs.filter(Boolean)) await chrome.debugger?.detach({ tabId: t }).catch(() => {});
+    if (how !== "person") await chrome.tabs.remove(tabs.filter(Boolean)).catch(() => {});
+  };
+  // The macro's tabs by number: 0 is the first. One that a click opens waits in `opened` until a
+  // "tab" step asks for it; where the browser blocked it, that step opens its address itself.
+  const tabs = [tab.id];
+  const opened = [];
+  const onNew = (t) => { if (tabs.includes(t.openerTabId)) opened.push(t.id); };
+  chrome.tabs.onCreated.addListener(onNew);
+  let now = tab.id;
+  const toTab = async (st) => {
+    const n = Number(st.n) || 0;
+    for (let i = 0; i < 12 && !tabs[n] && !opened.length; i++) await new Promise((r) => setTimeout(r, 250));
+    if (!tabs[n] && opened.length) tabs[n] = opened.shift();
+    if (!tabs[n] && /^https?:/i.test(st.url || "")) tabs[n] = (await chrome.tabs.create({ url: st.url, active: false, openerTabId: now })).id;
+    if (!tabs[n]) return { ok: false, error: "the new tab did not open" };
+    if (now !== tabs[n]) {
+      now = tabs[n];
+      if (n) await macroAsSeen(now);
+    }
+    return { ok: true };
+  };
   await show();
   let done = 0;
   for (const [i, st] of steps.entries()) {
-    const r = await ctl({ ...st, tab: tab.id }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+    const r = await (st.op === "tab" ? toTab(st) : ctl({ ...st, tab: now })).catch((e) => ({ ok: false, error: String(e?.message || e) }));
     if (!r || r.ok === false) {
       Object.assign(state, { state: "failed", step: done, error: r?.error || "the step failed" });
       await show();
-      Object.assign(m, { lastRun: Date.now(), lastResult: { ok: false, step: done, error: state.error } });
-      await chrome.storage.local.set({ macros: all });
+      await ended({ ok: false, step: done, error: state.error });
       return { ok: false, step: done, error: state.error, tab: tab.id };
     }
     if (st.op !== "wait") { done++; state.done = done; await show(); }
   }
   Object.assign(state, { state: "done" });
   await show();
-  Object.assign(m, { lastRun: Date.now(), lastResult: { ok: true } });
-  await chrome.storage.local.set({ macros: all });
+  await ended({ ok: true });
   return { ok: true, steps: done, tab: tab.id };
 }
 
-// Schedules: while the browser runs (chrome.alarms). every: minutes (15 or more), or daily at
+// Schedules: while the browser runs (chrome.alarms). every: minutes (1 or more), or daily at
 // "HH:MM". Scheduled runs open their tab in the background.
 async function macroSchedule(id, schedule) {
-  const all = await macroList();
-  const m = all.find((x) => x.id === id);
-  if (!m) return { ok: false, error: "No such macro." };
+  const plan = schedule ? schedulePlan(schedule) : null;
+  if (schedule && !plan) return { ok: false, error: "A schedule is every so many minutes (1 or more), or a time of day (HH:MM)." };
+  let found = false;
+  await macroEdit((all) => { const m = all.find((x) => x.id === id); if (m) { m.schedule = plan ? { ...plan.schedule, ...(schedule.tell ? { tell: true } : {}) } : null; delete m.seen; found = true; } });
+  if (!found) return { ok: false, error: "No such macro." };
   await chrome.alarms.clear(`macro:${id}`);
-  if (!schedule) { m.schedule = null; }
-  else if (Number(schedule.every) >= 15) {
-    m.schedule = { every: Math.round(Number(schedule.every)) };
-    chrome.alarms.create(`macro:${id}`, { periodInMinutes: m.schedule.every });
-  } else if (/^\d{1,2}:\d{2}$/.test(String(schedule.at || ""))) {
-    const [h, mi] = schedule.at.split(":").map(Number);
-    const next = new Date(); next.setHours(h, mi, 0, 0);
-    if (next <= new Date()) next.setDate(next.getDate() + 1);
-    m.schedule = { at: schedule.at };
-    chrome.alarms.create(`macro:${id}`, { when: next.getTime(), periodInMinutes: 1440 });
-  } else return { ok: false, error: "A schedule is every 15 minutes or more, or a time of day (HH:MM)." };
-  await chrome.storage.local.set({ macros: all });
-  return { ok: true, schedule: m.schedule };
+  if (plan) await chrome.alarms.create(`macro:${id}`, plan.alarm);
+  return { ok: true, schedule: plan?.schedule ?? null };
 }
+// Alarms can be lost (an update, a cleared profile service): each start puts back what is scheduled
+// and takes off what belongs to no macro.
+(async () => {
+  const all = await macroList();
+  const want = new Map(all.filter((m) => m.schedule).map((m) => [`macro:${m.id}`, m.schedule]));
+  for (const a of await chrome.alarms.getAll()) if (a.name.startsWith("macro:") && !want.delete(a.name)) await chrome.alarms.clear(a.name);
+  for (const [name, schedule] of want) { const plan = schedulePlan(schedule); if (plan) await chrome.alarms.create(name, plan.alarm); }
+})().catch(() => {});
 chrome.alarms.onAlarm.addListener((a) => { if (a.name.startsWith("macro:")) macroRun(a.name.slice(6), "scheduled").catch(() => {}); });
 
 // ---- Per-site CPU limit for hidden tabs (cpulimit.js, procs.rs cap) -------------------------
@@ -1795,7 +2032,7 @@ async function watchReader() {
 
 async function watchRead(w) {
   try {
-    const r = await fetch(w.url, { credentials: "include", cache: "no-store", redirect: "follow" });
+    const r = await fetch(w.url, { credentials: "include", cache: "no-store", redirect: "follow", signal: AbortSignal.timeout(30000) });
     if (!r.ok) return { error: `the site answered ${r.status}` };
     const type = r.headers.get("content-type") || "";
     if (!/html|text|xml|json/i.test(type)) return { error: `not a page (${type || "unknown type"})` };
@@ -1805,11 +2042,18 @@ async function watchRead(w) {
     const read = await chrome.runtime.sendMessage({ type: "watch-read", html, selector: w.selector || "" });
     return read || { error: "the page could not be read" };
   } catch (e) {
-    return { error: String(e?.message || e) };
+    return { error: e?.name === "TimeoutError" ? "the site did not answer within 30 s" : String(e?.message || e) };
   }
 }
 
-async function watchCheck(ids) {
+// One round at a time: they share the offscreen reader, and the first to end closed it under the other.
+let watchRound = Promise.resolve();
+function watchCheck(ids) {
+  const run = watchRound.then(() => watchCheckNow(ids));
+  watchRound = run.catch(() => {});
+  return run;
+}
+async function watchCheckNow(ids) {
   const now = Date.now();
   const all = await watchList();
   const todo = ids ? all.filter((w) => ids.includes(w.id)) : dueWatches(all, now);
@@ -1853,7 +2097,16 @@ async function watchAdd(input) {
   return { ok: true, id: made.watch.id };
 }
 
-chrome.alarms.get(WATCH_ALARM).then((a) => { if (!a) chrome.alarms.create(WATCH_ALARM, { periodInMinutes: 5 }); }).catch(() => {});
+// Looked at as often as the most eager watch asks, every 5 minutes at most otherwise; not at all
+// while nothing is watched.
+async function watchAlarm() {
+  const period = watchPeriod(await watchList());
+  const have = await chrome.alarms.get(WATCH_ALARM);
+  if (!period) return void (have && (await chrome.alarms.clear(WATCH_ALARM)));
+  if (have?.periodInMinutes !== period) await chrome.alarms.create(WATCH_ALARM, { periodInMinutes: period });
+}
+watchAlarm().catch(() => {});
+chrome.storage.onChanged.addListener((c, area) => { if (area === "local" && c.watches) watchAlarm().catch(() => {}); });
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === WATCH_ALARM) watchCheck().catch(() => {}); });
 chrome.notifications?.onClicked.addListener((nid) => {
   if (!nid.startsWith("watch:")) return;
@@ -2024,13 +2277,28 @@ async function ownDownload(url, filename) {
   return native({ type: "dl-start", url, ...(name ? { name } : {}), folder, cookie: login.cookie, cookieExpires: login.expires, userAgent: navigator.userAgent });
 }
 
+// Pages and frames asked for with POST in the last two minutes: address -> time.
+const posted = new Map();
+chrome.webRequest.onBeforeRequest.addListener((d) => {
+  if (d.method !== "POST") return;
+  posted.set(d.url, Date.now());
+  if (posted.size > 50) posted.delete(posted.keys().next().value);
+}, { urls: ["*://*/*"], types: ["main_frame", "sub_frame"] });
+const wasPosted = (url) => Date.now() - (posted.get(url) || 0) < 120_000;
+
 async function takeOver(item, routed) {
   const name = String(routed || item.filename || "").split(/[\\/]/).pop();
   const folder = routed && routed.includes("/") ? routed.slice(0, routed.lastIndexOf("/")) : "";
   // The address the page linked to, not the signed one it led to: that one runs out (GitHub's
   // after about an hour), and the downloader asks the link again for a fresh one.
-  const url = item.url;
-  const login = await loginsFor([item.url, item.finalUrl], item.incognito);
+  let url = item.url;
+  // The answer to a form (POST): asked for again it would be another request, without the form's
+  // fields. Where the form only led to a file, that address is fetched; else Brave keeps it.
+  if (wasPosted(url)) {
+    if (!item.finalUrl || item.finalUrl === url || wasPosted(item.finalUrl)) return false;
+    url = item.finalUrl;
+  }
+  const login = await loginsFor([url, item.finalUrl], item.incognito);
   const started = await native({ type: "dl-start", url, name, folder, referer: item.referrer || "", cookie: login.cookie, cookieExpires: login.expires, userAgent: navigator.userAgent, private: !!item.incognito });
   if (!started || started.ok === false || !started.download) return false; // no helper: Brave carries on
   const id = item.id;
@@ -2048,8 +2316,7 @@ async function takeOver(item, routed) {
       await chrome.storage.local.set({ handovers: [note, ...handovers].slice(0, 20) });
     }).catch(() => {});
   } else {
-    privateJobs.add(started.download);
-    chrome.storage.session.set({ privateJobs: [...privateJobs] }).catch(() => {});
+    notePrivateJob(started.download);
   }
   downloadCard(started.download, name, item.incognito).catch(() => {});
   setTimeout(async () => {
@@ -2070,6 +2337,10 @@ async function takeOver(item, routed) {
 // of them stays in the Downloads page.
 // Kept in session storage too: the worker sleeps, and a set only in memory was forgotten (review 2, 3.6).
 const privateJobs = new Set();
+function notePrivateJob(id) {
+  privateJobs.add(id);
+  chrome.storage.session.set({ privateJobs: [...privateJobs] }).catch(() => {});
+}
 chrome.storage.session.get({ privateJobs: [] }).then(({ privateJobs: kept }) => { for (const id of kept || []) privateJobs.add(id); }).catch(() => {});
 setInterval(async () => {
   if (!privateJobs.size) return;
@@ -2130,11 +2401,22 @@ async function startTorrent(address, dir) {
   return native(request);
 }
 
+/** A torrent link clicked: started and shown on the Downloads page. Refused (the VPN is on), the
+ *  page opens with the link in its box and says why. */
+async function torrentLink(link) {
+  const r = await startTorrent(link);
+  const refused = r?.ok === false && /VPN|proxy/i.test(String(r.error || ""));
+  await chrome.tabs.create({ url: refused ? chrome.runtime.getURL(`ui/downloads.html?torrent=${encodeURIComponent(link)}`) : "chrome://newtab/#/downloads" });
+  return { ok: true };
+}
+
 async function torrentFileSaved(id) {
   const [item] = await chrome.downloads.search({ id });
   const own = await chrome.storage.local.get(OWN_DEFAULTS);
   if (!own.ownTorrents || !item || item.incognito || !/\.torrent$/i.test(item.filename || "")) return;
-  await startTorrent(item.filename, splitPath(item.filename).dir);
+  const r = await startTorrent(item.filename, splitPath(item.filename).dir);
+  // Nobody clicked anything just now, so a refusal (the VPN is on) is said aloud.
+  if (r?.ok === false) chrome.notifications?.create({ type: "basic", iconUrl: "ui/icons/icon-128.png", title: "Torrent not started", message: String(r.error || ""), priority: 1 }).catch?.(() => {});
 }
 
 async function downloadsList(limit) {
@@ -2721,7 +3003,9 @@ async function sessionSave({ name, scope, windowId, closeAfter, withPages }) {
   const groups = chrome.tabGroups ? await chrome.tabGroups.query({}) : [];
   const { pages, zooms } = withPages === false ? { pages: {}, zooms: {} } : await capturePages(tabs);
   const settings = await chrome.storage.local.get(SETTINGS_KEYS);
-  settings.proxy = await proxyGet().catch(() => null);
+  // With the VPN on, the proxy is this run's Tor, dead at the next start: the one from before the VPN is kept.
+  const { vpnWanted, vpnBefore } = await chrome.storage.local.get({ vpnWanted: false, vpnBefore: null });
+  settings.proxy = vpnWanted ? (vpnBefore ? { ok: true, ...proxySummary(vpnBefore) } : null) : await proxyGet().catch(() => null);
   const { session, skipped } = snapshot(clean, tabs, groups, Date.now(), {
     windows: await chrome.windows.getAll(),
     pages,
@@ -2867,7 +3151,7 @@ async function sessionDelete({ name }) {
 
 async function sessionImport({ session }) {
   if (!isValidSession(session)) return { ok: false, error: "That file is not a Gamblium session." };
-  const clean = { ...session, name: cleanName(session.name) };
+  const clean = { ...session, name: cleanName(session.name) || "Imported session" };
   await saveSessions(withSession(await sessionStore(), clean));
   return { ok: true, name: clean.name };
 }
@@ -2880,11 +3164,25 @@ const NATIVE_HOST = "com.gamblium.host";
 const NATIVE_TYPES = new Set([
   "closed-all", "open-in-main", "lyrics-style-get", "lyrics-style-set", "lyrics-knob-upload",
   "session-fork", "fork-cookies", "fork-done", "fork-ask", "fork-ask-done", "cli-view",
-  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "cpu-cap", "media-info", "media-get", "media-logins", "media-login-forget", "link-rules", "link-rule-remove", "audit", "scan", "cve",
+  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "ocr", "cpu-cap", "media-info", "media-get", "media-logins", "media-login-forget", "toolbar-icons", "link-rules", "link-rule-remove", "audit", "scan", "cve",
 ]);
+
+// What the helper fetches goes out the way the browser does (netroute.js): through the VPN or the
+// proxy, or not at all.
+async function withBrowserRoute(request) {
+  const incognito = !!request.private;
+  const { value } = await chrome.proxy.settings.get({ incognito }).catch(() => chrome.proxy.settings.get({ incognito: false }));
+  const { vpnWanted } = await chrome.storage.local.get({ vpnWanted: false });
+  return withRoute(request, value, vpnWanted);
+}
 
 async function native(request) {
   if (!request || !NATIVE_TYPES.has(request.type)) return { ok: false, error: "unknown helper request" };
+  if (needsRoute(request)) {
+    const routed = await withBrowserRoute(request).catch((e) => ({ error: `The browser's proxy could not be read: ${String(e?.message || e)}` }));
+    if (routed.error) return { ok: false, error: routed.error };
+    request = routed.request;
+  }
   try {
     return await chrome.runtime.sendNativeMessage(NATIVE_HOST, request);
   } catch (e) {
@@ -3448,6 +3746,8 @@ function createMenus() {
     chrome.contextMenus.create({ id: "awake-site", type: "checkbox", title: "Always keep this site awake", contexts });
     chrome.contextMenus.create({ id: "awake-sep", type: "separator", contexts });
     for (const m of MENU) chrome.contextMenus.create({ id: m.id, title: m.title, contexts });
+    // A player in a frame (Dailymotion, embedded videos): our own menu is not in there.
+    chrome.contextMenus.create({ id: "video-save", title: "Download video…", contexts: ["video", "frame"], documentUrlPatterns: ["*://*/*"] });
     // Shown only on magnet links and links to .torrent files.
     chrome.contextMenus.create({ id: "torrent", title: "Download this torrent with Gamblium", contexts: ["link"], targetUrlPatterns: ["magnet:*", "*://*/*.torrent", "*://*/*.torrent?*"] });
   });
@@ -3474,10 +3774,11 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (tab && info.menuItemId === "awake-tab") return void awakeSet({ tabId: tab.id, tab: !!info.checked });
   if (tab && info.menuItemId === "awake-site") return void awakeSet({ tabId: tab.id, site: !!info.checked });
+  if (tab && info.menuItemId === "video-save") return void mediaSheetOpen(tab.id);
   if (info.menuItemId === "torrent") {
     // Private windows never hand anything to our downloader (it keeps a list on disk).
     if (!isTorrent(info.linkUrl) || (tab && tab.incognito)) return;
-    return void startTorrent(info.linkUrl).then(() => chrome.tabs.create({ url: "chrome://newtab/#/downloads" }));
+    return void torrentLink(info.linkUrl);
   }
   const m = MENU.find((x) => x.id === info.menuItemId);
   if (!m) return;
@@ -3529,7 +3830,7 @@ async function quietWindow(windowId) {
   const s = await settings();
   const tabs = await allTabs();
   for (const t of tabs) if (t.windowId === windowId) t.lastAccessed = 0; // as if hidden long ago
-  const ctx = { pipTabs: await videoOutTabs(tabs), callTabs: await callTabsNow(tabs), awakeTabs: await awakeTabs(), busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])], domReady: Object.fromEntries(domReady) };
+  const ctx = await keepContext(tabs);
   return freezeCheck(tabs, s, Date.now(), ctx);
 }
 
@@ -3669,9 +3970,7 @@ async function menuDo(msg, sender) {
     case "torrent":
       if (!isTorrent(msg.url)) return { ok: false };
       if (sender && sender.tab && sender.tab.incognito) return { ok: false, error: "private window" };
-      await startTorrent(msg.url);
-      await chrome.tabs.create({ url: "chrome://newtab/#/downloads" });
-      return { ok: true };
+      return torrentLink(msg.url);
     case "bookmark": {
       if (!isHttp(tab.url)) return { ok: false };
       const have = await chrome.bookmarks.search({ url: tab.url });
@@ -3703,8 +4002,11 @@ async function menuDo(msg, sender) {
     case "group-sleep": {
       if (tab.groupId === -1) return { ok: false, error: "this tab is in no group" };
       let slept = 0;
-      for (const t of await allTabs()) {
-        if (t.groupId !== tab.groupId || t.active || t.discarded || t.audible || (await inCall(t.id))) continue;
+      const tabs = await allTabs();
+      const keep = await keepContext(tabs);
+      const busy = new Set([...keep.pipTabs, ...keep.callTabs, ...keep.awakeTabs, ...keep.busyTabs]);
+      for (const t of tabs) {
+        if (t.groupId !== tab.groupId || t.active || t.discarded || t.audible || busy.has(t.id)) continue;
         if (await discardTab(t.id).catch(() => null)) slept++;
       }
       return { ok: true, slept };
@@ -3714,6 +4016,9 @@ async function menuDo(msg, sender) {
       const ids = (await chrome.tabs.query({ groupId: tab.groupId })).map((t) => t.id);
       const list = (await awakeTabs()).filter((id) => !ids.includes(id));
       await chrome.storage.session.set({ awakeTabs: msg.on === false ? list : [...list, ...ids] });
+      // As for one tab: those frozen already run again now.
+      if (msg.on !== false) { const frozen = await frozenByUs(); for (const id of ids) if (frozen[id]) await thaw(id); }
+      syncAwakeMenu(tab.id);
       return { ok: true, tabs: ids.length };
     }
     case "tab-pin": await chrome.tabs.update(tab.id, { pinned: !tab.pinned }); return { ok: true };
@@ -3749,11 +4054,24 @@ const FROM_A_PAGE = new Set(["menu-open", "menu-do", "dl-card", "dl-card-do", "p
 // storage.local.closedGroups (newest first, at most 10). New Tab's Recently closed lists them;
 // a click reopens the group as it was.
 const groupShape = new Map(); // groupId -> { title, color, windowId, tabs: [{ url, title, pinned }] }
+// The shapes are kept while the browser runs: the worker sleeps, and a group closed just after it
+// woke up was not known any more, so it never reached Recently closed.
+const groupShapeLoaded = chrome.storage.session.get({ groupShape: {} }).then((r) => { for (const [k, v] of Object.entries(r.groupShape || {})) if (!groupShape.has(Number(k))) groupShape.set(Number(k), v); }).catch(() => {});
+let groupShapeTimer = null;
+function saveGroupShape() {
+  clearTimeout(groupShapeTimer);
+  groupShapeTimer = setTimeout(() => chrome.storage.session.set({ groupShape: Object.fromEntries(groupShape) }).catch(() => {}), 500);
+}
 async function noteGroup(groupId) {
   if (typeof groupId !== "number" || groupId < 0 || !chrome.tabGroups) return;
   const g = await chrome.tabGroups.get(groupId).catch(() => null);
   if (!g) return;
   const tabs = (await chrome.tabs.query({ groupId }).catch(() => [])).sort((a, b) => a.index - b.index);
+  // A group being closed has no tabs left when its last title change arrives: what it held stays known.
+  if (!tabs.length) return;
+  // Never a private window's: Recently closed is kept on disk.
+  if (tabs.some((t) => t.incognito)) return void groupShape.delete(groupId);
+  saveGroupShape();
   groupShape.set(groupId, { title: g.title || "", color: g.color, windowId: g.windowId, ids: tabs.map((t) => t.id), tabs: tabs.filter((t) => /^https?:/.test(t.url || t.pendingUrl || "")).map((t) => ({ url: t.url || t.pendingUrl, title: t.title || "", pinned: !!t.pinned })) });
 }
 async function noteAllGroups() {
@@ -3764,8 +4082,10 @@ if (chrome.tabGroups) {
   chrome.tabGroups.onCreated.addListener((g) => noteGroup(g.id));
   chrome.tabGroups.onUpdated.addListener((g) => noteGroup(g.id));
   chrome.tabGroups.onRemoved.addListener(async (g) => {
+    await groupShapeLoaded;
     const shape = groupShape.get(g.id);
     groupShape.delete(g.id);
+    saveGroupShape();
     if (!shape || !shape.tabs.length) return;
     // Its window closing takes its groups with it: that is the browser's own "window" entry.
     await new Promise((r) => setTimeout(r, 400));
@@ -3780,7 +4100,7 @@ if (chrome.tabGroups) {
 }
 chrome.tabs.onUpdated.addListener((_id, change, tab) => { if (tab.groupId >= 0 && (change.url || change.title || "groupId" in change || change.pinned !== undefined)) noteGroup(tab.groupId); });
 chrome.tabs.onMoved.addListener(async (id) => { const t = await chrome.tabs.get(id).catch(() => null); if (t && t.groupId >= 0) noteGroup(t.groupId); });
-noteAllGroups();
+groupShapeLoaded.then(noteAllGroups);
 
 /** Reopens a closed group in the given window (or the last focused one), as it was. */
 async function reopenGroup(entryId, windowId) {
@@ -3814,8 +4134,11 @@ async function updateCheck(force = false) {
 // saved first as a session, and the next start (within 15 minutes) reopens it and forgets it again.
 const UPDATE_SESSION = "Before the update";
 async function updateRestart() {
-  const saved = await sessionSave({ name: UPDATE_SESSION, withPages: false }).catch(() => null);
-  if (saved && saved.ok !== false) await chrome.storage.local.set({ reopenAfterUpdate: { name: UPDATE_SESSION, at: Date.now() } });
+  const saved = await sessionSave({ name: UPDATE_SESSION, withPages: false }).catch((e) => ({ ok: false, error: String(e?.message || e), threw: true }));
+  // Windows that could not be noted would be closed and not come back: then nothing is closed.
+  // "Nothing here can be reopened" (only a new tab open) is no such case.
+  if (saved.threw) return { ok: false, error: `Your open tabs could not be saved first, so nothing was closed: ${saved.error}. The update installs by itself the next time you close Gamblium.` };
+  if (saved.ok !== false) await chrome.storage.local.set({ reopenAfterUpdate: { name: UPDATE_SESSION, at: Date.now() } });
   const r = await native({ type: "update-restart" });
   if (!r || r.ok === false) {
     await chrome.storage.local.remove("reopenAfterUpdate");
@@ -3875,7 +4198,10 @@ async function reopenAfterUpdate() {
   await chrome.storage.local.remove("reopenAfterUpdate");
   const store = await sessionStore();
   const s = store[r.name];
-  if (Date.now() - r.at > 15 * 60_000 || !isValidSession(s)) return sessionDelete({ name: r.name });
+  if (!isValidSession(s)) return;
+  // Started again much later (the computer was off, the install took long): the windows are not
+  // opened by surprise, but the session stays under Sessions, to open by hand.
+  if (Date.now() - r.at > 15 * 60_000) return;
   const isNewTab = (t) => /^chrome:\/\/newtab|^chrome-extension:\/\/[a-z]+\/newtab/.test(t.url || t.pendingUrl || "");
   const before = await chrome.windows.getAll({ populate: true });
   const open = new Set(before.flatMap((w) => (w.tabs || []).map((t) => t.url || t.pendingUrl)));
@@ -3884,7 +4210,9 @@ async function reopenAfterUpdate() {
     await saveSessions(withSession(store, { ...s, windows: missing }));
     const done = await sessionRestore({ name: r.name }).catch(() => null);
     // The window the browser opened by itself with only a new tab is not wanted beside the reopened ones.
-    if (done && done.ok !== false) for (const w of before) if ((w.tabs || []).every(isNewTab)) chrome.windows.remove(w.id).catch(() => {});
+    // Not all back: the saved session stays, so nothing is lost.
+    if (!done || done.ok === false) return void (await saveSessions(withSession(await sessionStore(), s)));
+    for (const w of before) if ((w.tabs || []).every(isNewTab)) chrome.windows.remove(w.id).catch(() => {});
   }
   await sessionDelete({ name: r.name });
 }
@@ -3955,17 +4283,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "macro-step" ? macroStep(_sender, msg.step)
     : msg.type === "macro-record-start" ? macroRecordStart(Number(msg.tabId ?? _sender?.tab?.id))
     : msg.type === "macro-record-stop" ? macroRecordStop()
-    : msg.type === "macro-record-state" ? macroRec().then((r) => ({ ok: true, recording: !!r, tabId: r?.tabId ?? null, steps: r ? cleanSteps(r.steps).length : 0 }))
+    : msg.type === "macro-record-state" ? macroRec().then((r) => ({ ok: true, recording: !!r, tabId: r?.tabId ?? null, steps: r ? cleanSteps(r.steps).length : 0, missed: r?.missed || [] }))
     : msg.type === "macro-save" ? macroSave(msg.name, msg.steps, msg.id)
     : msg.type === "macro-list" ? macroList().then((macros) => ({ ok: true, macros }))
-    : msg.type === "macro-delete" ? macroList().then(async (all) => { await chrome.alarms.clear(`macro:${msg.id}`); await chrome.storage.local.set({ macros: all.filter((m) => m.id !== msg.id) }); return { ok: true }; })
+    : msg.type === "macro-delete" ? macroEdit((all) => all.filter((m) => m.id !== msg.id)).then(() => chrome.alarms.clear(`macro:${msg.id}`)).then(() => ({ ok: true }))
     : msg.type === "macro-run" ? macroRun(String(msg.id || ""))
     : msg.type === "macro-run-state" ? chrome.storage.session.get({ macroRun: null }).then((r) => ({ ok: true, run: r.macroRun }))
     : msg.type === "macro-schedule" ? macroSchedule(String(msg.id || ""), msg.schedule || null)
-    : msg.type === "macro-export" ? macroList().then((all) => { const m = all.find((x) => x.id === msg.id); return m ? { ok: true, name: m.name, json: JSON.stringify({ steps: replaySteps(m.steps) }, null, 2) } : { ok: false, error: "No such macro." }; })
+    : msg.type === "macro-export" ? macroList().then((all) => { const m = all.find((x) => x.id === msg.id); const x = m && exportSteps(m.steps); return m ? (x.error ? { ok: false, error: x.error } : { ok: true, name: m.name, json: JSON.stringify({ steps: x.steps }, null, 2) }) : { ok: false, error: "No such macro." }; })
+    : msg.type === "commandbar-ticket" ? Promise.resolve(commandBarAllowed(msg.ticket, _sender))
+    : msg.type === "media-sheet" ? mediaSheetOpen(Number(msg.tabId))
     : msg.type === "media-ticket" ? Promise.resolve(mediaTicket(_sender, String(msg.url || "")))
     : msg.type === "media-login-state" || msg.type === "media-info" || msg.type === "media-get" ? mediaAllowed(msg, _sender).then((ok) => !ok ? { ok: false, error: "Open this from Gamblium's right-click menu on the video." }
-        : msg.type === "media-login-state" ? mediaLoginState(String(msg.url || ""))
+        : msg.type === "media-login-state" ? mediaLoginState(String(msg.url || ""), _sender)
         : msg.type === "media-info" ? mediaInfo(msg, _sender)
         : mediaGet(msg, _sender))
     : msg.type === "media-logins" ? Promise.all([mediaAlways(), native({ type: "media-logins" })]).then(([a, n]) => ({ ok: true, sites: [...new Set([...Object.keys(a), ...(n?.sites || [])])].sort() }))
@@ -3978,7 +4308,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "watch-list" ? watchList().then((watches) => ({ ok: true, watches }))
     : msg.type === "watch-check" ? watchCheck(msg.id ? [String(msg.id)] : undefined)
     : msg.type === "watch-remove" ? watchEdit((ws) => ws.filter((w) => w.id !== msg.id)).then(() => ({ ok: true }))
-    : msg.type === "watch-set" ? watchEdit((ws) => ws.map((w) => (w.id !== msg.id ? w : { ...w, ...(msg.every ? { every: Number(msg.every) } : {}), ...(typeof msg.paused === "boolean" ? { paused: msg.paused } : {}), ...(msg.seen ? { unseen: false } : {}) }))).then(() => ({ ok: true }))
+    : msg.type === "watch-set" ? watchEdit((ws) => ws.map((w) => (w.id !== msg.id ? w : { ...w, ...(msg.every ? { every: watchMinutes(msg.every) } : {}), ...(typeof msg.paused === "boolean" ? { paused: msg.paused } : {}), ...(msg.seen ? { unseen: false } : {}) }))).then(() => ({ ok: true }))
     : msg.type === "split-last" ? frontTab(msg.windowId).then((t) => (t ? splitWith(t) : { ok: false, error: "no tab" }))
     : msg.type === "unsplit" ? frontTab(msg.windowId).then((t) => (t ? unsplitTab(t) : { ok: true }))
     : msg.type === "floating-lyrics-now" ? Promise.resolve({ ok: true, tabId: lyricsNow ? lyricsNow.tabId : null })
@@ -4095,6 +4425,11 @@ let sessionNewAt = 0;
 async function sessionNew({ kind, name }) {
   if (Date.now() - sessionNewAt < 10000) return { ok: false, error: "already making one" };
   sessionNewAt = Date.now();
+  const r = await sessionNewNow({ kind, name }).catch((e) => ({ ok: false, error: String(e?.message || e) }));
+  if (!r || r.ok === false) sessionNewAt = 0; // it did not work: the next click tries again
+  return r;
+}
+async function sessionNewNow({ kind, name }) {
   const r = kind === "forked"
     ? await sessionFork(String(name), false)
     : await native({ type: "named-sessions", args: ["create", String(name), "--window", "--auto"] });
@@ -4224,7 +4559,7 @@ async function freezeTheseNow(tabIds) {
   const tabs = await allTabs();
   const now = new Set(tabIds);
   for (const t of tabs) if (now.has(t.id)) t.lastAccessed = 0; // as if hidden long ago
-  const ctx = { pipTabs: await videoOutTabs(tabs), callTabs: await callTabsNow(tabs), awakeTabs: await awakeTabs(), busyTabs: [...new Set([...busyTabs(), ...(await pageDownloadTabs(tabs))])], domReady: Object.fromEntries(domReady) };
+  const ctx = await keepContext(tabs);
   return freezeCheck(tabs, s, Date.now(), ctx);
 }
 
@@ -4287,6 +4622,22 @@ chrome.commands.onCommand.addListener(async (command, tab) => {
   if (windowId != null) await chrome.sidePanel.open({ windowId }).catch(() => {});
 });
 
+// The bar must be web-accessible to sit over a page, so any website could frame it and lead a click
+// or an Enter into it (sleep tabs, change a setting). Over a page it works only with the ticket made
+// when Alt+K was pressed there; without one it stays empty.
+const barTickets = new Map(); // ticket -> { tabId, until }
+function commandBarTicket(tabId) {
+  const t = crypto.randomUUID();
+  for (const [k, v] of barTickets) if (v.until < Date.now()) barTickets.delete(k);
+  barTickets.set(t, { tabId, until: Date.now() + 60_000 });
+  return t;
+}
+function commandBarAllowed(ticket, sender) {
+  const t = barTickets.get(String(ticket || ""));
+  barTickets.delete(String(ticket || ""));
+  return { ok: !!t && t.until > Date.now() && t.tabId === sender?.tab?.id };
+}
+
 // The command bar (commandbar.js, ui/commandbar.html): a small window near the top of the
 // window it was called from.
 chrome.commands.onCommand.addListener(async (command) => {
@@ -4298,7 +4649,7 @@ chrome.commands.onCommand.addListener(async (command) => {
   // content/commandbar-host.js; our own pages (the new tab) draw it themselves.
   if (front && /^(https?|file):/.test(url)) {
     const shown = await chrome.scripting.executeScript({ target: { tabId: front.id }, files: ["content/commandbar-host.js"] })
-      .then(() => chrome.scripting.executeScript({ target: { tabId: front.id }, func: (id) => globalThis.__gambliumCommandBar(id), args: [w.id] }))
+      .then(() => chrome.scripting.executeScript({ target: { tabId: front.id }, func: (id, t) => globalThis.__gambliumCommandBar(id, t), args: [w.id, commandBarTicket(front.id)] }))
       .then(() => true, () => false);
     if (shown) return;
   }

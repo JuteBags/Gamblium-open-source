@@ -346,7 +346,7 @@ mod win {
             }
             return;
         }
-        let demo =args.iter().any(|a| a == "--demo");
+        let demo = args.iter().any(|a| a == "--demo");
         let (tx, rx) = channel::<Msg>();
         let hwnd = unsafe { make_window() };
         if hwnd.is_null() {
@@ -359,6 +359,8 @@ mod win {
         let saved = state_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok());
         let anchor = saved
             .and_then(|v| Some((v.get("x")?.as_i64()? as i32, v.get("y")?.as_i64()? as i32)))
+            // On a screen that is no longer there it would never be seen.
+            .filter(|(x, y)| unsafe { !MonitorFromPoint(POINT { x: *x, y: *y - 10 }, MONITOR_DEFAULTTONULL).is_null() })
             .unwrap_or(((work.left + work.right) / 2, work.bottom - 80));
         let st = style::load(&Style::default());
         let app = App {
@@ -652,11 +654,6 @@ mod win {
             Some((self.now_ms() / (d * 1000.0)) as f32)
         }
 
-        fn shine_phase(&self) -> f32 {
-            let s = self.style.shine_seconds.max(0.3) as f64;
-            ((self.started.elapsed().as_secs_f64() % s) / s) as f32
-        }
-
         /// The hover reveal now (120 ms in, 180 ms out).
         fn hover_amt(&self) -> f32 {
             let t = self.hover_at.elapsed().as_secs_f32();
@@ -828,6 +825,10 @@ mod win {
                     Msg::Track(t) => {
                         let same = self.track.as_ref().is_some_and(|o| o.title == t.title && o.artist == t.artist);
                         if !same {
+                            // The last song's picture is not this one's.
+                            self.art_url.clear();
+                            self.art = None;
+                            self.mood = None;
                             self.from_page = false;
                             self.pins = pins_file_of(Some(&t))
                                 .and_then(|f| std::fs::read_to_string(f).ok())
@@ -1072,7 +1073,7 @@ mod win {
         /// The artist of a compilation: "Best of Anuv Jain | Jukebox" -> "Anuv Jain", else the channel.
         fn base_artist(&self) -> String {
             let t = self.track.as_ref().map(|t| t.title.clone()).unwrap_or_default();
-            let lower = t.to_lowercase();
+            let lower = t.to_ascii_lowercase(); // same length as `t`: its places are used in `t`
             for key in ["best of ", "hits of ", "songs of ", "top songs of "] {
                 if let Some(i) = lower.find(key) {
                     let rest = &t[i + key.len()..];
@@ -1214,7 +1215,7 @@ mod win {
         // YouTube's player gives its thumbnail with parameters that make the server send AVIF (which
         // is not decoded here: the card showed no art, owner Nov 23 2026); without them it is a JPEG.
         let url = if url.starts_with("https://i.ytimg.com/") { url.split('?').next().unwrap_or(url) } else { url };
-        let r = ureq::AgentBuilder::new()
+        let r = lrc::web()
             .timeout(std::time::Duration::from_secs(8))
             .build()
             .get(url)
@@ -1436,7 +1437,12 @@ mod win {
         let (side, bottom) = (crate::sheet::SIDE * scale, crate::sheet::BOTTOM * scale);
         let (w, h) = (sw * scale, sh * scale);
         let mut work = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut _ as *mut _, 0);
+        // The screen the strip is on, not always the main one.
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromWindow(main, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
+            work = mi.rcWork;
+        }
         let mut pt = POINT { x: 0, y: 0 };
         GetCursorPos(&mut pt);
         let mut r: RECT = std::mem::zeroed();

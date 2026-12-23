@@ -758,7 +758,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         // person allowed their sign-in for it; remember: keep them sealed for that site ("always").
         "media-info" => {
             let url = text(req, "url")?;
-            crate::media::info(url, req["cookies"].as_array().map(|a| a.as_slice()), req["remember"].as_bool().unwrap_or(false), req["referer"].as_str(), req["title"].as_str())
+            crate::media::info(url, req)
         }
         "media-get" => {
             let profile = profile_of(browser_pid).map(std::path::PathBuf::from).or_else(crate::launch::default_user_data_dir);
@@ -767,6 +767,18 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
                 .or_else(|| std::env::var_os("USERPROFILE").map(|h| std::path::PathBuf::from(h).join("Downloads")))
                 .ok_or("no download folder")?;
             crate::media::start(req, &download_profile(browser_pid), &folder)
+        }
+        // Other extensions' icons on this profile's toolbar (launch.rs ensure_pinned): read, or set
+        // with `on`; the launcher acts on it at the next start.
+        "toolbar-icons" => {
+            let dir = profile_of(browser_pid).map(std::path::PathBuf::from).ok_or("no profile folder")?;
+            let file = dir.join(crate::launch::SHOW_ICONS_FILE);
+            match req["on"].as_bool() {
+                Some(true) => std::fs::write(&file, "").map_err(|e| e.to_string())?,
+                Some(false) if file.is_file() => std::fs::remove_file(&file).map_err(|e| e.to_string())?,
+                _ => {}
+            }
+            Ok(json!({ "on": file.is_file() }))
         }
         "media-logins" => Ok(json!({ "sites": crate::media::login_sites() })),
         "media-login-forget" => Ok(json!({ "forgotten": crate::media::login_forget(text(req, "site")?) })),
@@ -777,11 +789,11 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             crate::dl::mine(id, &download_profile(browser_pid))?;
             match req["type"].as_str().unwrap_or("") {
                 "dl-cancel" => crate::dl::cancel(id),
-                "dl-resume" => crate::dl::resume(id),
+                "dl-resume" => crate::dl::resume(id, req),
                 _ => crate::dl::forget(id),
             }
         }
-        "dl-action" => crate::dl::action(req["id"].as_str().unwrap_or(""), req["action"].as_str().unwrap_or(""), &download_profile(browser_pid)),
+        "dl-action" => crate::dl::action(req["id"].as_str().unwrap_or(""), req["action"].as_str().unwrap_or(""), &download_profile(browser_pid), req),
         // Close this browser and start it again on the same profile, so a new
         // theme shows. A separate program does it, because we die with the browser.
         "restart" => {
@@ -901,6 +913,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         // Edit & resend from the Pentest window (Repeater), with full header control so N-token
         // BOLA sends the exact identity's cookie/token. Scope-gated.
         "pentest-send" => {
+            crate::use_proxy(crate::dl::proxy_of(req)?);
             let url = text(req, "url")?;
             let method = req["method"].as_str().unwrap_or("GET");
             let body = req["body"].as_str().unwrap_or("");
@@ -926,6 +939,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         }
 
         "audit" => {
+            crate::use_proxy(crate::dl::proxy_of(req)?);
             let (_, scope) = read_scope();
             let report = crate::audit_report(text(req, "url")?, &scope, req["cve"].as_bool().unwrap_or(false))?;
             serde_json::to_value(report).map_err(|e| e.to_string())
@@ -939,6 +953,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         }
 
         "cve" => {
+            crate::use_proxy(crate::dl::proxy_of(req)?);
             let mut cves = crate::lookup_cves(text(req, "product")?, text(req, "version")?)?;
             cves.truncate(50);
             Ok(json!({ "cves": cves }))
@@ -1218,7 +1233,7 @@ pub fn run() -> io::Result<()> {
                     send(&out, &json!({ "type": "lyrics-started", "ok": true, "id": req["id"] }))?;
                     continue;
                 }
-                let reply = match start_lyrics(&out) {
+                let reply = match start_lyrics(&out, crate::dl::proxy_of(&req)) {
                     Ok(pair) => {
                         lyrics = Some(pair);
                         json!({ "type": "lyrics-started", "ok": true, "id": req["id"] })
@@ -1288,13 +1303,18 @@ pub fn run() -> io::Result<()> {
 
 /// Starts gamblium-lyrics (beside this program) with pipes; its stdout lines (button presses) are
 /// passed on to the extension as {"type":"lyrics-event", ...}.
-fn start_lyrics(out: &Out) -> Result<(std::process::Child, std::process::ChildStdin), String> {
+fn start_lyrics(out: &Out, proxy: Result<Option<String>, String>) -> Result<(std::process::Child, std::process::ChildStdin), String> {
+    let proxy = proxy?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("gamblium-lyrics.exe");
     if !exe.is_file() {
         return Err(format!("{} is not installed", exe.display()));
     }
     let mut cmd = std::process::Command::new(&exe);
     cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    // Lyrics and the song's picture are fetched the way the browser goes out (the VPN, a proxy).
+    if let Some(p) = proxy {
+        cmd.env("GAMBLIUM_PROXY", p);
+    }
     let mut child = crate::launch::no_console_window(&mut cmd).spawn().map_err(|e| format!("could not start the lyrics window: {e}"))?;
     let input = child.stdin.take().ok_or("no input pipe")?;
     let output = child.stdout.take().ok_or("no output pipe")?;
@@ -1343,8 +1363,14 @@ pub fn live_bridges() -> Vec<BridgeInfo> {
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
         match serde_json::from_str::<BridgeInfo>(&text) {
             Ok(info) if procs::is_running(info.host_pid) => out.push(info),
-            _ => {
+            Ok(_) => {
                 let _ = std::fs::remove_file(&path);
+            }
+            // Unreadable: perhaps being written this moment, so only an old one goes.
+            Err(_) => {
+                if std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs() > 60) {
+                    let _ = std::fs::remove_file(&path);
+                }
             }
         }
     }
@@ -1362,7 +1388,8 @@ pub fn pick_bridge(mut bridges: Vec<BridgeInfo>, which: Option<&str>) -> Result<
         bridges.retain(|b| {
             let dir = b.user_data_dir.as_deref().unwrap_or("").to_ascii_lowercase();
             match w.as_str() {
-                "main" => b.user_data_dir.is_none(),
+                // Gamblium's own profile is always started with its folder given.
+                "main" => b.user_data_dir.is_none() || dir.replace('/', "\\").trim_end_matches('\\').ends_with(r"\gamblium\user data"),
                 "agent" => dir.ends_with("agent-profile"),
                 _ => b.browser_pid.map(|p| p.to_string()) == Some(w.clone()) || (!dir.is_empty() && dir.contains(&w)),
             }

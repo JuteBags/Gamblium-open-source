@@ -28,7 +28,7 @@ execFileSync(exe, ['launch', '--user-data-dir', dir, '--debug-port', String(port
 let browser;
 for (let i = 0; i < 40 && !browser; i++) { browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: null }).catch(() => null); if (!browser) await sleep(250); }
 const sheetText = async (page) => {
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 160; i++) {
     await sleep(250);
     const f = page.frames().find((fr) => fr.url().startsWith(`chrome-extension://${EXT}/ui/mediasave.html`));
     if (f) { const t = await f.evaluate(() => document.body.innerText).catch(() => ''); if (t && !/^\s*$/.test(t) && !/Reading/i.test(t)) return t; }
@@ -36,6 +36,7 @@ const sheetText = async (page) => {
   return '';
 };
 try {
+  await sleep(3000); // a new profile's first start may reload the extension once
   const page = await browser.newPage();
   await page.goto(page0);
   const frameIt = (u) => page.evaluate((src) => { document.querySelectorAll('iframe').forEach((f) => f.remove()); const f = document.createElement('iframe'); f.src = src; f.style.cssText = 'width:400px;height:300px'; document.body.append(f); }, u);
@@ -57,7 +58,7 @@ try {
   const ours = worlds.find((c) => c.auxData?.type === 'isolated' && c.origin?.includes(EXT) || c.name?.toLowerCase().includes('gamblium'));
   const r = await cdp.send('Runtime.evaluate', { contextId: ours?.id, awaitPromise: true, returnByValue: true, expression: 'chrome.runtime.sendMessage({ type: "media-ticket", url: location.href })' });
   const ticket = r.result?.value?.ticket;
-  check('our menu\'s world gets a ticket for this tab', /^[0-9a-f-]{36}$/.test(ticket || ''), JSON.stringify(r.result?.value || r.exceptionDetails?.text));
+  check('our menu\'s world gets a ticket for this tab', /^[0-9a-f-]{36}$/.test(ticket || ''), JSON.stringify(r.result?.value || r.exceptionDetails?.exception?.description || r.exceptionDetails?.text));
   // A ticket is for the page it was asked on: the sheet for another address is still refused.
   await frameIt(sheet(ticket));
   t = await sheetText(page);

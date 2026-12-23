@@ -107,3 +107,9 @@ export function whileVisible(tick, ms, wanted = () => true) {
   loop();
   return loop; // call it to refresh at once
 }
+
+// In a narrow window the page links scroll sideways: the page you are on is brought into view.
+for (const here of document.querySelectorAll('.bar nav a[aria-current="page"]')) {
+  const nav = here.closest('nav');
+  if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = here.offsetLeft - nav.offsetLeft - 24;
+}

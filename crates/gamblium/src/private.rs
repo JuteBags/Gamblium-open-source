@@ -10,7 +10,7 @@
 
 use serde_json::{json, Value};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Written into the profile folder once the switch is on, with the extension's id.
@@ -68,6 +68,16 @@ pub(crate) fn read_port(profile: &Path, wait: Duration, child: &mut std::process
 
 pub(crate) type Socket = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>;
 
+/// Connects to the hidden browser. Reads give up after a while: a browser that stops answering
+/// held the start of the person's window for ever (`call` looks at its clock only between messages).
+pub(crate) fn connect(port: u16, path: &str) -> Result<Socket, String> {
+    let (ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}{path}")).map_err(|e| e.to_string())?;
+    if let tungstenite::stream::MaybeTlsStream::Plain(s) = ws.get_ref() {
+        let _ = s.set_read_timeout(Some(Duration::from_secs(15)));
+    }
+    Ok(ws)
+}
+
 /// Sends one command and waits for its answer, skipping events.
 pub(crate) fn call(ws: &mut Socket, id: u64, method: &str, params: Value, session: Option<&str>) -> Result<Value, String> {
     let mut msg = json!({ "id": id, "method": method, "params": params });
@@ -119,7 +129,7 @@ pub fn allow(browser: &Path, profile: &Path, args: &[String], extension_id: &str
     let result = (|| {
         // A healthy start writes its port in about half a second.
         let (port, path) = read_port(profile, Duration::from_secs(8), &mut child)?;
-        let (mut ws, _) = tungstenite::connect(format!("ws://127.0.0.1:{port}{path}")).map_err(|e| e.to_string())?;
+        let mut ws = connect(port, &path)?;
         let target = call(&mut ws, 1, "Target.createTarget", json!({ "url": "chrome://extensions/" }), None)?;
         let target_id = target["targetId"].as_str().ok_or("no page")?.to_owned();
         let attached = call(&mut ws, 2, "Target.attachToTarget", json!({ "targetId": target_id, "flatten": true }), None)?;
@@ -168,11 +178,6 @@ pub fn allow(browser: &Path, profile: &Path, args: &[String], extension_id: &str
         }
     }
     result
-}
-
-#[allow(dead_code)]
-pub fn marker_path(profile: &Path) -> PathBuf {
-    profile.join(MARKER)
 }
 
 #[cfg(test)]

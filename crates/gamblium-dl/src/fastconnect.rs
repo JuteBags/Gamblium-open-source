@@ -51,13 +51,12 @@ pub fn race(addrs: &[SocketAddr]) -> Vec<SocketAddr> {
     let mut first: Vec<usize> = Vec::new();
     let deadline = Instant::now() + RACE_FOR;
     // The first answer decides; others that answer within 50 ms of it follow it.
-    while let Ok(i) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+    if let Ok(i) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         first.push(i);
         let soon = Instant::now() + Duration::from_millis(50);
         while let Ok(j) = rx.recv_timeout(soon.saturating_duration_since(Instant::now())) {
             first.push(j);
         }
-        break;
     }
     let mut out: Vec<SocketAddr> = first.iter().map(|&i| addrs[i]).collect();
     out.extend(addrs.iter().enumerate().filter(|(i, _)| !first.contains(i)).map(|(_, a)| *a));

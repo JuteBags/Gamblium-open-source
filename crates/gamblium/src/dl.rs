@@ -86,6 +86,12 @@ pub fn args_for(req: &Value) -> Result<Vec<String>, String> {
             args.push(format!("{header}: {v}"));
         }
     }
+    if let Some(p) = proxy_of(req)? {
+        if torrent {
+            return Err(TORRENT_PROXY.into());
+        }
+        args.extend(["--proxy".into(), p]);
+    }
     if let Some(n) = req["seedMinutes"].as_u64().filter(|_| torrent) {
         args.push("--seed-minutes".into());
         args.push(n.min(24 * 60).to_string());
@@ -99,6 +105,28 @@ pub fn args_for(req: &Value) -> Result<Vec<String>, String> {
         args.push(n.clamp(1, 32).to_string());
     }
     Ok(args)
+}
+
+const TORRENT_PROXY: &str = "Torrents can't go through a proxy or the VPN: the other computers would see your real address. Switch it off to go on.";
+
+/// The proxy a request must go through (extension/netroute.js works it out from the browser's own
+/// setting): `http`, `socks4` or `socks5://host:port`, nothing else.
+pub fn proxy_of(req: &Value) -> Result<Option<String>, String> {
+    let Some(p) = req["proxy"].as_str().filter(|p| !p.is_empty()) else { return Ok(None) };
+    let ok = url::Url::parse(p).is_ok_and(|u| matches!(u.scheme(), "http" | "socks4" | "socks5") && u.host_str().is_some() && !p.chars().any(|c| c.is_whitespace() || c.is_control()));
+    if ok { Ok(Some(p.to_owned())) } else { Err("the proxy's address cannot be used".into()) }
+}
+
+/// The arguments of an earlier run with the route of now: the VPN may have been switched on or
+/// off since, and Tor listens on another port each time.
+fn reroute(mut args: Vec<String>, proxy: Option<&str>) -> Vec<String> {
+    while let Some(i) = args.iter().position(|a| a == "--proxy") {
+        args.drain(i..(i + 2).min(args.len()));
+    }
+    if let Some(p) = proxy {
+        args.extend(["--proxy".into(), p.into()]);
+    }
+    args
 }
 
 /// Magnet links and .torrent files go to the torrent engine.
@@ -341,11 +369,11 @@ pub fn job(row: &Value) -> Value {
 }
 
 /// One button of the Downloads page: pause, resume, retry, cancel, remove, open, show.
-pub fn action(id: &str, what: &str, profile: &str) -> Result<Value, String> {
+pub fn action(id: &str, what: &str, profile: &str, req: &Value) -> Result<Value, String> {
     mine(id, profile)?;
     match what {
         "pause" | "stop" => cancel(id),
-        "resume" | "retry" => resume(id),
+        "resume" | "retry" => resume(id, req),
         // Cancel: stop it, take it off the list and remove the half-finished file.
         "cancel" => {
             cancel(id)?;
@@ -442,13 +470,29 @@ pub fn cancel(id: &str) -> Result<Value, String> {
     Ok(json!({ "id": id, "stopped": true }))
 }
 
-pub fn resume(id: &str) -> Result<Value, String> {
-    let (asked, state, _, _) = one(id)?;
+/// Continues a download. `req` carries the browser's route of now (`proxy`); without it (an older
+/// extension) the one it began with stays.
+pub fn resume(id: &str, req: &Value) -> Result<Value, String> {
+    let (mut asked, state, args_file, _) = one(id)?;
     if running(&asked, &state) {
         return Ok(json!({ "id": id, "skipped": "already running" }));
     }
     if state["state"].as_str() == Some("done") {
         return Ok(json!({ "id": id, "skipped": "already finished" }));
+    }
+    if req.get("proxy").is_some() {
+        let proxy = proxy_of(req)?;
+        if proxy.is_some() && is_torrent(asked["url"].as_str().unwrap_or("")) {
+            return Err(TORRENT_PROXY.into());
+        }
+        if asked["kind"].as_str() == Some("media") {
+            asked["proxy"] = json!(proxy);
+        } else {
+            let args: Vec<String> = asked["args"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+            asked["args"] = json!(reroute(args, proxy.as_deref()));
+        }
+        // Before anything starts: a route that could not be noted must not be the old one.
+        fs::write(&args_file, asked.to_string()).map_err(|e| e.to_string())?;
     }
     // A media save (media.rs) continues with yt-dlp, which picks up its own part files.
     if asked["kind"].as_str() == Some("media") {
@@ -509,6 +553,20 @@ mod tests {
     fn show_in_folder_hands_explorer_the_switch_bare_and_the_path_quoted() {
         assert_eq!(select_arg(r"C:\Users\a\Downloads\Gamblium agents\Work\x y.mp4"), r#"/select,"C:\Users\a\Downloads\Gamblium agents\Work\x y.mp4""#);
         assert_eq!(select_arg(r#""C:\a\b.zip""#), r#"/select,"C:\a\b.zip""#);
+    }
+
+    #[test]
+    fn a_download_takes_the_browsers_route_and_a_torrent_never_does() {
+        let args = args_for(&json!({ "url": "https://x.org/a.iso", "dir": r"C:\d", "proxy": "socks5://127.0.0.1:9050" })).unwrap();
+        let at = args.iter().position(|a| a == "--proxy").unwrap();
+        assert_eq!(args[at + 1], "socks5://127.0.0.1:9050");
+        assert!(args_for(&json!({ "url": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567", "dir": r"C:\d", "proxy": "socks5://127.0.0.1:9050" })).is_err());
+        assert!(args_for(&json!({ "url": "https://x.org/a.iso", "dir": r"C:\d", "proxy": "https://p:1" })).is_err());
+        // Continued after Tor came back on another port, and after the VPN was switched off.
+        let again = reroute(args.clone(), Some("socks5://127.0.0.1:9999"));
+        assert_eq!(again.iter().filter(|a| *a == "--proxy").count(), 1);
+        assert!(again.contains(&"socks5://127.0.0.1:9999".to_owned()) && !again.contains(&"socks5://127.0.0.1:9050".to_owned()));
+        assert!(!reroute(args, None).iter().any(|a| a.contains("proxy") || a.contains("socks")));
     }
 
     #[test]
@@ -577,7 +635,7 @@ mod tests {
         assert_eq!(j["kind"], "http");
         let j = job(&json!({ "id": "x", "state": "running", "path": r"C:\d\a.iso", "total": 10, "done": 4 }));
         assert_eq!((j["state"].as_str(), j["name"].as_str(), j["size"].as_u64()), (Some("downloading"), Some("a.iso"), Some(10)));
-        assert!(action("00112233445566ff", "explode", "p").is_err());
+        assert!(action("00112233445566ff", "explode", "p", &Value::Null).is_err());
         // A download is its profile's alone; one recorded before profiles were kept is nobody's.
         let key = profile_key(Path::new(r"C:\Users\X\AppData\Local\Gamblium\User Data\"));
         assert_eq!(key, r"c:\users\x\appdata\local\gamblium\user data");

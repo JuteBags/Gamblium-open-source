@@ -1,13 +1,13 @@
 /* The video saver's choice sheet: a small card in a frame over the page. The frame is
    transparent; the card carries the look (moon tokens from tokens.css). */
 :root { --sh-card: color-mix(in srgb, var(--bg) 88%, var(--text) 12%); --sh-line: color-mix(in srgb, var(--text) 12%, transparent); --sh-soft: color-mix(in srgb, var(--text) 8%, transparent); --sh-bad: #ff7b72; --sh-warn: #d29922; }
-@media (prefers-color-scheme: light) { :root:not([data-scheme="dark"]) { --sh-bad: #cf222e; --sh-warn: #9a6700; } }
+@media (prefers-color-scheme: light) { :root:not([data-scheme="dark"]) { --sh-card: var(--surface-raised); --sh-drop: .2; --sh-bad: #b4232c; --sh-warn: #855900; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
 body { font: 14px/1.45 var(--font-ui); color: var(--text); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [hidden] { display: none !important; }
-.sheet { width: 100%; padding: 14px 16px 16px; border-radius: 16px; background: var(--sh-card); box-shadow: inset 0 0 0 1px var(--sh-line), 0 18px 48px rgba(0, 0, 0, .45); }
+.sheet { width: 100%; padding: 14px 16px 16px; border-radius: 16px; background: var(--sh-card); box-shadow: inset 0 0 0 1px var(--sh-line), 0 18px 48px rgba(0, 0, 0, var(--sh-drop, .45)); }
 .top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .top h1 { flex: 1; margin: 0; font: 600 16px/22px var(--font-display); }
 button { font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
@@ -27,6 +27,11 @@ button { font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }
 .title { margin: 0; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .meta { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
 .num { font-variant-numeric: tabular-nums; }
+.which { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.which[hidden] { display: none; }
+.which select { min-height: 34px; padding: 0 10px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); font: inherit; }
+.which option { background: var(--surface-raised, Canvas); color: var(--text); }
+.which select:focus-visible { outline: 2px solid color-mix(in srgb, var(--text) 70%, transparent); outline-offset: 2px; }
 .opts { margin: 12px 0 0; padding: 0; border: 0; display: grid; gap: 2px; }
 .opt { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: 10px; cursor: pointer; }
 .opt:hover { background: var(--sh-soft); }

@@ -5,6 +5,8 @@
 
 /** How often a watch may be checked, in minutes, and how the choice reads. */
 export const WATCH_EVERY = [
+  { min: 1, label: 'Every minute' },
+  { min: 5, label: 'Every 5 minutes' },
   { min: 15, label: 'Every 15 minutes' },
   { min: 60, label: 'Every hour' },
   { min: 360, label: 'Every 6 hours' },
@@ -12,6 +14,13 @@ export const WATCH_EVERY = [
 ];
 export const WATCH_DEFAULT_MIN = 60;
 export const WATCH_MAX = 50;
+/** Any number of minutes from 1 to a week; the default for what is no number. */
+export const watchMinutes = (n) => (Number(n) >= 1 ? Math.min(Math.round(Number(n)), 7 * 1440) : WATCH_DEFAULT_MIN);
+/** How often the list must be looked at: as often as its most eager watch, 5 minutes at most; 0, never. */
+export const watchPeriod = (watches) => {
+  const live = (watches || []).filter((w) => !w.paused).map((w) => watchMinutes(w.every));
+  return live.length ? Math.min(5, ...live) : 0;
+};
 /** Kept of the text for the "what changed" view: enough to read, never a whole site. */
 export const WATCH_KEEP_CHARS = 4000;
 
@@ -34,7 +43,7 @@ export function textHash(text) {
 /** Watches due now, oldest check first; at most `max` at a time. */
 export function dueWatches(watches, now, max = 3) {
   return (watches || [])
-    .filter((w) => !w.paused && now - (w.checkedAt || 0) >= (w.every || WATCH_DEFAULT_MIN) * 60000)
+    .filter((w) => !w.paused && now - (w.checkedAt || 0) >= (w.every || WATCH_DEFAULT_MIN) * 60000 - 5000)
     .sort((a, b) => (a.checkedAt || 0) - (b.checkedAt || 0))
     .slice(0, max);
 }
@@ -62,7 +71,7 @@ export function changeSnippet(oldText, newText, n = 160) {
 /** A new watch from what was asked: a web address, a part of the page (selector) and a name. */
 export function makeWatch({ url, selector = '', label = '', every = WATCH_DEFAULT_MIN }, now, id) {
   if (!/^https?:\/\//i.test(String(url || ''))) return { error: 'Only web pages can be watched.' };
-  const min = WATCH_EVERY.some((e) => e.min === Number(every)) ? Number(every) : WATCH_DEFAULT_MIN;
+  const min = watchMinutes(every);
   let host = '';
   try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return { error: 'Not a web address.' }; }
   return {

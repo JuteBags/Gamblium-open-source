@@ -254,8 +254,12 @@ pub fn serve_jar(_jar: String) -> Result<JarPipe, String> {
 
 /// The cookies for `url`: the browser's fresh ones if given (kept sealed when `remember`), else
 /// the ones kept for its site. None when there are none.
-fn jar_for(url: &str, cookies: Option<&[Value]>, remember: bool) -> Option<String> {
+/// A private window's save uses only the cookies it brings: nothing is kept, nothing kept is used.
+fn jar_for(url: &str, cookies: Option<&[Value]>, remember: bool, private: bool) -> Option<String> {
     let site = site_of(url);
+    if private {
+        return cookies.filter(|c| !c.is_empty()).map(|c| netscape(c, now()));
+    }
     if let Some(c) = cookies.filter(|c| !c.is_empty()) {
         let jar = netscape(c, now());
         if remember || login_file(&site).is_some_and(|f| f.is_file()) {
@@ -286,6 +290,11 @@ fn ytdlp() -> Result<(PathBuf, PathBuf), String> {
     Ok((d.join(ytdlp_name()), d))
 }
 
+/// yt-dlp's proxy argument. `socks5h`: the proxy looks the names up too.
+pub fn proxy_args(proxy: Option<&str>) -> Vec<String> {
+    proxy.map(|p| vec!["--proxy".into(), p.replacen("socks5://", "socks5h://", 1)]).unwrap_or_default()
+}
+
 fn base_args(tools: &Path) -> Vec<String> {
     let cache = media_dir().map(|d| d.join("cache").to_string_lossy().into_owned()).unwrap_or_default();
     let mut a = vec!["--no-playlist".into(), "--no-warnings".into(), "--ignore-config".into(), "--ffmpeg-location".into(), tools.to_string_lossy().into_owned()];
@@ -307,20 +316,29 @@ fn hidden(cmd: &mut Command) -> &mut Command {
 /// What can be saved from `url`: title, length, and the choices (qualities with sizes, sound only).
 /// A stream the page itself played (stream capture) comes with the page as `referer` and the tab's
 /// `title`: a bare playlist has no title of its own.
-pub fn info(url: &str, cookies: Option<&[Value]>, remember: bool, referer: Option<&str>, title: Option<&str>) -> Result<Value, String> {
+/// `req`: { cookies?, remember?, referer?, title?, private?, proxy? }.
+pub fn info(url: &str, req: &Value) -> Result<Value, String> {
+    let cookies = req["cookies"].as_array().map(|a| a.as_slice());
+    let (remember, private) = (req["remember"] == true, req["private"] == true);
+    let (referer, title) = (req["referer"].as_str(), req["title"].as_str());
+    let proxy = crate::dl::proxy_of(req)?;
+    let proxy = proxy.as_deref();
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("not a web address".into());
     }
-    let jar = jar_for(url, cookies, remember);
+    let jar = jar_for(url, cookies, remember, private);
     // Without the sign-in first where that is quick and complete (YouTube: 2.7 s, every quality to
     // 4K; signed in, YouTube wants its JavaScript challenge solved, 20-60 s with QuickJS). The
     // sign-in is used only when that fails (age-restricted, members-only, private, a bot check).
     let v = match jar {
-        Some(j) if anon_first(&site_of(url)) => read_info(url, None, referer).or_else(|_| read_info(url, Some(j), referer)),
-        j => read_info(url, j, referer),
+        Some(j) if anon_first(&site_of(url)) => read_info(url, None, referer, proxy).or_else(|_| read_info(url, Some(j), referer, proxy)),
+        j => read_info(url, j, referer, proxy),
     }
-    .map_err(|stderr| said_error(&stderr, jar_used(cookies, url)))?;
+    .map_err(|stderr| said_error(&stderr, jar_used(cookies, url, private)))?;
     let mut s = summary(&v);
+    if s["qualities"].as_array().is_some_and(|q| q.is_empty()) && s["audio"].is_null() && v["_type"] == "playlist" {
+        return Err("No video was found on this page that can be saved.".into());
+    }
     if let Some(t) = title.map(file_title).filter(|t| !t.is_empty()) {
         s["title"] = json!(t);
         s["track"] = json!(t);
@@ -344,14 +362,16 @@ pub fn anon_first(site: &str) -> bool {
 }
 
 /// yt-dlp's reading of a page; Err holds what it said.
-fn read_info(url: &str, jar: Option<String>, referer: Option<&str>) -> Result<Value, String> {
+fn read_info(url: &str, jar: Option<String>, referer: Option<&str>, proxy: Option<&str>) -> Result<Value, String> {
     let (exe, tools) = ytdlp()?;
     let pipe = match jar {
         Some(j) => Some(serve_jar(j)?),
         None => None,
     };
     let mut args = base_args(&tools);
-    args.extend(["-J".into()]);
+    // A post with several videos (X, Instagram) answers as a list; a page listing hundreds is cut.
+    args.extend(["-J".into(), "--playlist-items".into(), "1:12".into()]);
+    args.extend(proxy_args(proxy));
     if let Some(r) = referer.filter(|r| r.starts_with("http://") || r.starts_with("https://")) {
         args.extend(["--referer".into(), r.into()]);
     }
@@ -374,8 +394,8 @@ fn read_info(url: &str, jar: Option<String>, referer: Option<&str>) -> Result<Va
     serde_json::from_slice(&out.stdout).map_err(|_| "ERROR: yt-dlp gave no answer for this page".to_string())
 }
 
-fn jar_used(cookies: Option<&[Value]>, url: &str) -> bool {
-    cookies.is_some_and(|c| !c.is_empty()) || login_file(&site_of(url)).is_some_and(|f| f.is_file())
+fn jar_used(cookies: Option<&[Value]>, url: &str, private: bool) -> bool {
+    cookies.is_some_and(|c| !c.is_empty()) || !private && login_file(&site_of(url)).is_some_and(|f| f.is_file())
 }
 
 /// yt-dlp's error, said for a person.
@@ -395,16 +415,36 @@ pub fn said_error(stderr: &str, had_login: bool) -> String {
     if short.is_empty() { "The video could not be read.".into() } else { short.chars().take(240).collect() }
 }
 
-/// The choices from yt-dlp's -J answer.
+/// The choices from yt-dlp's -J answer. A post with several videos: those of the first, and all of
+/// them in `items`, each with its place `n` in the post (what a save names as `item`).
 pub fn summary(v: &Value) -> Value {
+    if v["_type"] == "playlist" {
+        let list = v["entries"].as_array().cloned().unwrap_or_default();
+        let items: Vec<Value> = list.iter().enumerate().filter(|(_, e)| e["formats"].as_array().is_some_and(|f| !f.is_empty())).map(|(i, e)| {
+            let mut s = one_summary(e);
+            s["n"] = json!(i + 1);
+            s
+        }).collect();
+        let mut first = items.first().cloned().unwrap_or_else(|| one_summary(v));
+        if items.len() > 1 {
+            first["items"] = json!(items);
+        }
+        return first;
+    }
+    one_summary(v)
+}
+
+fn one_summary(v: &Value) -> Value {
     let formats = v["formats"].as_array().cloned().unwrap_or_default();
     let dur = v["duration"].as_f64().unwrap_or(0.0);
     let size_of = |f: &Value| f["filesize"].as_u64().or(f["filesize_approx"].as_u64()).or_else(|| f["tbr"].as_f64().map(|kbps| (kbps * 1000.0 / 8.0 * dur) as u64)).filter(|s| *s > 0);
     // Best sound alone, preferring m4a (it goes into mp4 without re-encoding).
-    let audio: Vec<&Value> = formats.iter().filter(|f| f["vcodec"].as_str() == Some("none") && f["acodec"].as_str().is_some_and(|a| a != "none")).collect();
+    let audio: Vec<&Value> = formats.iter().filter(|f| f["vcodec"].as_str() == Some("none") && f["acodec"].as_str() != Some("none") && !f["protocol"].as_str().is_some_and(|p| p.starts_with("mhtml"))).collect();
     let best_audio = audio.iter().max_by(|a, b| {
-        let ka = (a["ext"].as_str() == Some("m4a"), a["abr"].as_f64().unwrap_or(0.0) as i64);
-        let kb = (b["ext"].as_str() == Some("m4a"), b["abr"].as_f64().unwrap_or(0.0) as i64);
+        // X names no sound codec and gives the bit rate as tbr only.
+        let rate = |f: &Value| f["abr"].as_f64().or(f["tbr"].as_f64()).unwrap_or(0.0) as i64;
+        let ka = (a["ext"].as_str() == Some("m4a"), rate(a));
+        let kb = (b["ext"].as_str() == Some("m4a"), rate(b));
         ka.cmp(&kb)
     });
     let audio_size = best_audio.and_then(|f| size_of(f));
@@ -415,7 +455,8 @@ pub fn summary(v: &Value) -> Value {
         if f["vcodec"].as_str() == Some("none") {
             continue;
         }
-        let with_sound = f["acodec"].as_str().is_some_and(|a| a != "none");
+        // No codec named at all (X's plain files): one file with picture and sound.
+        let with_sound = f["acodec"].as_str() != Some("none");
         let size = size_of(f).map(|s| if with_sound { s } else { s + audio_size.unwrap_or(0) }).unwrap_or(0);
         let e = by_height.entry(h).or_insert(0);
         if size > *e {
@@ -460,7 +501,9 @@ pub fn start(req: &Value, profile: &str, folder: &Path) -> Result<Value, String>
     let cookies = req["cookies"].as_array().map(|a| a.as_slice());
     let remember = req["remember"].as_bool().unwrap_or(false);
     // Fresh cookies are kept sealed (always-sites) or only for this job's life (vault, a day).
-    let jar = jar_for(url, cookies, remember);
+    let private = req["private"] == true;
+    let proxy = crate::dl::proxy_of(req)?;
+    let jar = jar_for(url, cookies, remember, private);
     let d = crate::dl::dir().ok_or("LOCALAPPDATA is not set")?;
     fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     let mut rnd = [0u8; 8];
@@ -469,8 +512,9 @@ pub fn start(req: &Value, profile: &str, folder: &Path) -> Result<Value, String>
     let cookie_until = jar.as_deref().and_then(|j| crate::vault::store(&d, &id, &site_of(url), j, now(), None).ok());
     let asked = json!({
         "id": id, "kind": "media", "url": url, "started": now(), "profile": profile,
+        "item": req["item"].as_u64().filter(|n| (1..=99).contains(n)).unwrap_or(1),
         "quality": quality, "lyrics": req["lyrics"].as_bool().unwrap_or(false), "folder": folder.to_string_lossy(),
-        "cookie": jar.is_some(), "cookieUntil": cookie_until, "args": [],
+        "cookie": jar.is_some(), "cookieUntil": cookie_until, "args": [], "private": private, "proxy": proxy,
         "referer": req["referer"].as_str().filter(|r| r.starts_with("http://") || r.starts_with("https://")),
         "title": req["title"].as_str().map(file_title).filter(|t| !t.is_empty()),
     });
@@ -569,8 +613,11 @@ pub fn run(id: &str) -> Result<(), String> {
     let _ = fs::create_dir_all(&folder);
     let mut args = save_args(asked["quality"].as_str().unwrap_or("best"), &folder, &tools);
     with_page(&mut args, asked["referer"].as_str(), asked["title"].as_str());
+    // One video of a post with several, never all of them.
+    args.extend(["--playlist-items".into(), asked["item"].as_u64().unwrap_or(1).to_string()]);
+    args.extend(proxy_args(asked["proxy"].as_str()));
     // The login: this job's sealed copy, else the site's kept one.
-    let jar = asked["cookieUntil"].as_u64().and_then(|u| crate::vault::load(&d, id, &site_of(&url), u, now()).ok()).or_else(|| login_load(&site_of(&url)));
+    let jar = asked["cookieUntil"].as_u64().and_then(|u| crate::vault::load(&d, id, &site_of(&url), u, now()).ok()).or_else(|| if asked["private"] == true { None } else { login_load(&site_of(&url)) });
     // As in `info`: without the sign-in first where that is quick, with it only if that fails.
     let mut anon = jar.is_some() && anon_first(&site_of(&url));
     let mut pipe: Option<JarPipe> = None;
@@ -644,7 +691,7 @@ pub fn run(id: &str) -> Result<(), String> {
             }
             if asked["lyrics"].as_bool() == Some(true) {
                 if let (Some(path), Some((dur, artist, track))) = (st["path"].as_str().map(str::to_owned), meta) {
-                    st["lyrics"] = json!(save_lyrics(Path::new(&path), &artist, &track, dur).is_ok());
+                    st["lyrics"] = json!(save_lyrics(Path::new(&path), &artist, &track, dur, asked["proxy"].as_str()).is_ok());
                 }
             }
             crate::vault::remove(&d, id);
@@ -658,8 +705,12 @@ pub fn run(id: &str) -> Result<(), String> {
 }
 
 /// The synced lyrics of a song from lrclib, saved beside it as `<name>.lrc`.
-pub fn save_lyrics(media: &Path, artist: &str, track: &str, duration: f64) -> Result<PathBuf, String> {
-    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(15)).user_agent("Gamblium (https://github.com/JuteBags/Gamblium-open-source)").build();
+pub fn save_lyrics(media: &Path, artist: &str, track: &str, duration: f64, proxy: Option<&str>) -> Result<PathBuf, String> {
+    let mut agent = ureq::AgentBuilder::new();
+    if let Some(p) = proxy {
+        agent = agent.proxy(ureq::Proxy::new(p).map_err(|e| e.to_string())?);
+    }
+    let agent = agent.timeout(std::time::Duration::from_secs(15)).user_agent("Gamblium (https://github.com/JuteBags/Gamblium-open-source)").build();
     let mut req = agent.get("https://lrclib.net/api/get").query("track_name", track).query("artist_name", artist);
     if duration > 0.0 {
         req = req.query("duration", &format!("{}", duration.round() as u64));
@@ -748,6 +799,22 @@ mod tests {
         assert!(a.contains(&"res:720,vcodec:h264,acodec:aac,ext:mp4:m4a".to_string()));
         let au = save_args("audio", Path::new("C:\\d"), Path::new("C:\\t"));
         assert!(au.contains(&"ba[ext=m4a]/ba/b".to_string()));
+    }
+
+    #[test]
+    fn a_post_with_several_videos_gives_a_choice() {
+        // As X answers: no codecs named, sound as separate streams with a total bit rate only.
+        let video = |h: u64| json!({ "ext": "mp4", "height": h, "vcodec": null, "acodec": null, "tbr": h, "protocol": "https" });
+        let sound = json!({ "ext": "mp4", "vcodec": "none", "acodec": null, "tbr": 128, "protocol": "m3u8_native" });
+        let one = json!({ "id": "a", "title": "T", "duration": 10.0, "extractor_key": "Twitter", "formats": [sound, video(320), video(720)] });
+        let gif = json!({ "id": "b", "title": "T", "duration": null, "extractor_key": "Twitter", "formats": [{ "ext": "mp4", "height": null }] });
+        let s = summary(&json!({ "_type": "playlist", "entries": [one, gif] }));
+        assert_eq!(s["qualities"][0]["height"], 720);
+        assert_eq!(s["audio"]["ext"], "mp4");
+        assert_eq!(s["items"].as_array().unwrap().len(), 2);
+        assert_eq!((s["items"][0]["n"].as_u64(), s["items"][1]["n"].as_u64()), (Some(1), Some(2)));
+        let alone = summary(&json!({ "_type": "playlist", "entries": [{ "title": "photo" }, one] }));
+        assert!(alone["items"].is_null() && alone["n"] == 2);
     }
 
     #[test]

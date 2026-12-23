@@ -20,6 +20,9 @@
     <a href="sessions.html">Sessions</a>
     <a href="downloads.html">Downloads</a>
     <a href="history.html">History</a>
+    <a href="phone.html">Phone</a>
+    <a href="macros.html" aria-current="page">Macros</a>
+    <a href="watching.html">Watching</a>
     <a href="security.html">Security</a>
     <a href="settings.html">Settings</a>
   </nav>
@@ -31,7 +34,7 @@
   <div class="title">
     <div class="titlerow">
       <h1>Macros</h1>
-      <p class="lead" id="howto">To record one, open the page to start from, then Gamblium menu › Macros › Record steps on this page.</p>
+      <p class="lead" id="howto">To record one, open the page to start from (or a new tab), then Gamblium menu › Macros › Record steps on this page.</p>
     </div>
   </div>
 
@@ -45,6 +48,7 @@
       <input type="text" id="draftName" maxlength="80" spellcheck="false">
       <p class="stephead">Steps <span class="n num" id="draftCount"></span> <span class="hint">Remove any step that was a mistake.</span></p>
       <ol class="steps" id="draftSteps"></ol>
+      <p class="notice" id="draftMissed" role="status" hidden></p>
       <div class="btns">
         <button type="button" class="quiet" id="draftDrop">Discard</button>
         <span class="grow"></span>

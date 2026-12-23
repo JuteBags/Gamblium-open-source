@@ -206,9 +206,10 @@ async function jobAct(id, action) {
   if (ENDING.has(action) && !leaving.has(id)) {
     const j = jobs.find((x) => x.id === id);
     const name = j?.name || baseName(j?.path) || 'The download';
-    const timer = setTimeout(() => { leaving.delete(id); hideToast(); jobDo(id, action); }, UNDO_MS);
+    let no = 0;
+    const timer = setTimeout(() => { leaving.delete(id); hideToast(no); jobDo(id, action); }, UNDO_MS);
     leaving.set(id, { action, timer });
-    showToast(`${action === 'cancel' ? 'Cancelled' : 'Removed'} ${name}.`, () => {
+    no = showToast(`${action === 'cancel' ? 'Cancelled' : 'Removed'} ${name}.`, () => {
       clearTimeout(leaving.get(id)?.timer);
       leaving.delete(id);
       renderJobs(true);
@@ -218,7 +219,9 @@ async function jobAct(id, action) {
   }
   return jobDo(id, action);
 }
+let toastNo = 0;
 function showToast(text, undo) {
+  toastNo += 1;
   let t = $('toast');
   if (!t) {
     t = el('div', { id: 'toast', className: 'toast', role: 'status' });
@@ -229,8 +232,11 @@ function showToast(text, undo) {
   t.replaceChildren(el('span', { textContent: text }), b);
   t.hidden = false;
   t.dataset.on = '';
+  return toastNo;
 }
-function hideToast() {
+/** Hides the message; with a number, only if it is still that one (a later Undo stays). */
+function hideToast(no) {
+  if (no && no !== toastNo) return;
   const t = $('toast');
   if (t) { delete t.dataset.on; t.hidden = true; }
 }
@@ -307,9 +313,10 @@ async function act(id, action) {
   if (['cancel', 'erase'].includes(action) && !leaving.has(key)) {
     const d = list.find((x) => x.id === id);
     const name = baseName(d?.filename) || d?.url || 'The download';
-    const timer = setTimeout(() => { leaving.delete(key); hideToast(); actNow(id, action); }, UNDO_MS);
+    let no = 0;
+    const timer = setTimeout(() => { leaving.delete(key); hideToast(no); actNow(id, action); }, UNDO_MS);
     leaving.set(key, { action, timer, run: () => actNow(id, action) });
-    showToast(`${action === 'cancel' ? 'Cancelled' : 'Removed'} ${name}.`, () => {
+    no = showToast(`${action === 'cancel' ? 'Cancelled' : 'Removed'} ${name}.`, () => {
       clearTimeout(leaving.get(key)?.timer);
       leaving.delete(key);
       render();
@@ -340,6 +347,12 @@ $('startForm').addEventListener('submit', async (e) => {
   $('url').value = '';
   refresh();
 });
+// A magnet link clicked elsewhere while the VPN was on (gamblium open): put in the box, not started.
+const waiting = new URLSearchParams(location.search).get('torrent');
+if (waiting && downloadAddress(waiting).url) {
+  $('url').value = waiting;
+  say($('addSaid'), 'bad', "Not started: the VPN or a proxy is on, and a torrent's other computers would see your real address. Switch it off, then add it here.");
+}
 // A complaint about the address goes as soon as it is being corrected.
 $('url').addEventListener('input', () => say($('addSaid'), '', ''));
 
@@ -428,8 +441,8 @@ $('resetRules').addEventListener('click', async () => {
   const before = (await chrome.storage.local.get({ rules: DOWNLOAD_DEFAULTS.rules })).rules;
   showRules(DOWNLOAD_DEFAULTS.rules);
   await saveRules();
-  showToast('Back to the built-in rules.', async () => { showRules(before); await saveRules(); });
-  setTimeout(hideToast, UNDO_MS);
+  const no = showToast('Back to the built-in rules.', async () => { showRules(before); await saveRules(); });
+  setTimeout(() => hideToast(no), UNDO_MS);
 });
 
 const stored = { ...DOWNLOAD_DEFAULTS, ...(await chrome.storage.local.get(DOWNLOAD_DEFAULTS)) };

@@ -282,8 +282,9 @@ pub fn version_folder(application: &Path) -> Option<PathBuf> {
         .map(|e| e.path())
         .filter(|p| p.join("resources.pak").is_file())
         .collect();
-    // After an update two can exist for a moment; the newest name wins.
-    found.sort();
+    // After an update two can exist for a moment; the newest version wins (by number: 157.1.100.1
+    // is newer than 157.1.99.9, which as text it is not).
+    found.sort_by_key(|p| crate::pack::version_key(p));
     found.pop()
 }
 
@@ -331,7 +332,7 @@ pub fn state(official_exe: &Path, copy: &Path) -> Copy {
     if copy_version.join(REPORT).is_file() {
         Copy::Fresh(exe)
     } else {
-        Copy::Stale { copy: if copy_version.join(REPORT).is_file() { name } else { format!("{name}, not patched") }, installed }
+        Copy::Stale { copy: format!("{name}, not patched"), installed }
     }
 }
 

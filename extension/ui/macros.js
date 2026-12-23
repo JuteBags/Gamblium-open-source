@@ -3,7 +3,7 @@
 // Worker messages: macro-list, macro-save, macro-delete, macro-run, macro-run-state, macro-schedule,
 // macro-export (background.js, macros backend #26).
 import { $, send, el, button, say } from './page.js';
-import { stepLabel } from '../macro.js';
+import { stepLabel, missedLine } from '../macro.js';
 
 const q = new URLSearchParams(location.search);
 const demo = q.has('demo');
@@ -45,7 +45,7 @@ async function read() {
 async function readDraft() {
   if (demo) { if (DEMO === 'draft') draft = DEMO_DRAFT(); return renderDraft(); }
   const { macroDraft } = await chrome.storage.session.get({ macroDraft: null });
-  if (macroDraft?.steps?.length) draft = { name: macroDraft.name, steps: macroDraft.steps };
+  if (macroDraft?.steps?.length) draft = { name: macroDraft.name, steps: macroDraft.steps, missed: macroDraft.missed };
   renderDraft();
 }
 
@@ -63,12 +63,14 @@ function renderDraft() {
   $('draftCount').textContent = String(draft.steps.length);
   $('draftSteps').replaceChildren(...stepsEditor(draft.steps, renderDraft));
   $('draftSave').disabled = draft.steps.length === 0;
+  $('draftMissed').textContent = missedLine(draft.missed);
+  $('draftMissed').hidden = !draft.missed?.length;
 }
 $('draftForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const r = await call({ type: 'macro-save', name: $('draftName').value.trim() || draft.name, steps: draft.steps });
   if (r?.ok === false) return say($('said'), 'bad', r.error || 'The macro could not be saved.');
-  say($('said'), 'ok', `"${$('draftName').value.trim() || draft.name}" is saved. Replay runs it in a new tab.`);
+  say($('said'), 'ok', `"${$('draftName').value.trim() || draft.name}" is saved. Replay runs it in a tab behind this one.`);
   draft = null;
   $('draftName').value = '';
   if (!demo) await chrome.storage.session.remove('macroDraft');
@@ -107,7 +109,7 @@ function item(m) {
       el('div', { className: 'mtext' }, [
         el('h3', { textContent: m.name }),
         el('p', { className: 'mmeta' }, meta.map((t, i) => el('span', { className: i === 2 && m.lastResult && !m.lastResult.ok ? 'bad' : '', textContent: t }))),
-        ...(sched ? [el('p', { className: 'msched' }, [el('span', { textContent: sched }), el('span', { className: 'hint', textContent: 'Runs while Gamblium is open' })])] : []),
+        ...(sched ? [el('p', { className: 'msched' }, [el('span', { textContent: sched }), el('span', { className: 'hint', textContent: m.schedule.tell ? 'Tells you when the page it ends on changes' : 'Runs while Gamblium is open' })])] : []),
       ]),
       el('div', { className: 'sacts' }, [more, replay]),
     ]),
@@ -159,20 +161,25 @@ function editor(m) {
   const s = m.schedule || null;
   const kind = s?.every ? 'every' : s?.at ? 'at' : 'off';
   const radio = (v, label) => el('label', { className: 'check' }, [el('input', { type: 'radio', name: `k-${m.id}`, value: v, checked: kind === v }), ` ${label}`]);
-  const every = el('select', { ariaLabel: 'How often' }, [15, 30, 60, 120, 360, 720, 1440].map((n) => el('option', { value: String(n), textContent: scheduleWords({ every: n }).replace('Every ', 'every '), selected: s?.every === n })));
+  // Any rate: a number and its unit.
+  const unit0 = s?.every && s.every % 1440 === 0 ? 1440 : s?.every && s.every % 60 === 0 ? 60 : 1;
+  const count = el('input', { type: 'number', min: '1', max: '999', value: String(s?.every ? s.every / unit0 : 15), ariaLabel: 'How many', className: 'num' });
+  const unit = el('select', { ariaLabel: 'Unit' }, [[1, 'minutes'], [60, 'hours'], [1440, 'days']].map(([n, t]) => el('option', { value: String(n), textContent: t, selected: n === unit0 })));
+  const tell = el('input', { type: 'checkbox', checked: !!s?.tell });
   const at = el('input', { type: 'time', value: s?.at || '09:00', ariaLabel: 'Time of day' });
   const form = el('form', { className: 'medit sched' }, [
     radio('off', 'Not scheduled'),
-    el('div', { className: 'srow' }, [radio('every', 'Run'), every]),
+    el('div', { className: 'srow' }, [radio('every', 'Run every'), count, unit]),
     el('div', { className: 'srow' }, [radio('at', 'Run daily at'), at]),
-    el('p', { className: 'hint', textContent: 'Runs while Gamblium is open. A run that is missed while it is closed is skipped.' }),
+    el('label', { className: 'check' }, [tell, ' Tell me when the page it ends on changes']),
+    el('p', { className: 'hint', textContent: 'Runs in the background while Gamblium is open. A run that is missed while it is closed is skipped.' }),
     el('div', { className: 'btns' }, [cancel, el('span', { className: 'grow' }), el('button', { type: 'submit', className: 'primary', textContent: 'Save schedule' })]),
   ]);
-  for (const c of [every, at]) c.addEventListener('focus', () => { form.querySelector(`input[value=${c === every ? 'every' : 'at'}]`).checked = true; });
+  for (const c of [count, unit, at]) c.addEventListener('focus', () => { form.querySelector(`input[value=${c === at ? 'at' : 'every'}]`).checked = true; });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const k = form.querySelector(`input[name="k-${m.id}"]:checked`)?.value;
-    const schedule = k === 'every' ? { every: Number(every.value) } : k === 'at' ? { at: at.value } : null;
+    const schedule = k === 'every' ? { every: Number(count.value) * Number(unit.value), tell: tell.checked } : k === 'at' ? { at: at.value, tell: tell.checked } : null;
     const r = await call({ type: 'macro-schedule', id: m.id, schedule });
     if (r?.ok === false) return say($('said'), 'bad', r.error || 'The schedule could not be set.');
     editing = null;
@@ -217,12 +224,12 @@ function runList(m) {
   return el('div', { className: 'run', role: 'status' }, [
     el('p', { className: `runline ${run.state}`, textContent: line }),
     ol,
-    ...(run.state !== 'running' ? [el('div', { className: 'btns' }, [
+    el('div', { className: 'btns' }, [
       ...(run.tab ? [button('Show the tab', () => chrome.tabs?.update(run.tab, { active: true }).catch(() => {}), 'quiet')] : []),
       el('span', { className: 'grow' }),
-      button('Close', () => { run = null; render(); }, 'quiet'),
+      ...(run.state !== 'running' ? [button('Close', () => { run = null; render(); }, 'quiet')] : []),
       ...(failed ? [button('Retry', () => replayIt(m), 'primary')] : []),
-    ])] : []),
+    ]),
   ]);
 }
 async function replayIt(m) {
