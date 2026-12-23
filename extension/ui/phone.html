@@ -42,23 +42,28 @@
   <div class="pgrid">
     <!-- Left: how the phone joins. Large while no phone is connected; a small line once one is. -->
     <section class="panel pjoin" id="join" aria-labelledby="joinTitle">
-      <h2 id="joinTitle">Connect your phone</h2>
+      <h2 id="joinTitle" aria-live="polite">Connect your phone</h2>
       <div class="qr" id="qr" aria-label="QR code with this laptop's address"></div>
       <ol class="steps">
         <li>Open your phone's camera and point it at the code.</li>
-        <li>Open the link it shows. No app is needed.</li>
+        <li id="stepTwo">Open the link it shows. No app is needed.</li>
       </ol>
       <p class="hint" id="wifi">Your phone must be on the same Wi-Fi as this laptop.</p>
+      <!-- This laptop's own Wi-Fi (owner, Dec 23 2026): code 1 joins it, code 2 opens the link. -->
+      <p class="hint" id="spotJoin" hidden>Network <b id="ssid"></b>, password <b class="mono" id="spotPw"></b></p>
+      <div class="spot" id="spot" hidden>
+        <button type="button" id="spotBtn">No shared Wi-Fi?</button>
+        <p class="hint" id="spotHint">This laptop can make its own. Files go straight between the two.</p>
+        <p class="hint bad" id="spotErr" role="alert" hidden></p>
+      </div>
       <p class="hint" id="firewall" hidden>The first time, Windows asks whether Gamblium may accept connections on this network. Choose Allow, or your phone can't reach this laptop.</p>
       <div class="hint" id="stuck" role="status" hidden>
-        <p>No phone yet. If the link doesn't open on it, check that:</p>
-        <ul>
-          <li>Windows Firewall lets Gamblium through on this network. Search Windows for "Allow an app through firewall";</li>
-          <li>both are on the same Wi-Fi, and it isn't a guest network (those keep devices apart);</li>
-          <li>no VPN is on, on the phone or here.</li>
-        </ul>
+        <p>No phone yet. If the link doesn't open on it:</p>
+        <p><button type="button" id="fixFirewall">Allow it in Windows Firewall</button></p>
+        <p>Windows asks you to confirm. If it still doesn't open, check that no VPN is on, on the phone or here, and that the Wi-Fi isn't a guest network: those keep devices apart.</p>
       </div>
-      <p class="linkline"><span class="num" id="addr"></span> <button type="button" class="quiet" id="newCode">New code</button></p>
+      <p class="hint" id="fixSaid" role="status" hidden></p>
+      <p class="linkline"><span class="num" id="addr"></span> <button type="button" class="quiet" id="nextCode" hidden>Next code</button> <button type="button" class="quiet" id="newCode">New code</button></p>
       <div class="blockerr" id="joinErr" role="alert" hidden><span id="joinErrText"></span> <button type="button" class="quiet" id="startBtn">Try again</button></div>
     </section>
     <section class="panel pjoin pjoined" id="joined" aria-label="Connected phone" hidden>

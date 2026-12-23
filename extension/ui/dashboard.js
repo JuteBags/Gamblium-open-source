@@ -45,7 +45,6 @@ function renderFacts(counts, stats, status) {
     : status.delaySecNow < s.delaySec ? `Short on memory: hidden tabs sleep after ${fmtDelay(status.delaySecNow)}`
     : `Hidden tabs sleep after ${fmtDelay(s.delaySec)}`;
   $('line').textContent = [statesLine(counts), rule].filter(Boolean).join(' · ');
-  $('fTabs').textContent = String(counts.total);
   const heavy = rows.filter((r) => r.state === 'awake' && weightOf(r.memoryMb) === 'heavy').length;
   $('fLegend').replaceChildren(
     ...['awake', 'frozen', 'asleep'].map((k) => el('li', { className: k, textContent: `${counts[k]} ${k}`, title: STATE_TIPS[k] })),
@@ -63,7 +62,11 @@ function renderFacts(counts, stats, status) {
 
 // One block per tab. Clicking a block finds that tab's row in the table.
 function renderMap() {
-  const blocks = mapBlocks(rows).map((b) => {
+  const list = mapBlocks(rows);
+  // The count says what the strip shows: "2 of 7" when tabs without a reading are left out.
+  $('fTabs').textContent = list.length < rows.length ? `${list.length} of ${rows.length}` : String(rows.length);
+  $('fTabs').title = list.length < rows.length ? 'Tabs with no memory reading (the browser’s own pages) have no block' : '';
+  const blocks = list.map((b) => {
     const r = b.row;
     const label = `${nameOf(r)}, ${r.state}${r.memoryMb === null ? '' : ', ' + fmtMb(r.memoryMb)}`;
     const node = el('button', { type: 'button', className: `block ${r.state}`, title: label });

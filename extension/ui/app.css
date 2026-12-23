@@ -1186,6 +1186,7 @@ table.tabs tbody tr.lit td:first-child { box-shadow: inset 2px 0 0 var(--highlig
 table.tabs tbody tr.lit td.actions button { opacity: 1; }
 .blocks .block.lit { filter: brightness(1.12) saturate(1.15); box-shadow: inset 0 0 0 2px var(--highlight); }
 /* Tabs and memory, Tab groups card: a group's name with its tab-strip colour, as in Recently closed (#223). */
+.gdot { white-space: nowrap; } /* the colour dot stays beside the group's name */
 .gdot::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; vertical-align: -1px; background: var(--group, #9aa0a6); box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent); }
 
 /* ==== Group icons (Tabs and memory > Groups): an emoji in front of the group's name ==== */
@@ -1601,6 +1602,27 @@ input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 .seg > button:not([aria-pressed="true"]):hover { background: transparent; color: var(--text); }
 html { scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transparent; }
 .title .sitepick { margin-top: 14px; }
+
+/* ==== Starting something: an address and one button (Macros, Watching) ==== */
+.startform { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.startform[hidden] { display: none; }
+.startform input[type="text"] { flex: 1 1 280px; min-width: 0; height: 38px; }
+.startform input.num { width: 76px; height: 38px; }
+.startform button { height: 38px; }
+.startform p { flex: 1; margin: 0; }
+.startform .every { display: inline-flex; align-items: center; gap: 8px; }
+.recdot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #e5484d; }
+.watching .panel h2 { margin: 0 0 10px; font-size: 16px; }
+.watching .panel > .hint { margin: 10px 0 0; font-size: 13px; color: var(--text-muted); }
+.watching .panel > .notice { margin: 10px 0 0; }
+.mx > :is(.panel, .notice) + .panel, .mx > .panel ~ .panel, .watching > .panel ~ .panel { margin-top: 16px; }
+.howto { margin-top: 10px; }
+.howto video { display: block; width: 100%; max-width: 760px; height: auto; margin-top: 10px; border-radius: 12px; }
+.howto video[hidden] { display: none; }
+.px .spot { margin-top: 14px; }
+.px .spot[hidden] { display: none; }
+.px .pjoin .hint.bad { color: var(--bad-ink); }
+.px #spotJoin b { color: var(--text); font-weight: 600; }
 
 /* ==== Motion ====
    Three rules (owner, Dec 23 2026): it answers something the person did; it is over within a

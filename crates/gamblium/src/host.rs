@@ -295,6 +295,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
         "phone-start" => crate::phone::start(),
         "phone-status" => Ok(crate::phone::status()),
         "phone-stop" => Ok(crate::phone::stop()),
+        "phone-firewall" => crate::phone::ask_firewall(),
         // "Always open <site> there" rules (sessions.rs), for Settings.
         "link-rules" => Ok(crate::sessions::link_rules_view()),
         "link-rule-remove" => crate::sessions::remove_link_rule(req["host"].as_str().unwrap_or("")),

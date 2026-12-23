@@ -60,10 +60,14 @@ export function changeSnippet(oldText, newText, n = 160) {
   while (i < a.length && i < b.length && a[i] === b[i]) i++;
   let j = 0;
   while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
-  const start = Math.max(0, i - 30);
+  // Whole words at both ends, where one ends within a dozen characters.
+  let start = Math.max(0, i - 30);
+  const gap = start ? a.slice(start, Math.min(i, start + 12)).indexOf(' ') : -1;
+  if (gap >= 0) start += gap + 1;
   const cut = (s, end) => {
-    const part = s.slice(start, Math.min(end + 30, start + n));
-    return (start > 0 ? '…' : '') + part + (start + part.length < s.length ? '…' : '');
+    let stop = Math.min(end + 30, start + n);
+    if (stop < s.length) { const sp = s.lastIndexOf(' ', stop); if (sp >= Math.max(end, stop - 12)) stop = sp; }
+    return (start > 0 ? '…' : '') + s.slice(start, stop) + (stop < s.length ? '…' : '');
   };
   return { before: cut(a, a.length - j), after: cut(b, b.length - j) };
 }
@@ -77,7 +81,7 @@ export function makeWatch({ url, selector = '', label = '', every = WATCH_DEFAUL
   return {
     watch: {
       id, url: String(url), selector: String(selector || '').slice(0, 400), label: String(label || host).slice(0, 120),
-      every: min, createdAt: now, checkedAt: 0, hash: null, text: '', changedAt: 0, change: null, unseen: false, error: null,
+      every: min, v: 2, createdAt: now, checkedAt: 0, hash: null, text: '', changedAt: 0, change: null, unseen: false, error: null,
     },
   };
 }
@@ -87,6 +91,12 @@ export function afterCheck(w, read, now) {
   if (read.error) return { watch: { ...w, checkedAt: now, error: read.error }, changed: false };
   const text = normalizeText(read.text).slice(0, WATCH_KEEP_CHARS);
   const hash = textHash(read.text);
+  // A watch from before 1.5: the page's text was put together with fewer spaces then.
+  if (!w.v && w.hash != null && read.old !== undefined) {
+    const next = { ...w, v: 2, checkedAt: now, hash, text, error: null };
+    if (textHash(read.old) === w.hash) return { watch: next, changed: false };
+    return { watch: { ...next, changedAt: now, change: changeSnippet(w.text, normalizeText(read.old).slice(0, WATCH_KEEP_CHARS)), unseen: true }, changed: true };
+  }
   if (w.hash === null || w.hash === undefined) return { watch: { ...w, checkedAt: now, hash, text, error: null }, changed: false };
   if (hash === w.hash) return { watch: { ...w, checkedAt: now, error: null }, changed: false };
   return { watch: { ...w, checkedAt: now, hash, text, error: null, changedAt: now, change: changeSnippet(w.text, text), unseen: true }, changed: true };

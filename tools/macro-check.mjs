@@ -105,6 +105,38 @@ try {
   check('export gives steps for gamblium-cli run', ex.ok && JSON.parse(ex.json).steps.length > steps.length);
   const fileStep = await send({ type: 'macro-save', name: 'x', steps: [{ op: 'navigate', url: 'file:///C:/Windows/win.ini' }] });
   check('a macro may not open local files', fileStep.ok === false, fileStep.error);
+  // From the Macros page: an address, Record, and Stop on the page itself (Dec 23 2026).
+  const mp = await browser.newPage();
+  await mp.goto(`chrome-extension://${EXT}/ui/macros.html?raw`);
+  await sleep(500);
+  await mp.type('#recUrl', 'not an address'); await mp.click('#recBtn'); await sleep(400);
+  check('Record refuses what is no address', /not a web address/.test(await mp.$eval('#said', (e) => e.textContent)));
+  await mp.$eval('#recUrl', (e) => { e.value = ''; }); await mp.type('#recUrl', base.replace('http://', '') + '/'); await mp.click('#recBtn');
+  let rp = null;
+  for (let i = 0; i < 40 && !rp; i++) { await sleep(150); for (const x of await browser.pages()) if (x !== shop && x.url() === base + '/') rp = x; }
+  await rp.waitForSelector('gamblium-macro-bar', { timeout: 5000 }).catch(() => {});
+  await sleep(500);
+  const barBox = () => rp.evaluate(() => { const b = document.querySelector('gamblium-macro-bar')?.getBoundingClientRect(); return b && { x: b.right, y: b.top + b.height / 2, w: b.width }; });
+  check('the recorded page shows the bar with Stop', (await barBox())?.w > 100, JSON.stringify(await barBox()));
+  await rp.click('#q'); await rp.keyboard.type('bar'); await sleep(400);
+  const nowRec = await send({ type: 'macro-record-state' });
+  check('and the steps are counted from the address on', nowRec.recording && nowRec.steps === 2, JSON.stringify(nowRec));
+  const at = await barBox();
+  await rp.mouse.click(at.x - 30, at.y); await sleep(1200);
+  const dr = await ui.evaluate(async () => (await chrome.storage.session.get('macroDraft')).macroDraft);
+  check('Stop on the bar keeps the steps, itself not one of them', JSON.stringify(dr?.steps.map((x) => x.op)) === '["navigate","fill"]' && !dr.missed.length, JSON.stringify(dr));
+  check('and the bar goes', (await rp.$('gamblium-macro-bar')) === null);
+  check('and the Macros page opens to name it', (await browser.pages()).some((x) => /macros/.test(x.url()) && /draft/.test(x.url())));
+  await ui.evaluate(() => chrome.storage.session.remove('macroDraft'));
+  // The Watching page's own form.
+  const wp = await browser.newPage();
+  await wp.goto(`chrome-extension://${EXT}/ui/watching.html?raw`); await sleep(400);
+  await wp.type('#addUrl', base.replace('http://', '') + '/news'); await wp.$eval('#addEvery', (e) => { e.value = '7'; }); await wp.click('#addBtn'); await sleep(1500);
+  const wl = (await send({ type: 'watch-list' })).watches;
+  const mine = wl.find((w) => w.url === base + '/news');
+  check('Watching: an address and a rate are enough', mine?.every === 7 && mine.hash && await wp.$$eval('.watch', (x) => x.length) >= 1, JSON.stringify(wl).slice(0, 200));
+  if (mine) await send({ type: 'watch-remove', id: mine.id });
+  for (const x of [mp, wp, rp]) await x.close().catch(() => {});
   const sched = await send({ type: 'macro-schedule', id: saved.id, schedule: { at: '09:30' } });
   const alarm = await ui.evaluate((id) => chrome.alarms.get(`macro:${id}`), saved.id);
   check('a daily schedule sets its alarm', sched.ok && alarm && alarm.periodInMinutes === 1440, JSON.stringify(sched));

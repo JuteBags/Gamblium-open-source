@@ -17,6 +17,8 @@ let phoneSeen = 0;
 let phoneAgent = '';
 let folder = '';
 let timer = null;
+let spot = null; // this laptop's own Wi-Fi while on: { ssid, password, phones, wifiSvg, pageSvg, address, port }
+let spotPage = false; // the second code (the link) is showing, not the first (the Wi-Fi)
 let showCode = false; // the code is shown again while a phone is connected
 const sending = new Map(); // local id -> { name, size, sent } while a file goes up
 
@@ -44,10 +46,71 @@ async function start() {
     return setState('error', r?.error || 'The phone link could not start.');
   }
   link = r;
-  drawCode(r.qrSvg);
-  $('addr').textContent = r.address && r.port ? `${r.address}:${r.port}` : '';
+  spot = null;
+  if (!demo) await readSpot(); // on already, from before this page was opened again
+  drawJoin();
   await poll();
 }
+
+// ---- This laptop's own Wi-Fi ----------------------------------------------------------------
+const spotUrl = (what = '') => `${link.laptopUrl}hotspot${what}`;
+async function readSpot() {
+  const v = demo ? spot : await fetch(spotUrl(), { cache: 'no-store' }).then((r) => r.json(), () => null);
+  const was = spot;
+  spot = v?.on && (v.ours || spot) ? v : null; // a hotspot the person runs for something else is left out of it
+  if (!spot) spotPage = false;
+  else if (spot.phones > 0 && !(was?.phones > 0)) spotPage = true; // joined: on to the link by itself
+  if (!!was !== !!spot || (spot && !was?.phones !== !spot.phones)) drawJoin();
+}
+$('spotBtn').addEventListener('click', async () => {
+  const on = !spot;
+  $('spotErr').hidden = true;
+  $('spotBtn').disabled = true;
+  $('spotBtn').textContent = on ? 'Making a Wi-Fi…' : 'Turning it off…';
+  try {
+    if (demo) spot = on ? DEMO_SPOT() : null;
+    else {
+      const r = await fetch(spotUrl(on ? '/on' : '/off'), { method: 'POST' });
+      const v = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(v.error || 'Windows could not start the hotspot.');
+      spot = v.on ? v : null;
+    }
+    spotPage = !!spot && spot.phones > 0;
+  } catch (e) {
+    $('spotErr').textContent = e.message;
+    $('spotErr').hidden = false;
+  }
+  $('spotBtn').disabled = false;
+  drawJoin();
+  setState(state);
+});
+$('nextCode').addEventListener('click', () => { spotPage = !spotPage; drawJoin(); });
+
+/** The join card: the link's code; with our own Wi-Fi on, first the code to join it. */
+function drawJoin() {
+  const first = spot && !spotPage;
+  $('joinTitle').textContent = !spot ? 'Connect your phone' : first ? "1 of 2: join this laptop's Wi-Fi" : '2 of 2: open the link';
+  $('stepTwo').textContent = first ? 'Tap Join. If the phone says there is no internet, stay connected.' : 'Open the link it shows. No app is needed.';
+  if (!spot && !link.qrSvg) $('qr').replaceChildren(el('p', { className: 'hint', textContent: 'This laptop is on no network a phone can join. Make one with the button below.' }));
+  else drawCode(!spot ? link.qrSvg : first ? spot.wifiSvg : spot.pageSvg);
+  const at = spot || link;
+  $('addr').textContent = first || !at.address ? '' : `${at.address}:${at.port}`;
+  $('ssid').textContent = spot?.ssid || '';
+  $('spotPw').textContent = spot?.password || '';
+  $('nextCode').textContent = first ? 'Next code' : 'Wi-Fi code';
+  $('spotBtn').textContent = spot ? "Turn off this laptop's Wi-Fi" : 'No shared Wi-Fi?';
+  $('spotHint').textContent = spot ? 'It also turns off by itself when the phone link ends.' : 'This laptop can make its own. Files go straight between the two.';
+}
+
+// Windows' own question comes up; its answer is the person's.
+$('fixFirewall').addEventListener('click', async () => {
+  const b = $('fixFirewall');
+  b.disabled = true;
+  const r = demo ? { allowed: true } : await send({ type: 'native', request: { type: 'phone-firewall' } });
+  b.disabled = false;
+  $('fixSaid').hidden = false;
+  $('fixSaid').textContent = r?.allowed ? 'Phones can reach this laptop now. Scan the code again.' : r?.error || 'Windows Firewall could not be changed.';
+});
 
 // The helper draws the code; it is read as an SVG document and only its drawing is kept.
 function drawCode(svgText) {
@@ -82,13 +145,16 @@ async function poll() {
   phoneAgent = v.phoneAgent || '';
   folder = v.folder || '';
   if (phoneSeen) remember('gamblium.phone.seen');
+  if (spot) await readSpot();
   setState(Date.now() - phoneSeen < SEEN_MS ? 'connected' : 'waiting');
   render();
   if (!document.hidden) timer = setTimeout(poll, 2000);
 }
 
 let waitingSince = 0;
-function setState(state, error = '') {
+let state = 'starting';
+function setState(now, error = '') {
+  state = now;
   if (state !== 'waiting') waitingSince = 0;
   else waitingSince ||= Date.now();
   $('stuck').hidden = !(state === 'waiting' && (Date.now() - waitingSince > 30000 || DEMO === 'stuck'));
@@ -105,10 +171,13 @@ function setState(state, error = '') {
   const live = state === 'connected' || state === 'waiting';
   $('qr').hidden = !live;
   $('qr').parentElement.querySelector('.steps').hidden = !live;
-  $('newCode').hidden = !live;
   $('addr').parentElement.hidden = !live;
-  $('wifi').hidden = !live;
-  $('firewall').hidden = !live || remembered('gamblium.phone.seen');
+  $('wifi').hidden = !live || !!spot;
+  $('spot').hidden = !live;
+  $('spotJoin').hidden = !live || !spot || spotPage;
+  $('nextCode').hidden = !live || !spot;
+  $('newCode').hidden = !live || !!spot;
+  $('firewall').hidden = !live || !!spot || !$('stuck').hidden || remembered('gamblium.phone.seen');
   $('joinErr').hidden = live || state === 'starting';
   $('joinErrText').textContent = state === 'off' ? 'The phone link is off.' : error;
   $('startBtn').textContent = state === 'off' ? 'Turn it on' : 'Try again';
@@ -226,6 +295,7 @@ $('newCode').addEventListener('click', async () => {
 $('stopBtn').addEventListener('click', async () => {
   if (!demo) await send({ type: 'native', request: { type: 'phone-stop' } });
   link = null;
+  spot = null;
   clearTimeout(timer);
   setState('off');
 });
@@ -262,6 +332,7 @@ function DEMO_START() {
   for (let y = 0; y < 25; y += 1) for (let x = 0; x < 25; x += 1) if (((x * 7 + y * 13 + x * y) % 5 < 2) || ((x < 7 || x > 17) && (y < 7 || (x < 7 && y > 17)) && (x % 6 === 0 || y % 6 === 0 || x === 18 || x === 24 || y === 18 || y === 24))) cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
   return { laptopUrl: 'http://127.0.0.1:0/', phoneUrl: 'http://192.168.1.23:52114/p', address: '192.168.1.23', port: 52114, since: T, qrSvg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 29 29" width="220" height="220"><rect x="-2" y="-2" width="29" height="29" fill="#fff"/><g fill="#111">${cells.join('')}</g></svg>` };
 }
+const DEMO_SPOT = () => ({ on: true, ours: true, ssid: 'LAPTOP 4821', password: '7h2K9p4m', phones: 0, address: '192.168.137.1', port: 52114, wifiSvg: link.qrSvg, pageSvg: link.qrSvg });
 function DEMO_STATUS() {
   if (DEMO === 'off') return null;
   const connected = DEMO !== 'waiting' && DEMO !== 'stuck';
