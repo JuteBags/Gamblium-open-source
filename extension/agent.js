@@ -265,6 +265,7 @@ function pageElements(mode, query, max) {
 function pageAttr(selector, name) {
   const el = document.querySelector(selector);
   if (!el) return { ok: false, error: "nothing matches " + selector };
+  if (name === "value" && el.tagName === "INPUT" && el.type === "password") return { ok: true, value: "(password, " + el.value.length + " characters)" };
   return { ok: true, value: name in el && typeof el[name] !== "function" && typeof el[name] !== "object" ? el[name] : el.getAttribute(name) };
 }
 
@@ -326,7 +327,7 @@ function pageClick(selector, text, pointOnly, x, y, nth) {
     el = list[n - 1] || null;
   }
   if (!el) return { ok: false, error: matches && n > matches ? `only ${matches} match ${selector || text}, not ${n}` : "nothing to click matches " + (selector || text) };
-  el.scrollIntoView({ block: "center" });
+  el.scrollIntoView({ block: "center", behavior: "instant" });
   if (pointOnly) {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return { ok: false, error: (selector || text) + " has no size on the page, so a real click cannot reach it" };
@@ -339,7 +340,7 @@ function pageClick(selector, text, pointOnly, x, y, nth) {
 function pageType(selector, text, submit) {
   const el = document.querySelector(selector);
   if (!el) return { ok: false, error: "nothing matches " + selector };
-  el.scrollIntoView({ block: "center" });
+  el.scrollIntoView({ block: "center", behavior: "instant" });
   el.focus();
   if (el.isContentEditable) {
     el.textContent = text;
@@ -368,17 +369,24 @@ function pageType(selector, text, submit) {
 function pageAct(action, selector, value) {
   const el = selector ? document.querySelector(selector) : document.activeElement || document.body;
   if (!el) return { ok: false, error: "nothing matches " + selector };
-  if (selector) el.scrollIntoView({ block: "center" });
+  if (selector) el.scrollIntoView({ block: "center", behavior: "instant" });
   if (action === "press") {
     const codes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, " ": 32, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
-    const key = value === "Space" ? " " : value;
+    // value: a key's name, or { key, modifiers } for a chord (alt 1, ctrl 2, meta 4, shift 8).
+    const mods = (value && value.modifiers) || 0;
+    const asked = value && typeof value === "object" ? value.key : value;
+    const key = asked === "Space" ? " " : asked;
     const keyCode = codes[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+    const code = key === " " ? "Space" : /^[a-z]$/i.test(key) ? "Key" + key.toUpperCase() : /^[0-9]$/.test(key) ? "Digit" + key : key.length === 1 ? "" : key;
     if (selector) el.focus();
+    let taken = false; // the page handled it itself (preventDefault)
     for (const type of ["keydown", "keypress", "keyup"]) {
-      el.dispatchEvent(new KeyboardEvent(type, { key, code: key.length === 1 ? "Key" + key.toUpperCase() : key, keyCode, which: keyCode, bubbles: true, cancelable: true }));
+      if (type === "keypress" && taken) continue;
+      const went = el.dispatchEvent(new KeyboardEvent(type, { key, code, keyCode, which: keyCode, altKey: !!(mods & 1), ctrlKey: !!(mods & 2), metaKey: !!(mods & 4), shiftKey: !!(mods & 8), bubbles: true, cancelable: true }));
+      if (!went && type !== "keyup") taken = true;
     }
     // Synthetic keys do not submit forms by themselves; do what Enter would.
-    if (key === "Enter" && el.form && el.tagName !== "TEXTAREA") {
+    if (key === "Enter" && !mods && !taken && el.isConnected && el.form && !["TEXTAREA", "BUTTON", "SELECT"].includes(el.tagName)) {
       if (el.form.requestSubmit) el.form.requestSubmit();
     }
     return { ok: true, pressed: key, on: el.tagName.toLowerCase() };
@@ -421,11 +429,11 @@ function pageScroll(y, by, selector, to) {
   if (selector) {
     const el = document.querySelector(selector);
     if (!el) return { ok: false, error: "nothing matches " + selector };
-    el.scrollIntoView({ block: "center" });
-  } else if (to === "bottom") window.scrollTo(0, document.documentElement.scrollHeight);
-  else if (to === "top") window.scrollTo(0, 0);
-  else if (typeof by === "number") window.scrollBy(0, by);
-  else window.scrollTo(0, typeof y === "number" ? y : 0);
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+  } else if (to === "bottom") window.scrollTo({ top: document.documentElement.scrollHeight, left: 0, behavior: "instant" });
+  else if (to === "top") window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  else if (typeof by === "number") window.scrollBy({ top: by, left: 0, behavior: "instant" });
+  else window.scrollTo({ top: typeof y === "number" ? y : 0, left: 0, behavior: "instant" });
   return { ok: true, scrollY: Math.round(window.scrollY), pageHeight: document.documentElement.scrollHeight, viewHeight: window.innerHeight };
 }
 
@@ -434,10 +442,10 @@ function pageHas(selector, text) {
     try {
       return !!document.querySelector(selector);
     } catch {
-      return false;
+      return { ok: false, badSelector: true, error: selector + " is not a CSS selector" };
     }
   }
-  return (document.body.innerText || "").toLowerCase().includes(String(text).toLowerCase());
+  return ((document.body && document.body.innerText) || "").toLowerCase().includes(String(text).toLowerCase());
 }
 
 // ---- Element refs (owner, Nov 29 2026: what Claude in Chrome does, gamblium-cli does) ----------
@@ -596,7 +604,7 @@ function pageFind(query, max) {
 function pageFill(selector, value) {
   const el = document.querySelector(selector);
   if (!el) return { ok: false, error: "nothing matches " + selector };
-  el.scrollIntoView({ block: "center" });
+  el.scrollIntoView({ block: "center", behavior: "instant" });
   const type = (el.getAttribute("type") || "").toLowerCase();
   const on = value === true || value === 1 || /^(true|on|yes|1|checked)$/i.test(String(value));
   if (el.tagName === "INPUT" && (type === "checkbox" || type === "radio")) {
@@ -653,7 +661,7 @@ function pageWheel(x, y, dx, dy) {
 function pagePoint(selector) {
   const el = document.querySelector(selector);
   if (!el) return { ok: false, error: "nothing matches " + selector };
-  el.scrollIntoView({ block: "center", inline: "center" });
+  el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
   const r = el.getBoundingClientRect();
   if (!r.width || !r.height) return { ok: false, error: selector + " has no size on the page" };
   return { ok: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tag: el.tagName.toLowerCase() };
@@ -1144,7 +1152,7 @@ function realScreenshot(tabId, o) {
     // Waits happen here, never in the page: a page with no window draws no frames and its own
     // timers are held back, so a wait inside it did not end within 8 s.
     const scrollTo = async (x, y) => {
-      await evalIn(`window.scrollTo(${x}, ${y})`);
+      await evalIn(`window.scrollTo({ left: ${x}, top: ${y}, behavior: "instant" })`);
       await sleepMs(80);
       return evalIn("[scrollX, scrollY]");
     };
@@ -1170,7 +1178,7 @@ function realScreenshot(tabId, o) {
     const [x0, y0] = await evalIn("[scrollX, scrollY]");
     if (o.scrollY !== undefined || o.scrollX !== undefined) {
       const y = o.scrollY === "bottom" ? "document.scrollingElement.scrollHeight" : o.scrollY ?? y0;
-      await evalIn(`window.scrollTo(${o.scrollX ?? x0}, ${y})`);
+      await evalIn(`window.scrollTo({ left: ${o.scrollX ?? x0}, top: ${y}, behavior: "instant" })`);
     }
     if (o.delay) await sleepMs(o.delay);
     const keepScroll = o.scrollY !== undefined || o.scrollX !== undefined;
@@ -1190,7 +1198,7 @@ function realScreenshot(tabId, o) {
         await scrollTo(0, 0);
       }
       const box = await evalIn(`(() => { const el = document.querySelector(${JSON.stringify(o.scroller)}); if (!el) return null;
-        if (${at === null ? "true" : at > FULL_SLICE * 2}) el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect();
+        if (${at === null ? "true" : at > FULL_SLICE * 2}) el.scrollIntoView({ block: "center", behavior: "instant" }); const r = el.getBoundingClientRect();
         return { left: r.left + el.clientLeft + scrollX, top: r.top + el.clientTop + scrollY, width: el.clientWidth, height: el.clientHeight, scrollTop: el.scrollTop, maxScroll: el.scrollHeight - el.clientHeight, scrollHeight: el.scrollHeight }; })()`);
       if (!box) return { ok: false, error: `no element matches scroller=${o.scroller}` };
       if (box.width < 1 || box.height < 1) return { ok: false, error: "that box takes no room on the page" };
@@ -1200,7 +1208,7 @@ function realScreenshot(tabId, o) {
       const parts = [];
       try {
         for (const s of steps) {
-          await evalIn(`document.querySelector(${sel}).scrollTop = ${s.scroll}`);
+          await evalIn(`document.querySelector(${sel}).scrollTo({ top: ${s.scroll}, behavior: "instant" })`);
           await sleepMs(100);
           const actual = await evalIn(`document.querySelector(${sel}).scrollTop`);
           const offset = s.start - actual;
@@ -1210,7 +1218,7 @@ function realScreenshot(tabId, o) {
           parts.push(url("png", shot.data));
         }
       } finally {
-        await evalIn(`(() => { const el = document.querySelector(${sel}); if (el) el.scrollTop = ${box.scrollTop}; })()`).catch(() => {});
+        await evalIn(`(() => { const el = document.querySelector(${sel}); if (el) el.scrollTo({ top: ${box.scrollTop}, behavior: "instant" }); })()`).catch(() => {});
       }
       return { ...base, format: "png", ...(parts.length === 1 ? { dataUrl: parts[0] } : { parts }), region: { scroller: o.scroller, from: o.from, rows: end - o.from }, ...out(box.width, end - o.from), truncated: end < Math.min(box.scrollHeight, o.from + (o.rows ?? box.scrollHeight)) };
     }
@@ -1287,7 +1295,7 @@ function realScreenshot(tabId, o) {
       }
     } finally {
       await evalIn(SHOW_FIXED).catch(() => {});
-      if (!keepScroll) await evalIn(`window.scrollTo(${x0}, ${y0})`).catch(() => {});
+      if (!keepScroll) await evalIn(`window.scrollTo({ left: ${x0}, top: ${y0}, behavior: "instant" })`).catch(() => {});
     }
     const fmt = parts.length === 1 ? o.format : "png";
     const answer = { ...base, format: fmt, region: { ...region, width }, ...out(width, got), pageHeight: v.pageHeight, truncated: cut || got < region.height };
@@ -1468,7 +1476,14 @@ async function wake(tab) {
 
 /** In the page: fills the sign-in form (the visible password field and the user name field
  *  before it) and submits it. Nothing is returned but what was done. */
-function pageLogin(user, pass, submit) {
+function pageLogin(user, pass, submit, site) {
+  // The tab may have moved on since the login was asked for, or sent the sign-in to another site:
+  // the same rule as the helper's (logins.rs host_matches), looked at right before typing.
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(location.hostname) || /\.localhost$/i.test(location.hostname);
+  const bare = (h) => String(h).toLowerCase().replace(/^www\./, "");
+  const here = bare(local ? location.host : location.hostname);
+  const own = here === bare(site) || ["accounts.", "login.", "signin.", "auth.", "id.", "sso."].some((p) => here === p + bare(site));
+  if (!own || !(location.protocol === "https:" || local)) return { ok: false, elsewhere: true, error: "the sign-in moved to " + location.host + ", which this saved login is not for: nothing was typed there" };
   const visible = (e) => !!e && e.offsetParent !== null && !e.disabled && !e.readOnly;
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
   const put = (e, v) => {
@@ -1536,7 +1551,12 @@ async function inPage(tab, func, args, world, again = false, limitMs = 10000) {
     return { ok: false, error: msg };
   }
   if (result === "timeout") return { ok: false, timedOut: true, error: "the page did not answer; it may be frozen in the background. Use activate first." };
-  return result && result[0] ? result[0].result : { ok: false, error: "the page gave no answer" };
+  // A function that threw in the page comes back as null: nearly always a selector the page cannot read.
+  if (!result || !result[0] || result[0].result === null || result[0].result === undefined) {
+    const selector = (args || []).find((a) => typeof a === "string" && /[.#[\]>:=]/.test(a));
+    return { ok: false, error: "the page gave no answer" + (selector ? "; is this a valid CSS selector? " + selector.slice(0, 120) : "") };
+  }
+  return result[0].result;
 }
 
 function pageHistory(step) {
@@ -1566,6 +1586,11 @@ async function historyStep(tab, step) {
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => typeof obj[k] === "number").map((k) => [k, obj[k]]));
 const need = (cmd, ...keys) => {
   const missing = keys.filter((k) => cmd[k] === undefined || cmd[k] === "");
+  if (missing.length) throw new Error(cmd.op + " needs " + missing.map((k) => k + "=...").join(" "));
+};
+// Where an empty value means something: clearing a field, an option with no value.
+const needGiven = (cmd, ...keys) => {
+  const missing = keys.filter((k) => cmd[k] === undefined);
   if (missing.length) throw new Error(cmd.op + " needs " + missing.map((k) => k + "=...").join(" "));
 };
 
@@ -1680,7 +1705,7 @@ export function makeCtl(deps) {
           body += dec.decode();
         }
         if (!type && /[\x00-\x08\x0e-\x1f]/.test(body.slice(0, 1024))) return { ok: false, status: r.status, error: "not text (no content type, binary): open it, or download it" };
-        return { ok: r.ok, status: r.status, url: r.url, contentType: type, length: Math.min(body.length, max), truncated, text: body.slice(0, max) };
+        return { ok: r.ok, ...(r.ok ? {} : { error: "the site answered " + r.status }), status: r.status, url: r.url, contentType: type, length: Math.min(body.length, max), truncated, text: body.slice(0, max) };
       } catch (e) {
         return { ok: false, error: "could not fetch it: " + errText(e) };
       }
@@ -1947,7 +1972,8 @@ export function makeCtl(deps) {
         need(c, "text");
         return realText((await resolveTab(c.tab)).id, String(c.text), !!c.submit);
       }
-      need(c, "selector", "text");
+      need(c, "selector");
+      needGiven(c, "text");
       const t = await resolveTab(c.tab);
       if (c.real !== true) return inPage(t, pageType, [c.selector, String(c.text), !!c.submit]);
       const focused = await inPage(t, pageAct, ["focus", c.selector, null]);
@@ -1959,9 +1985,13 @@ export function makeCtl(deps) {
       const t = await resolveTab(c.tab);
       const times = Math.max(1, Math.min(100, Number(c.repeat) || 1));
       if (c.real !== true) {
+        // "Control+k" is one chord, not a key with that name.
+        const chord = String(c.key).length > 1 && String(c.key).includes("+") ? keyEvent(String(c.key)) : null;
+        if (chord && !chord.ok) return chord;
+        const key = chord ? { key: chord.event.key, modifiers: chord.event.modifiers || 0 } : String(c.key);
         let r;
         for (let i = 0; i < times; i++) {
-          r = await inPage(i ? await chrome.tabs.get(t.id) : t, pageAct, ["press", i ? null : c.selector || null, String(c.key)]);
+          r = await inPage(i ? await chrome.tabs.get(t.id) : t, pageAct, ["press", i ? null : c.selector || null, key]);
           if (!r || r.ok === false) return r;
         }
         return times > 1 ? { ...r, times } : r;
@@ -1990,14 +2020,14 @@ export function makeCtl(deps) {
       }
       if (r.none) return { ok: false, error: `no saved login for ${host}; the owner adds one in their own Gamblium, Settings > Agents` };
       const submit = c.submit !== false;
-      let done = await inPage(t, pageLogin, [r.username, r.password, submit]);
+      let done = await inPage(t, pageLogin, [r.username, r.password, submit, r.site]);
       // Sign-in in two steps (the name first, then the password on the next screen).
       if (done && done.ok && done.step === "username" && submit) {
         for (let i = 0; i < 16; i++) {
           await sleepMs(600);
           const has = await inPage(t, () => [...document.querySelectorAll("input[type=password]")].some((e) => e.offsetParent !== null), []).catch(() => false);
           if (has === true) {
-            done = await inPage(t, pageLogin, ["", r.password, true]);
+            done = await inPage(t, pageLogin, ["", r.password, true, r.site]);
             break;
           }
         }
@@ -2006,7 +2036,8 @@ export function makeCtl(deps) {
       return { ok: true, site: r.site, filled: done.step === "password" ? "user name and password" : "user name only (no password field appeared)", submitted: submit };
     },
     select: async (c) => {
-      need(c, "selector", "value");
+      need(c, "selector");
+      needGiven(c, "value");
       return inPage(await resolveTab(c.tab), pageAct, ["select", c.selector, String(c.value)]);
     },
     check: async (c) => {
@@ -2053,8 +2084,9 @@ export function makeCtl(deps) {
       const wantGone = c.gone === true;
       for (;;) {
         const found = await inPage(await chrome.tabs.get(t.id), pageHas, [c.selector || null, c.text === undefined ? null : String(c.text)]);
-        if (found && found.ok === false && found.needsPageAccess) return found;
-        if ((found === true) !== wantGone) return { ok: true, found: found === true };
+        if (found && found.ok === false && (found.needsPageAccess || found.badSelector)) return found;
+        // A page that gave no answer (moving on, frozen) says neither "there" nor "gone".
+        if (typeof found === "boolean" && found !== wantGone) return { ok: true, found: found === true };
         if (Date.now() >= end) return { ok: false, found: found === true, error: "timed out waiting for " + (c.selector || c.text) + (wantGone ? " to go away" : "") };
         await sleepMs(250);
       }
@@ -2090,7 +2122,8 @@ export function makeCtl(deps) {
       return inPage(await resolveTab(c.tab), pageTree, [filter, Math.max(1, Math.min(60, Number(c.depth) || 15)), c.ref ? String(c.ref) : null, Math.max(1000, Number(c.max) || 50000)]);
     },
     fill: async (c) => {
-      need(c, "selector", "value");
+      need(c, "selector");
+      needGiven(c, "value");
       return inPage(await resolveTab(c.tab), pageFill, [c.selector, c.value]);
     },
     drag: async (c) => {
@@ -2308,7 +2341,8 @@ export function makeCtl(deps) {
     },
     "cookie-set": async (c) => {
       if (!agentProfileOnly()) return { ok: false, error: "cookies are only available in the agent profile" };
-      need(c, "url", "name", "value");
+      need(c, "url", "name");
+      needGiven(c, "value");
       const set = await chrome.cookies.set({ url: String(c.url), name: String(c.name), value: String(c.value), ...(c.path ? { path: String(c.path) } : {}), ...(c.secure === true ? { secure: true } : {}), ...(c.httpOnly === true ? { httpOnly: true } : {}) });
       return set ? { ok: true, cookie: { name: set.name, domain: set.domain, path: set.path } } : { ok: false, error: "the browser refused that cookie" };
     },
@@ -2477,6 +2511,11 @@ export function makeCtl(deps) {
       const sel = refSelector(asked);
       if (!sel) return { ok: false, error: `ref=${asked} is not a ref: refs look like ref_12 and come from tree, find, elements or forms` };
       if (cmd.selector === undefined) cmd = { ...cmd, selector: sel };
+    }
+    if (cmd.tab !== undefined && typeof cmd.tab !== "number") {
+      const n = Number(cmd.tab);
+      if (!Number.isInteger(n) || String(cmd.tab).trim() === "") return { ok: false, error: `tab=${String(cmd.tab).slice(0, 40)} is not a tab id: ids are the numbers that tabs lists` };
+      cmd = { ...cmd, tab: n };
     }
     try {
       // Any id the tab ever had means the tab it is now.

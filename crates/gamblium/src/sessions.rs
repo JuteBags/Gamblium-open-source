@@ -264,11 +264,6 @@ fn prune_unused() {
     }
 }
 
-/// A running session shown in a window (not hidden for an agent).
-pub fn has_window(dir: &Path) -> bool {
-    pid_of(dir).is_some() && note(dir)["hidden"] != true
-}
-
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -904,7 +899,7 @@ pub fn installed_extensions(dir: &Path) -> Vec<String> {
     for ext in fs::read_dir(&root).into_iter().flatten().flatten() {
         // One folder per version; the last is the one in use.
         let mut versions: Vec<PathBuf> = fs::read_dir(ext.path()).into_iter().flatten().flatten().map(|v| v.path()).filter(|v| v.is_dir()).collect();
-        versions.sort();
+        versions.sort_by_key(|p| crate::pack::version_key(p));
         let Some(version) = versions.pop() else { continue };
         let Some(manifest) = fs::read_to_string(version.join("manifest.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
         let mut name = manifest["name"].as_str().unwrap_or("").to_owned();
@@ -1084,8 +1079,7 @@ fn launch_session(dir: &Path, hidden: bool, urls: &[String]) -> Result<bool, Str
 
 /// Waits until the started browser's extension takes commands, then sets it up for its work.
 fn wait_for_bridge(dir: &Path, hidden: bool) -> Result<BridgeInfo, String> {
-    #[allow(unused_mut)]
-    let mut n = note(dir);
+    let n = note(dir);
     let deadline = Instant::now() + Duration::from_secs(45);
     let bridge = loop {
         if let Some(b) = bridge_of(dir) {
@@ -1705,6 +1699,9 @@ pub fn command(args: &[String]) -> Result<Value, String> {
                         opened += 1;
                     }
                 }
+                // Asleep, as after a restart: all of them loading at once is what a clone of a
+                // big session did.
+                ask(&to, json!({ "op": "sleep-others" }));
             }
             Ok(json!({ "ok": true, "session": row(name, &dir), "from": source.name, "cookies": answer["cookies"], "tabs": opened }))
         }
@@ -1964,7 +1961,12 @@ pub fn command(args: &[String]) -> Result<Value, String> {
             // A running browser keeps the proxy it started with: start it again.
             if was != "stopped" {
                 stop(&dir);
-                start(&dir, was == "hidden")?;
+                // The way it ran: an agent's window comes back minimised, not in front of the person.
+                if !is_person(&dir) && n["window"] == true {
+                    start_for_agent(&dir)?;
+                } else {
+                    start(&dir, was == "hidden")?;
+                }
             }
             Ok(json!({ "ok": true, "session": row(name, &dir) }))
         }
@@ -2005,7 +2007,8 @@ pub fn command(args: &[String]) -> Result<Value, String> {
                     return Ok(json!({ "ok": true, "session": "default", "state": "window", "pid": pid }));
                 }
                 let me = std::env::current_exe().map_err(|e| e.to_string())?;
-                crate::launch::spawn_outliving(&me, &["launch".into(), "--user-data-dir".into(), own.to_string_lossy().into_owned()]).map_err(|e| e.to_string())?;
+                // The icon's own starter: `launch` alone came up without the person's theme and dark websites.
+                crate::launch::spawn_outliving(&me.with_file_name("gamblium-app.exe"), &["--main".to_owned()]).map_err(|e| e.to_string())?;
                 return Ok(json!({ "ok": true, "session": "default", "state": "starting" }));
             }
             let dir = existing(name)?;

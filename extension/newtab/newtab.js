@@ -524,7 +524,11 @@ $('openDash').addEventListener('click', () => openPage('ui/dashboard.html'));
 // then the one closed last. A click goes to an open one, or starts a closed one in its window.
 async function loadBrowsers() {
   const r = await send({ type: 'native', request: { type: 'named-sessions', args: ['list'] } });
-  if (!r || r.ok === false || !Array.isArray(r.sessions)) return fill('browsers', []);
+  if (!r || r.ok === false || !Array.isArray(r.sessions)) {
+    $('browsers-empty').textContent = 'The sessions could not be read.';
+    return fill('browsers', []);
+  }
+  $('browsers-empty').textContent = 'No sessions yet: make one in the Session manager.';
   const me = (await send({ type: 'native', request: { type: 'ping' } }))?.browserPid ?? null;
   const all = [];
   const d = r.default;

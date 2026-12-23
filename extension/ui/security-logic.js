@@ -275,7 +275,16 @@ export function verdict(rows) {
 
 const PORTS = {
   21: ['FTP file transfer', true], 22: ['SSH remote login', false], 23: ['Telnet remote login', true], 25: ['Mail (SMTP)', false],
-  53: ['DNS', false], 80: ['Website (HTTP)', false], 110: ['Mail (POP3)', false], 143: ['Mail (IMAP)', false], 443: ['Website (HTTPS)', false],
+  53: ['DNS', false], 80: ['Website (HTTP)', false], 110: ['Mail (POP3)', false], 81: ['Website (alternative port)', false],
+  111: ['Unix RPC port mapper', true], 135: ['Windows RPC', true], 139: ['Windows file sharing (NetBIOS)', true], 143: ['Mail (IMAP)', false],
+  389: ['LDAP directory', true], 465: ['Mail sending (SMTPS)', false], 587: ['Mail sending (SMTP)', false], 636: ['LDAP directory (TLS)', true],
+  993: ['Mail (IMAPS)', false], 995: ['Mail (POP3S)', false], 1080: ['SOCKS proxy', true], 1521: ['Oracle database', true], 1883: ['MQTT messages', true],
+  2049: ['NFS file sharing', true], 2181: ['ZooKeeper', true], 2375: ['Docker control, no sign-in', true], 2376: ['Docker control (TLS)', true],
+  3000: ['Website (development port)', false], 5000: ['Website (development port)', false], 5601: ['Kibana dashboard', true], 5672: ['RabbitMQ messages', true],
+  5984: ['CouchDB database', true], 7001: ['WebLogic server', true], 8000: ['Website (alternative port)', false], 8008: ['Website (alternative port)', false],
+  8081: ['Website (alternative port)', false], 8088: ['Website (alternative port)', false], 8888: ['Website (alternative port)', false], 9000: ['Website (alternative port)', false],
+  9090: ['Admin or metrics page', true], 9092: ['Kafka messages', true], 9300: ['Elasticsearch, between nodes', true], 9418: ['Git repositories', true],
+  10000: ['Webmin admin page', true], 15672: ['RabbitMQ admin page', true], 4443: ['Website (alternative HTTPS port)', false], 443: ['Website (HTTPS)', false],
   445: ['Windows file sharing', true], 1433: ['Microsoft SQL Server database', true], 3306: ['MySQL database', true], 3389: ['Remote Desktop', true],
   5432: ['PostgreSQL database', true], 5900: ['VNC remote screen', true], 6379: ['Redis database', true], 8080: ['Website (alternative port)', false],
   8443: ['Website (alternative HTTPS port)', false], 9200: ['Elasticsearch database', true], 11211: ['Memcached', true], 27017: ['MongoDB database', true],

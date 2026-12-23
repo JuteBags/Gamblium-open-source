@@ -88,8 +88,9 @@ export function readJwt(token, now = Date.now()) {
   } catch {
     return null;
   }
+  if (typeof payload !== 'object' || payload === null) return null;
   if (typeof header !== 'object' || header === null || !('alg' in header || 'typ' in header)) return null;
-  const when = (s) => (typeof s === 'number' ? new Date(s * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : null);
+  const when = (s) => (typeof s === 'number' && Math.abs(s) < 8.64e12 ? new Date(s * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC') : null);
   const warnings = [];
   const alg = String(header.alg ?? '');
   if (!alg || alg.toLowerCase() === 'none') warnings.push('alg is "none": a server that accepts this checks no signature at all');

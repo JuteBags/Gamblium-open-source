@@ -238,7 +238,7 @@
   const scrollPos = () => (scroller ? { x: scroller.scrollLeft, y: scroller.scrollTop } : { x: scrollX, y: scrollY });
   const origin = () => (scroller ? scroller.getBoundingClientRect() : { left: 0, top: 0 });
   const toContent = (cx, cy) => { const s = scrollPos(); const o = origin(); return { x: cx - o.left + s.x, y: cy - o.top + s.y }; };
-  const scrollBy = (dy) => (scroller ? scroller.scrollBy(0, dy) : window.scrollBy(0, dy));
+  const scrollBy = (dy) => (scroller || window).scrollBy({ top: dy, left: 0, behavior: 'instant' });
   const clientBox = () => { const b = boxOf(start, end); const s = scrollPos(); const o = origin(); return { x: b.x - s.x + o.left, y: b.y - s.y + o.top, w: b.w, h: b.h }; };
 
   function paint() {

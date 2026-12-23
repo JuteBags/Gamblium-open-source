@@ -491,7 +491,8 @@ function applyFind() {
     const fields = [...sec.querySelectorAll('.field')];
     let shown = 0;
     for (const f of fields) {
-      const hit = findMatches(`${title} ${f.textContent} ${[...f.querySelectorAll('[placeholder]')].map((i) => i.placeholder).join(' ')}`, query);
+      // A setting this Gamblium does not offer (hidden) does not keep its area up.
+      const hit = !f.hidden && findMatches(`${title} ${f.textContent} ${[...f.querySelectorAll('[placeholder]')].map((i) => i.placeholder).join(' ')}`, query);
       f.classList.toggle('nomatch', !hit);
       if (hit) shown += 1;
     }

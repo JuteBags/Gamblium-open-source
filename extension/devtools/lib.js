@@ -82,7 +82,8 @@ export function parseJwt(token) {
   if (String(header.alg).toLowerCase() === "none") warnings.push("alg is “none”: the token is unsigned");
   if (typeof payload.exp === "number") {
     const when = new Date(payload.exp * 1000);
-    warnings.push(payload.exp * 1000 < Date.now() ? `expired ${when.toISOString()}` : `expires ${when.toISOString()}`);
+    const said = Number.isNaN(when.getTime()) ? "at a date that cannot be read" : when.toISOString(); // toISOString throws on it
+    warnings.push(payload.exp * 1000 < Date.now() ? `expired ${said}` : `expires ${said}`);
   }
   return { header, payload, warnings };
 }
@@ -125,11 +126,12 @@ const SECURITY_HEADERS = [
  *  is held to more than an image or a script. */
 export function headerFindings(headers, mime = "") {
   const have = new Set((headers || []).map((h) => String(h.name || "").toLowerCase()));
+  const framed = (headers || []).some((h) => /^content-security-policy$/i.test(h.name || "") && /(^|;)\s*frame-ancestors\b/i.test(h.value || ""));
   const isDoc = /html/i.test(mime) || mime === "";
   const out = [];
   for (const [name, note] of SECURITY_HEADERS) {
     if (have.has(name)) continue;
-    if (name === "x-frame-options" && have.has("content-security-policy")) continue; // CSP may carry frame-ancestors
+    if (name === "x-frame-options" && framed) continue; // the CSP says who may frame it
     if (!isDoc && name !== "strict-transport-security") continue; // only HSTS matters for sub-resources
     out.push(note);
   }
@@ -231,9 +233,11 @@ const INFO_LEAKS = [
   [/\bStack ?Trace\b|\bat [\w.$]+\([\w.]+:\d+\)/i, "a stack trace"],
   [/\bFatal error\b:.*on line \d+|Warning:.*on line \d+/i, "a PHP error with a file path"],
   [/Traceback \(most recent call last\)/i, "a Python traceback"],
-  [/Whoops, looks like something went wrong|Symfony\\Component|Laravel/i, "a framework debug page"],
+  [/Whoops, looks like something went wrong|Symfony\\Component|Illuminate\\/i, "a framework debug page"],
   [/\bException\b.*\bat line \d+|System\.\w+Exception/i, "a .NET/Java exception"],
-  [/\b(?:10|172|192)\.(?:\d{1,3})\.(?:\d{1,3})\.(?:\d{1,3})\b/, "an internal IP address"],
+  // The private ranges only (172.217.x.x is Google, and "10.15.7.3" alone could be a version, but
+  // an address in 10/8 looks the same).
+  [/(?<![\d.])(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}(?![\d.])/, "an internal IP address"],
 ];
 
 /** SQL errors and server internals leaked in a response body. [{ kind, note }]. Detection only:
@@ -415,7 +419,7 @@ export function mergeIssues(store, issues) {
   for (const iss of issues) {
     const cur = store[iss.fingerprint];
     if (cur) {
-      if (!cur.evidence.includes(iss.reqId)) cur.evidence.push(iss.reqId);
+      if (iss.reqId != null && !cur.evidence.includes(iss.reqId)) cur.evidence.push(iss.reqId);
       if (iss.tier === "confirmed") cur.tier = "confirmed";
     } else {
       store[iss.fingerprint] = { ...iss, evidence: iss.reqId == null ? [] : [iss.reqId] };
@@ -460,6 +464,24 @@ export function reportMarkdown(store, meta = {}) {
   return lines.join("\n");
 }
 
+/** Form encoding to text. A stray % (which a site may well send) is left as it is. */
+export function formDecode(s) {
+  const plain = String(s ?? "").replace(/\+/g, " ");
+  try {
+    return decodeURIComponent(plain);
+  } catch {
+    return plain;
+  }
+}
+
+/** "a=1&b" -> [{name, value}], still encoded as HAR has them. A key without "=" has no value. */
+export function formParams(body) {
+  return String(body || "").split("&").filter(Boolean).map((kv) => {
+    const i = kv.indexOf("=");
+    return i < 0 ? { name: formDecode(kv), value: "" } : { name: formDecode(kv.slice(0, i)), value: kv.slice(i + 1) };
+  });
+}
+
 /** Form/query pairs of a request, each tagged where it came from, for the editable field table
  *  and the id hints. */
 export function requestPairs(entry) {
@@ -468,7 +490,7 @@ export function requestPairs(entry) {
   for (const p of req.queryString || []) out.push({ name: p.name, value: p.value, where: "query" });
   const pd = req.postData;
   if (pd && Array.isArray(pd.params)) {
-    for (const p of pd.params) out.push({ name: p.name, value: decodeURIComponent((p.value || "").replace(/\+/g, " ")), where: "body" });
+    for (const p of pd.params) out.push({ name: p.name, value: formDecode(p.value), where: "body" });
   }
   return out;
 }

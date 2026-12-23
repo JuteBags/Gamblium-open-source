@@ -70,6 +70,7 @@ async function openBytes(b, fileName, changed = null) {
     sizes = Array.from({ length: v.page_count() }, (_, i) => Array.from(v.page_size(i)).join(','));
     version++;
     wordCache.clear();
+    clearHits(); // their places were the old file's
     $('start').hidden = true;
     $('docName').textContent = name;
     document.title = `${name} · Gamblium`;
@@ -162,7 +163,7 @@ async function draftDo(mode, fn) {
 }
 let draftTimer = null;
 function saveDraftSoon() {
-  if (!sourceKey) return;
+  if (!sourceKey || chrome.extension?.inIncognitoContext) return; // nothing of a private window is kept
   clearTimeout(draftTimer);
   draftTimer = setTimeout(() => {
     const key = sourceKey;
@@ -450,8 +451,9 @@ function formLayer(page, i) {
     const box = { left: `${Math.min(a.x, b.x)}px`, top: `${Math.min(a.y, b.y)}px`, width: `${Math.abs(b.x - a.x)}px`, height: `${Math.abs(b.y - a.y)}px` };
     let input;
     if (f.kind === 'check') {
-      input = el('input', { type: 'checkbox', checked: f.value && f.value !== 'Off', title: f.name });
-      input.addEventListener('change', () => edit((bb) => eng.fill_field(bb, f.name, input.checked ? 'on' : 'off'), null, [i]));
+      const same = fields().filter((x) => x.kind === 'check' && x.name === f.name && x.on !== f.on).length + 1; // boxes sharing one name, each with its own value
+      input = el('input', { type: f.radio ? 'radio' : 'checkbox', checked: f.radio || same > 1 ? f.value === f.on : !!f.value && f.value !== 'Off', title: f.name });
+      input.addEventListener('change', () => edit((bb) => eng.fill_field(bb, f.name, input.checked ? (f.radio || same > 1 ? f.on : 'on') : 'off'), null, [i]));
     } else if (f.kind === 'choice' && f.options.length) {
       input = el('select', { title: f.name }, f.options.map((o) => el('option', { value: o, textContent: o, selected: o === f.value })));
       input.addEventListener('change', () => edit((bb) => eng.fill_field(bb, f.name, input.value), null, [i]));
@@ -565,10 +567,10 @@ function runSearch(q) {
     for (let i = 0; i < viewer.page_count(); i++) {
       const words = wordsOf(i);
       // The page's text with each character's word, so a match maps back to boxes.
-      let text = '';
+      // Counted as the search counts (after lowercasing, which can lengthen a word).
+      let hay = '';
       const owner = [];
-      words.forEach((w, k) => { for (const _ of w[0]) owner.push(k); text += w[0]; owner.push(-1); text += ' '; });
-      const hay = text.toLowerCase();
+      words.forEach((w, k) => { const t = w[0].toLowerCase(); for (let j = 0; j < t.length; j++) owner.push(k); owner.push(-1); hay += `${t} `; });
       for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
         const ks = [...new Set(owner.slice(at, at + needle.length).filter((k) => k >= 0))];
         const ws = ks.map((k) => words[k]);
@@ -599,10 +601,18 @@ function showHit() {
   const page = $('pages').children[h.page];
   if (page) $('stage').scrollTo({ top: page.offsetTop + h.box[1] * zoom - $('stage').clientHeight / 3, behavior: 'smooth' });
 }
+function clearHits() {
+  if (!hits.length) return;
+  hits = [];
+  hitAt = -1;
+  $('findCount').textContent = '';
+  document.querySelectorAll('.hit').forEach((h) => h.remove());
+}
 let findTimer = null;
 $('find').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(() => runSearch($('find').value), 180); });
 $('find').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || !hits.length) return;
+  if (e.key !== 'Enter') return;
+  if (!hits.length) { clearTimeout(findTimer); return runSearch($('find').value); } // also after an edit
   hitAt = (hitAt + (e.shiftKey ? hits.length - 1 : 1)) % hits.length;
   showHit();
 });
@@ -1129,7 +1139,13 @@ const setZoom = (z) => { fitWidth = false; zoom = Math.min(4, Math.max(0.25, z))
 $('zoomIn').onclick = () => setZoom(zoom * 1.2);
 $('zoomOut').onclick = () => setZoom(zoom / 1.2);
 $('zoomLabel').onclick = () => { fitWidth = true; layout(); };
-addEventListener('resize', () => { if (viewer && fitWidth) layout(); });
+addEventListener('resize', () => {
+  if (!viewer || !fitWidth) return;
+  const i = current(); // the page being read stays the page being read
+  layout();
+  const p = $('pages').children[i];
+  if (p && i > 0) $('stage').scrollTo({ top: p.offsetTop - 20, behavior: 'instant' });
+});
 
 // ---------------------------------------------------------------- where a click lands in PDF points
 
@@ -1179,6 +1195,7 @@ function wirePage(page, i) {
       g.strokeRect(start.x, start.y, p.x - start.x, p.y - start.y);
     }
   });
+  page.addEventListener('pointercancel', () => { start = null; path = []; ink.getContext('2d').clearRect(0, 0, ink.width, ink.height); });
   page.addEventListener('pointerup', (e) => {
     if (!start) return;
     const end = at(e);
@@ -1351,6 +1368,7 @@ async function imagesToPdf(files) {
   return out;
 }
 
+let replaceSaid = 0;
 async function takeFiles(files, purpose) {
   const pdfs = files.filter((f) => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name));
   const imgs = files.filter((f) => f.type.startsWith('image/'));
@@ -1370,9 +1388,20 @@ async function takeFiles(files, purpose) {
     for (const f of pdfs) { const b = await readFile(f); next = next ? eng.merge(next, b) : b; }
     if (imgs.length) { const add = await imagesToPdf(imgs); next = next ? eng.merge(next, add) : add; }
     if (!next) return;
+    // Changes not downloaded would go: said once, done when chosen again.
+    if (edited && bytes && lastSaved !== bytes && Date.now() - replaceSaid > 15000) {
+      replaceSaid = Date.now();
+      return toast('This PDF has changes you have not downloaded. Download it first, or open the other one again to replace it.', true);
+    }
+    const before = bytes;
+    await openBytes(next, pdfs.length === 1 && !imgs.length ? pdfs[0].name : 'combined.pdf');
+    if (bytes === before) return; // it did not open: what was here stays, with its undo
+    // Another document: its changes are not a draft of the address this tab was opened with.
+    clearTimeout(draftTimer);
+    sourceKey = null;
+    keepAwakeIfNoSource();
     undo.length = 0; redo.length = 0;
     edited = pdfs.length !== 1 || imgs.length > 0;
-    await openBytes(next, pdfs.length === 1 && !imgs.length ? pdfs[0].name : 'combined.pdf');
     sync();
     if (edited) toast(`Made one PDF from ${pdfs.length + imgs.length} file(s)`);
   } catch (e) {
@@ -1508,6 +1537,7 @@ $('redo').onclick = async () => { if (!redo.length) return; const e = redo.pop()
 $('download').onclick = () => {
   if (!bytes) return;
   saveAs(bytes, edited ? name.replace(/(\.pdf)?$/i, ' (edited).pdf') : name);
+  clearTimeout(draftTimer); // a draft about to be written would come back next time
   if (sourceKey) draftDo('readwrite', (st) => st.delete(sourceKey)).catch(() => {});
 };
 $('print').onclick = async () => {
@@ -1572,7 +1602,10 @@ async function readLocalPdf(fileUrl) {
 async function readSitePdf(url) {
   const r = await fetch(url, { credentials: 'include' });
   if (!r.ok) throw new Error(`the site answered ${r.status}`);
-  return { bytes: new Uint8Array(await r.arrayBuffer()), fileName: decodeURIComponent(new URL(url).pathname.split('/').pop() || '') || 'document.pdf' };
+  const last = new URL(url).pathname.split('/').pop() || '';
+  let fileName = last;
+  try { fileName = decodeURIComponent(last); } catch { /* "100%.pdf": the name as it stands */ }
+  return { bytes: new Uint8Array(await r.arrayBuffer()), fileName: fileName || 'document.pdf' };
 }
 
 if (embedded) {

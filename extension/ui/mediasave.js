@@ -128,7 +128,8 @@ $('choose').addEventListener('submit', async (e) => {
 function fail(text, canRetry) {
   clearTimeout(slowTimer);
   $('failLine').textContent = text;
-  $('again').hidden = !canRetry;
+  // A protected video is refused every time: no Try again for it.
+  $('again').hidden = !canRetry || /\bDRM\b/.test(text);
   show('fail');
   $('failClose').focus();
 }

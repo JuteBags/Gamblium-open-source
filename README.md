@@ -48,7 +48,7 @@ chat sites can be woken on a schedule instead, with a per-site slider from 0 K (
 
 ## Install
 
-1. Download **`Gamblium-Setup-1.0.0.exe`** from the
+1. Download **`Gamblium-Setup-<version>.exe`** from the
    [latest release](https://github.com/JuteBags/Gamblium-open-source/releases/latest).
 2. Run it. It installs for your Windows user only (no admin rights) and the browser is inside;
    there is nothing else to install.
@@ -79,7 +79,10 @@ checksum, and shows **Restart to update** in its menu; your windows and tabs com
   never longer than a day, and deleted the moment the file is whole.
 - **Torrents and magnet links** in the same downloader (librqbit), with web seeds. Magnet links
   anywhere in Windows open in Gamblium.
-- Big files are handed over from the browser automatically; one Downloads page for all of it.
+- Every download in the browser goes through it; one Downloads page for all of it.
+- **Save a video or its sound**: right-click a video > *Download video...* (yt-dlp and a small
+  ffmpeg are in the installer). DRM-protected video is refused.
+- Uses the browser's **proxy or VPN**; torrents, which cannot, are refused while one is on.
 
 ![Torrent view](docs/design/torrent-view-dark.png)
 
@@ -90,7 +93,6 @@ checksum, and shows **Restart to update** in its menu; your windows and tabs com
 - Sessions run **hidden** (no window) and **lean**: a page loads, the agent acts, the page freezes
   again. An 8-site agent job peaked at ~715 MB and idled at 0.2 % of one core.
 - **Full-page screenshots of any length** (a 54,000 px article in ~4 s), stitched by the helper.
-- **Sessions pack themselves** when closed: ~0.1 MB each instead of 20–100 MB, logins kept.
 - **Honest about bot walls**: a Cloudflare or captcha check is recognised and reported, never
   evaded. A person opens the session in a window and passes it.
 - **Agents ask before changing settings**, like Windows UAC: always, for 30 min, for a few hours,
@@ -104,6 +106,15 @@ checksum, and shows **Restart to update** in its menu; your windows and tabs com
   anything" defaults.
 
 ![Security checkup](docs/design/security-checkup.png)
+
+### Everyday tools
+- **Gamblium PDF**: read, edit text in place, sign, fill forms, redact for good, merge, reorder and
+  lock PDFs. Nothing leaves the computer.
+- **Text from a picture**: right-click an image to read or copy its words, with Windows' own reader.
+- **Macros**: record steps on a page and replay them, also on a schedule.
+- **Watch a page**, or one part of it, and be told when it changes.
+- **Phone drop**: scan a code to pass files, links and text between phone and computer, encrypted.
+- **Volume and CPU limits per site**, split view, a pop-out player and synced lyrics.
 
 ### Private and quiet
 - Telemetry, P3A, usage stats and Web Discovery **off**, checked with a 10-minute network log.
@@ -163,6 +174,8 @@ of Brave by itself.
 |---|---|
 | `crates/gamblium` | Launcher, native helper, installer, rebrander, updater, agent bridge, session packer, pen-test tools |
 | `crates/gamblium-dl` | The downloader: HTTP(S) with adaptive connections and mirrors, torrents and magnets |
+| `crates/gamblium-lyrics` | The synced lyrics strip |
+| `crates/gamblium-pdf` | The PDF engine, built for WebAssembly |
 | `extension/` | The companion extension: freezing, sleeping, Tabs and memory, New Tab, Sessions, Downloads, Settings, the agent commands |
 | `tools/rebrand/` | Puts Gamblium's mark and name into the private copy of Brave |
 | `presets/` | Debloat, new-profile and theme presets |
@@ -182,6 +195,9 @@ Gamblium exists because of other people's work:
   **[ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium)**, which shaped
   the idea of a lean, quiet browser and were measured as alternative bases.
 - **[librqbit](https://github.com/ikatson/rqbit)** (Apache-2.0), the torrent engine.
+- **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (Unlicense), **[FFmpeg](https://ffmpeg.org)** (LGPL-2.1
+  or later build) and **[QuickJS-NG](https://github.com/quickjs-ng/quickjs)** (MIT), for saving video.
+- **[hayro](https://github.com/LaurenzV/hayro)** and **[lopdf](https://github.com/J-F-Liu/lopdf)**, under the PDF engine.
 - **[aria2](https://aria2.github.io)** (GPL-2.0), used as a yardstick in download benchmarks.
 - **[Simple Icons](https://simpleicons.org)** (CC0 1.0): the outlines of the site marks on the new
   tab page and the welcome page (`extension/site-icons.js`). The marks themselves are trademarks of

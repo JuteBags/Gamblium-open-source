@@ -1351,8 +1351,14 @@ pub fn live_bridges() -> Vec<BridgeInfo> {
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
         match serde_json::from_str::<BridgeInfo>(&text) {
             Ok(info) if procs::is_running(info.host_pid) => out.push(info),
-            _ => {
+            Ok(_) => {
                 let _ = std::fs::remove_file(&path);
+            }
+            // Unreadable: perhaps being written this moment, so only an old one goes.
+            Err(_) => {
+                if std::fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs() > 60) {
+                    let _ = std::fs::remove_file(&path);
+                }
             }
         }
     }
@@ -1370,7 +1376,8 @@ pub fn pick_bridge(mut bridges: Vec<BridgeInfo>, which: Option<&str>) -> Result<
         bridges.retain(|b| {
             let dir = b.user_data_dir.as_deref().unwrap_or("").to_ascii_lowercase();
             match w.as_str() {
-                "main" => b.user_data_dir.is_none(),
+                // Gamblium's own profile is always started with its folder given.
+                "main" => b.user_data_dir.is_none() || dir.replace('/', "\\").trim_end_matches('\\').ends_with(r"\gamblium\user data"),
                 "agent" => dir.ends_with("agent-profile"),
                 _ => b.browser_pid.map(|p| p.to_string()) == Some(w.clone()) || (!dir.is_empty() && dir.contains(&w)),
             }

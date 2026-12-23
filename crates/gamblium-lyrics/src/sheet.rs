@@ -209,7 +209,7 @@ impl Renderer {
         let row_h = if kind == Kind::Menu { 32.0 } else { 34.0 } * s;
         let label_x = if kind == Kind::Menu { x0 + 10.0 * s + 16.0 * s + 11.0 * s } else { x0 + 2.0 * s };
         let ctl_right = x0 + inner - if kind == Kind::Menu { 4.0 } else { 0.0 } * s;
-        let mut row = |pm: &mut Pixmap, texts: &mut Vec<Text>, y: &mut f32, icon: &str, label: &str| -> f32 {
+        let row = |pm: &mut Pixmap, texts: &mut Vec<Text>, y: &mut f32, icon: &str, label: &str| -> f32 {
             let cy = *y + row_h / 2.0;
             if kind == Kind::Menu && !icon.is_empty() {
                 icons::draw(pm, icon, x0 + 10.0 * s + 8.0 * s, cy, 16.0 * s, MUTED, 1.0);

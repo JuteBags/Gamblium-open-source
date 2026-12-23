@@ -86,7 +86,7 @@
     <h2>Your signature</h2>
     <div class="seg" id="signMode"><button type="button" data-m="draw" aria-pressed="true">Draw</button><button type="button" data-m="type" aria-pressed="false">Type</button></div>
     <canvas id="signPad" width="560" height="180"></canvas>
-    <input id="signName" placeholder="Type your name" hidden autocomplete="name">
+    <input id="signName" placeholder="Type your name" aria-label="Your name, as the signature" hidden autocomplete="name">
     <div class="dlgacts"><button type="button" id="signClear" class="quiet">Clear</button><span class="grow"></span><button value="cancel" class="quiet">Cancel</button><button value="ok" id="signOk" class="primary">Place it</button></div>
   </form>
 </dialog>
@@ -117,7 +117,7 @@
     <h2>Watermark every page</h2>
     <label>Text <input id="wmText" value="CONFIDENTIAL" maxlength="40"></label>
     <label>See-through <input id="wmAlpha" type="range" min="5" max="60" value="18"></label>
-    <div class="swatches" id="wmColour"><button type="button" data-c="0.80,0.12,0.12" aria-pressed="true" style="--c:#cc1f1f"></button><button type="button" data-c="0.12,0.30,0.70" aria-pressed="false" style="--c:#1f4db3"></button><button type="button" data-c="0.35,0.35,0.38" aria-pressed="false" style="--c:#595961"></button></div>
+    <div class="swatches" id="wmColour"><button type="button" data-c="0.80,0.12,0.12" aria-label="Red" title="Red" aria-pressed="true" style="--c:#cc1f1f"></button><button type="button" data-c="0.12,0.30,0.70" aria-label="Blue" title="Blue" aria-pressed="false" style="--c:#1f4db3"></button><button type="button" data-c="0.35,0.35,0.38" aria-label="Grey" title="Grey" aria-pressed="false" style="--c:#595961"></button></div>
     <div class="dlgacts"><span class="grow"></span><button value="cancel" class="quiet">Cancel</button><button value="ok" class="primary">Add watermark</button></div>
   </form>
 </dialog>

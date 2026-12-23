@@ -295,17 +295,14 @@ fn resources_mut(doc: &mut Document, page: ObjectId) -> Result<&mut lopdf::Dicti
 
 /// Adds a named entry to one category of the page's resources (Font, XObject, ExtGState).
 fn add_resource(doc: &mut Document, page: ObjectId, category: &str, name: &str, value: Object) -> Result<(), JsError> {
-    let res = resources_mut(doc, page)?;
-    let mut cat = match res.get(category.as_bytes()) {
-        Ok(Object::Dictionary(d)) => d.clone(),
+    // A category given by reference is copied in, so it can be changed for this page only.
+    let current = resources_mut(doc, page)?.get(category.as_bytes()).cloned().unwrap_or(Object::Null);
+    let mut cat = match textedit::resolve(doc, &current) {
+        Object::Dictionary(d) => d.clone(),
         _ => lopdf::Dictionary::new(),
     };
-    // A category given by reference is copied in, so it can be changed for this page only.
-    if let Ok(Object::Reference(_)) = res.get(category.as_bytes()) {
-        cat = lopdf::Dictionary::new();
-    }
     cat.set(name, value);
-    res.set(category, Object::Dictionary(cat));
+    resources_mut(doc, page)?.set(category, Object::Dictionary(cat));
     Ok(())
 }
 
@@ -314,13 +311,16 @@ fn add_resource(doc: &mut Document, page: ObjectId, category: &str, name: &str, 
 fn append_content(doc: &mut Document, page: ObjectId, ops: String) -> Result<(), JsError> {
     let before = doc.add_object(Stream::new(dictionary! {}, b"q\n".to_vec()));
     let after = doc.add_object(Stream::new(dictionary! {}, format!("\nQ\nq\n{ops}\nQ\n").into_bytes()));
-    let d = doc.get_dictionary_mut(page).map_err(|e| JsError::new(&e.to_string()))?;
     let mut list: Vec<Object> = vec![Object::Reference(before)];
-    match d.get(b"Contents") {
-        Ok(Object::Array(a)) => list.extend(a.iter().cloned()),
-        Ok(o) => list.push(o.clone()),
-        Err(_) => {}
+    if let Ok(held) = doc.get_dictionary(page).and_then(|d| d.get(b"Contents")) {
+        // The list of streams may itself be an object of the file: its members go in, not it.
+        match textedit::resolve(doc, held) {
+            Object::Array(a) => list.extend(a.iter().cloned()),
+            Object::Stream(_) => list.push(held.clone()),
+            _ => {}
+        }
     }
+    let d = doc.get_dictionary_mut(page).map_err(|e| JsError::new(&e.to_string()))?;
     list.push(Object::Reference(after));
     d.set("Contents", list);
     Ok(())
@@ -332,22 +332,129 @@ fn page_at(doc: &Document, index: u32) -> Result<ObjectId, JsError> {
 
 /// The page's box as stored: [x0, y0, x1, y1].
 fn media_box(doc: &Document, page: ObjectId) -> [f32; 4] {
-    let mb = doc.get_dictionary(page).ok().and_then(|d| d.get(b"CropBox").or_else(|_| d.get(b"MediaBox")).ok()).and_then(|o| o.as_array().ok());
-    let num = |o: &Object| o.as_float().or_else(|_| o.as_i64().map(|i| i as f32)).unwrap_or(0.0);
-    match mb {
-        Some(a) if a.len() == 4 => [num(&a[0]), num(&a[1]), num(&a[2]), num(&a[3])],
+    let held = doc.get_dictionary(page).ok().and_then(|d| d.get(b"CropBox").or_else(|_| d.get(b"MediaBox")).ok()).map(|o| textedit::resolve(doc, o));
+    match held {
+        Some(Object::Array(a)) if a.len() == 4 => {
+            let n: Vec<f32> = a.iter().map(|o| num(textedit::resolve(doc, o)) as f32).collect();
+            [n[0].min(n[2]), n[1].min(n[3]), n[0].max(n[2]), n[1].max(n[3])]
+        }
         _ => [0.0, 0.0, 612.0, 792.0],
     }
 }
 
-/// Text for a Helvetica string: only what WinAnsi can show, brackets escaped.
+/// Text for a string in a standard font (WinAnsi): its accented letters and signs as octal
+/// codes, brackets escaped, "?" only for what those fonts cannot show.
 fn pdf_text(t: &str) -> String {
-    t.chars()
-        .map(|c| if (' '..='~').contains(&c) { c } else { '?' })
-        .collect::<String>()
-        .replace('\\', "\\\\")
-        .replace('(', "\\(")
-        .replace(')', "\\)")
+    let mut out = String::with_capacity(t.len());
+    for c in t.chars() {
+        match c {
+            '\\' | '(' | ')' => {
+                out.push('\\');
+                out.push(c);
+            }
+            ' '..='~' => out.push(c),
+            _ => match textedit::win_ansi_code(c) {
+                Some(b) => out.push_str(&format!("\\{b:03o}")),
+                None => out.push('?'),
+            },
+        }
+    }
+    out
+}
+
+/// A text string of the file (a form value, a field's name) as text: UTF-16 or UTF-8 with their
+/// marks, UTF-8 without one (older versions of Gamblium wrote it so), else one byte a letter.
+fn text_string(b: &[u8]) -> String {
+    if let Some(rest) = b.strip_prefix(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = rest.chunks_exact(2).map(|p| u16::from_be_bytes([p[0], p[1]])).collect();
+        return String::from_utf16_lossy(&units);
+    }
+    let b = b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b);
+    match std::str::from_utf8(b) {
+        Ok(t) => t.to_owned(),
+        Err(_) => b.iter().map(|x| textedit::win_ansi(*x as u32).unwrap_or(*x as char)).collect(),
+    }
+}
+
+/// Text as a text string of the file: plain for ASCII, else UTF-16 with its mark.
+fn to_text_string(t: &str) -> Object {
+    if t.is_ascii() {
+        return Object::string_literal(t);
+    }
+    let mut b = vec![0xFE, 0xFF];
+    b.extend(t.encode_utf16().flat_map(u16::to_be_bytes));
+    Object::String(b, lopdf::StringFormat::Hexadecimal)
+}
+
+/// The annotations of a page (links, comments, form fields), wherever the file keeps their list.
+fn page_annots(doc: &Document, page: ObjectId) -> Vec<ObjectId> {
+    match doc.get_dictionary(page).ok().and_then(|d| d.get(b"Annots").ok()).map(|o| textedit::resolve(doc, o)) {
+        Some(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Form fields whose boxes are gone leave the form too (their values are text).
+fn drop_widgets(doc: &mut Document, gone: &std::collections::HashSet<ObjectId>) {
+    if gone.is_empty() {
+        return;
+    }
+    let ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
+    for id in ids {
+        if let Ok(d) = doc.get_dictionary_mut(id) {
+            for key in [&b"Fields"[..], b"Kids"] {
+                if let Ok(Object::Array(a)) = d.get_mut(key) {
+                    a.retain(|o| o.as_reference().map(|r| !gone.contains(&r)).unwrap_or(true));
+                }
+            }
+            // A form written inside the catalog, not as an object of its own.
+            if let Ok(Object::Dictionary(form)) = d.get_mut(b"AcroForm") {
+                if let Ok(Object::Array(a)) = form.get_mut(b"Fields") {
+                    a.retain(|o| o.as_reference().map(|r| !gone.contains(&r)).unwrap_or(true));
+                }
+            }
+            // A field whose widgets were all removed keeps no value: the value can sit on the
+            // parent field, not on the widget (review 2, 2.3).
+            let emptied = matches!(d.get(b"Kids"), Ok(Object::Array(a)) if a.is_empty());
+            if emptied && (d.has(b"T") || d.has(b"FT")) {
+                d.remove(b"V");
+                d.remove(b"DV");
+            }
+        }
+    }
+}
+
+/// An XFA form's own copy of the field data: it would show the old values, or repeat hidden ones.
+fn drop_xfa(doc: &mut Document) {
+    let Ok(root) = doc.trailer.get(b"Root").and_then(Object::as_reference) else { return };
+    match doc.get_dictionary(root).ok().and_then(|c| c.get(b"AcroForm").ok().cloned()) {
+        Some(Object::Reference(f)) => {
+            if let Ok(d) = doc.get_dictionary_mut(f) {
+                d.remove(b"XFA");
+            }
+        }
+        Some(Object::Dictionary(_)) => {
+            if let Ok(Object::Dictionary(d)) = doc.get_dictionary_mut(root).and_then(|c| c.get_mut(b"AcroForm")) {
+                d.remove(b"XFA");
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Keeps only these pages, in this order. The others leave the file itself, not only the page
+/// list: a bookmark or a form field pointing at one would otherwise keep all of it inside.
+fn keep_pages(doc: &mut Document, order: &[ObjectId]) -> Result<(), JsError> {
+    let out: Vec<ObjectId> = page_ids(doc).into_iter().filter(|id| !order.contains(id)).collect();
+    let kept: std::collections::HashSet<ObjectId> = order.iter().flat_map(|p| page_annots(doc, *p)).collect();
+    let gone: std::collections::HashSet<ObjectId> = out.iter().flat_map(|p| page_annots(doc, *p)).filter(|a| !kept.contains(a)).collect();
+    set_page_order(doc, order)?;
+    drop_widgets(doc, &gone);
+    for id in out.iter().chain(gone.iter()) {
+        doc.objects.remove(id);
+    }
+    doc.prune_objects();
+    Ok(())
 }
 
 fn helvetica(doc: &mut Document, page: ObjectId, bold: bool) -> Result<&'static str, JsError> {
@@ -390,8 +497,7 @@ pub fn delete_pages(bytes: &[u8], indices: Vec<u32>) -> Result<Vec<u8>, JsError>
     if keep.is_empty() {
         return Err(JsError::new("a PDF needs at least one page"));
     }
-    set_page_order(&mut doc, &keep)?;
-    doc.prune_objects();
+    keep_pages(&mut doc, &keep)?;
     save(&mut doc)
 }
 
@@ -404,8 +510,7 @@ pub fn reorder_pages(bytes: &[u8], order: Vec<u32>) -> Result<Vec<u8>, JsError> 
     if new.is_empty() {
         return Err(JsError::new("no pages in that order"));
     }
-    set_page_order(&mut doc, &new)?;
-    doc.prune_objects();
+    keep_pages(&mut doc, &new)?;
     save(&mut doc)
 }
 
@@ -420,6 +525,27 @@ pub fn rotate_pages(bytes: &[u8], indices: Vec<u32>, degrees: i32) -> Result<Vec
         }
     }
     save(&mut doc)
+}
+
+/// The second file's form fields join the first file's form, so they stay fillable.
+fn merge_forms(first: &mut Document, second: &Document) {
+    let form = |d: &Document| d.catalog().ok().and_then(|c| c.get(b"AcroForm").ok()).and_then(|o| textedit::resolve(d, o).as_dict().ok().cloned());
+    let fields = |d: &Document, f: &lopdf::Dictionary| match f.get(b"Fields").map(|o| textedit::resolve(d, o)) {
+        Ok(Object::Array(a)) => a.clone(),
+        _ => Vec::new(),
+    };
+    let Some(theirs) = form(second) else { return };
+    let mut out = form(first);
+    let mut all = out.as_ref().map(|f| fields(first, f)).unwrap_or_default();
+    all.extend(fields(second, &theirs));
+    let mut merged = out.take().unwrap_or(theirs);
+    merged.remove(b"XFA"); // it describes one of the two files only
+    merged.set("Fields", all);
+    if let Ok(root) = first.trailer.get(b"Root").and_then(Object::as_reference) {
+        if let Ok(cat) = first.get_dictionary_mut(root) {
+            cat.set("AcroForm", merged);
+        }
+    }
 }
 
 /// Appends the pages of `b` after those of `a`.
@@ -439,6 +565,7 @@ pub fn merge(a: &[u8], b: &[u8]) -> Result<Vec<u8>, JsError> {
         first.objects.insert(*id, obj.clone());
     }
     first.max_id = first.max_id.max(second.max_id);
+    merge_forms(&mut first, &second);
     order.extend(second_pages);
     set_page_order(&mut first, &order)?;
     first.prune_objects();
@@ -462,7 +589,7 @@ pub fn watermark(bytes: &[u8], text: &str, alpha: f32, r: f32, g: f32, b: f32) -
         let (cx, cy) = (x0 + w / 2.0, y0 + h / 2.0);
         let (c, s) = (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2);
         let ops = format!(
-            "/{gs} gs {r} {g} {b} rg BT /{font} {size} Tf {c} {s} {ns} {c} {cx} {cy} cm {dx} {dy} Td ({t}) Tj ET",
+            "/{gs} gs {r} {g} {b} rg {c} {s} {ns} {c} {cx} {cy} cm BT /{font} {size} Tf {dx} {dy} Td ({t}) Tj ET",
             ns = -s,
             dx = -width / 2.0,
             dy = -size / 3.0,
@@ -937,19 +1064,7 @@ fn redact_doc(bytes: &[u8], index: u32, rects: &[f32]) -> Result<Vec<u8>, String
     let content_id = doc.add_object(content);
 
     // The page's annotations go with it (links, comments, form fields on this page).
-    let gone: std::collections::HashSet<ObjectId> = doc
-        .get_dictionary(pid)
-        .ok()
-        .and_then(|d| d.get(b"Annots").ok())
-        .and_then(|a| match a {
-            Object::Array(v) => Some(v.clone()),
-            Object::Reference(r) => doc.get_object(*r).ok().and_then(|o| o.as_array().ok().cloned()),
-            _ => None,
-        })
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|o| o.as_reference().ok())
-        .collect();
+    let gone: std::collections::HashSet<ObjectId> = page_annots(&doc, pid).into_iter().collect();
     {
         let d = doc.get_dictionary_mut(pid).map_err(|e| e.to_string())?;
         for k in [&b"CropBox"[..], b"BleedBox", b"TrimBox", b"ArtBox", b"Rotate", b"Annots", b"Thumb", b"PieceInfo", b"StructParents", b"Group", b"UserUnit"] {
@@ -959,26 +1074,7 @@ fn redact_doc(bytes: &[u8], index: u32, rects: &[f32]) -> Result<Vec<u8>, String
         d.set("Contents", content_id);
         d.set("Resources", dictionary! { "XObject" => dictionary! { "GmbRd" => img_id }, "Font" => dictionary! { "GmbRdF" => font } });
     }
-    // Form fields whose box was on this page leave the form too (their values are text).
-    if !gone.is_empty() {
-        let ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
-        for id in ids {
-            if let Ok(d) = doc.get_dictionary_mut(id) {
-                for key in [&b"Fields"[..], b"Kids"] {
-                    if let Ok(Object::Array(a)) = d.get_mut(key) {
-                        a.retain(|o| o.as_reference().map(|r| !gone.contains(&r)).unwrap_or(true));
-                    }
-                }
-                // A field whose widgets were all removed keeps no value: the value can sit on the
-                // parent field, not on the widget (review 2, 2.3).
-                let emptied = matches!(d.get(b"Kids"), Ok(Object::Array(a)) if a.is_empty());
-                if emptied && (d.has(b"T") || d.has(b"FT")) {
-                    d.remove(b"V");
-                    d.remove(b"DV");
-                }
-            }
-        }
-    }
+    drop_widgets(&mut doc, &gone);
     // The tagged-text tree can repeat a page's words (alternate text); it no longer matches.
     if let Ok(root) = doc.trailer.get(b"Root").and_then(Object::as_reference) {
         if let Ok(cat) = doc.get_dictionary_mut(root) {
@@ -992,20 +1088,7 @@ fn redact_doc(bytes: &[u8], index: u32, rects: &[f32]) -> Result<Vec<u8>, String
             cat.remove(b"Names");
             cat.remove(b"PieceInfo");
         }
-        let form = doc.get_dictionary(root).ok().and_then(|c| c.get(b"AcroForm").ok().cloned());
-        match form {
-            Some(Object::Reference(f)) => {
-                if let Ok(d) = doc.get_dictionary_mut(f) {
-                    d.remove(b"XFA");
-                }
-            }
-            Some(Object::Dictionary(_)) => {
-                if let Ok(Object::Dictionary(d)) = doc.get_dictionary_mut(root).and_then(|c| c.get_mut(b"AcroForm")) {
-                    d.remove(b"XFA");
-                }
-            }
-            _ => {}
-        }
+        drop_xfa(&mut doc);
     }
     // The document information (title, subject, keywords, author) may name what was hidden.
     doc.trailer.remove(b"Info");
@@ -1022,7 +1105,7 @@ fn field_name(doc: &Document, mut id: ObjectId) -> String {
     for _ in 0..32 {
         let Ok(d) = doc.get_dictionary(id) else { break };
         if let Ok(t) = d.get(b"T").and_then(Object::as_str) {
-            parts.push(String::from_utf8_lossy(t).into_owned());
+            parts.push(text_string(t));
         }
         match d.get(b"Parent").and_then(Object::as_reference) {
             Ok(p) => id = p,
@@ -1043,18 +1126,27 @@ fn inherited<'a>(doc: &'a Document, mut id: ObjectId, key: &[u8]) -> Option<&'a 
     None
 }
 
+/// A choice field's options: (the value kept in the file, the text shown).
+fn choices_of(doc: &Document, w: ObjectId) -> Vec<(String, String)> {
+    let text = |o: &Object| textedit::resolve(doc, o).as_str().ok().map(text_string);
+    let Some(Object::Array(a)) = inherited(doc, w, b"Opt").map(|o| textedit::resolve(doc, o)) else { return Vec::new() };
+    a.iter()
+        .filter_map(|x| match textedit::resolve(doc, x) {
+            Object::String(s, _) => Some((text_string(s), text_string(s))),
+            Object::Array(p) => Some((text(p.first()?)?, text(p.get(1)?)?)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Every fillable field (its widgets), as JSON:
-/// [{name, kind: "text"|"check"|"choice", value, on, options, page, rect: [x0,y0,x1,y1]}].
+/// [{name, kind: "text"|"check"|"choice", radio, value, on, options, page, rect: [x0,y0,x1,y1]}].
 #[wasm_bindgen]
 pub fn form_fields(bytes: &[u8]) -> Result<String, JsError> {
     let doc = load(bytes)?;
     let mut out = Vec::new();
     for (pi, page) in page_ids(&doc).into_iter().enumerate() {
-        let annots: Vec<ObjectId> = match doc.get_dictionary(page).ok().and_then(|d| d.get(b"Annots").ok()) {
-            Some(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
-            Some(Object::Reference(r)) => doc.get_object(*r).ok().and_then(|o| o.as_array().ok()).map(|a| a.iter().filter_map(|o| o.as_reference().ok()).collect()).unwrap_or_default(),
-            _ => vec![],
-        };
+        let annots = page_annots(&doc, page);
         for w in annots {
             let Ok(d) = doc.get_dictionary(w) else { continue };
             if d.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"Widget") {
@@ -1069,7 +1161,7 @@ pub fn form_fields(bytes: &[u8]) -> Result<String, JsError> {
                 _ => continue,
             };
             let value = match inherited(&doc, w, b"V") {
-                Some(Object::String(s, _)) => String::from_utf8_lossy(s).into_owned(),
+                Some(Object::String(s, _)) => text_string(s),
                 Some(Object::Name(n)) => String::from_utf8_lossy(n).into_owned(),
                 _ => String::new(),
             };
@@ -1079,18 +1171,18 @@ pub fn form_fields(bytes: &[u8]) -> Result<String, JsError> {
                 Object::Reference(r) => doc.get_dictionary(*r).ok().cloned(),
                 _ => None,
             }).and_then(|nd| nd.iter().map(|(k, _)| String::from_utf8_lossy(k).into_owned()).find(|k| k != "Off")).unwrap_or_else(|| "Yes".into());
-            let options: Vec<String> = inherited(&doc, w, b"Opt").and_then(|o| o.as_array().ok()).map(|a| a.iter().filter_map(|x| match x {
-                Object::String(s, _) => Some(String::from_utf8_lossy(s).into_owned()),
-                Object::Array(p) => p.get(1).and_then(|s| s.as_str().ok()).map(|s| String::from_utf8_lossy(s).into_owned()),
-                _ => None,
-            }).collect()).unwrap_or_default();
+            let choices = choices_of(&doc, w);
+            // The file keeps the value behind the choice; the person sees its text.
+            let value = choices.iter().find(|(v, _)| ft == b"Ch" && *v == value).map(|(_, t)| t.clone()).unwrap_or(value);
+            let options: Vec<String> = choices.into_iter().map(|(_, t)| t).collect();
+            let radio = ft == b"Btn" && flags & (1 << 15) != 0;
             let r = d.get(b"Rect").ok().and_then(|o| o.as_array().ok()).map(|a| a.iter().map(num).collect::<Vec<_>>()).unwrap_or_default();
             if r.len() != 4 {
                 continue;
             }
             let opts = options.iter().map(|o| json_str(o)).collect::<Vec<_>>().join(",");
             out.push(format!(
-                "{{\"name\":{},\"kind\":\"{kind}\",\"value\":{},\"on\":{},\"options\":[{opts}],\"page\":{pi},\"rect\":[{},{},{},{}]}}",
+                "{{\"name\":{},\"kind\":\"{kind}\",\"radio\":{radio},\"value\":{},\"on\":{},\"options\":[{opts}],\"page\":{pi},\"rect\":[{},{},{},{}]}}",
                 json_str(&field_name(&doc, w)), json_str(&value), json_str(&on), r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])
             ));
         }
@@ -1098,25 +1190,22 @@ pub fn form_fields(bytes: &[u8]) -> Result<String, JsError> {
     Ok(format!("[{}]", out.join(",")))
 }
 
-/// Fills a field by its full name: text and choices get the text, check boxes "on"/"off". Each
+/// Fills a field by its full name: text and choices get the text, check boxes "on"/"off", a radio
+/// button (or one of several boxes sharing a name) its own "on" name from `form_fields`. Each
 /// widget gets an appearance of its own, so the value shows in every PDF reader.
 #[wasm_bindgen]
 pub fn fill_field(bytes: &[u8], name: &str, value: &str) -> Result<Vec<u8>, JsError> {
     let mut doc = load(bytes)?;
     let mut widgets = Vec::new();
     for page in page_ids(&doc) {
-        if let Some(Object::Array(a)) = doc.get_dictionary(page).ok().and_then(|d| d.get(b"Annots").ok()).cloned() {
-            for w in a.iter().filter_map(|o| o.as_reference().ok()) {
-                if field_name(&doc, w) == name {
-                    widgets.push(w);
-                }
-            }
-        }
+        widgets.extend(page_annots(&doc, page).into_iter().filter(|w| field_name(&doc, *w) == name));
     }
     if widgets.is_empty() {
         return Err(JsError::new("no such field"));
     }
     let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" });
+    drop_xfa(&mut doc);
+    let mut chosen = b"Off".to_vec(); // what the group's field says, whichever of its buttons is read last
     for w in widgets {
         let ft = inherited(&doc, w, b"FT").and_then(|o| o.as_name().ok()).unwrap_or(b"").to_vec();
         // The value lives on the field (the widget itself or its parent).
@@ -1127,9 +1216,15 @@ pub fn fill_field(bytes: &[u8], name: &str, value: &str) -> Result<Vec<u8>, JsEr
                 Object::Reference(r) => doc.get_dictionary(*r).ok().cloned(),
                 _ => None,
             }).and_then(|nd| nd.iter().map(|(k, _)| k.clone()).find(|k| k != b"Off")).unwrap_or_else(|| b"Yes".to_vec());
-            let state = if matches!(value, "on" | "true" | "yes" | "1") { on_name } else { b"Off".to_vec() };
+            // Buttons of a radio group share the field's name: only the chosen one goes on.
+            let radio = inherited(&doc, w, b"Ff").and_then(|o| o.as_i64().ok()).unwrap_or(0) & (1 << 15) != 0;
+            let mine = String::from_utf8_lossy(&on_name) == value;
+            let state = if mine || (!radio && matches!(value, "on" | "true" | "yes")) { on_name } else { b"Off".to_vec() };
+            if state != b"Off" {
+                chosen = state.clone();
+            }
             if let Ok(h) = doc.get_dictionary_mut(holder) {
-                h.set("V", Object::Name(state.clone()));
+                h.set("V", Object::Name(chosen.clone()));
             }
             if let Ok(d) = doc.get_dictionary_mut(w) {
                 d.set("AS", Object::Name(state));
@@ -1154,8 +1249,9 @@ pub fn fill_field(bytes: &[u8], name: &str, value: &str) -> Result<Vec<u8>, JsEr
         }
         ops.push_str(" ET Q EMC");
         let ap = doc.add_object(Stream::new(dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), bw.into(), bh.into()], "Resources" => dictionary! { "Font" => dictionary! { "Helv" => font } } }, ops.into_bytes()));
+        let kept = choices_of(&doc, w).into_iter().find(|(_, t)| ft == b"Ch" && t == value).map(|(v, _)| to_text_string(&v)).unwrap_or_else(|| to_text_string(value));
         if let Ok(h) = doc.get_dictionary_mut(holder) {
-            h.set("V", Object::string_literal(value));
+            h.set("V", kept);
         }
         if let Ok(d) = doc.get_dictionary_mut(w) {
             d.set("AP", dictionary! { "N" => ap });
@@ -1761,5 +1857,119 @@ mod font_at_tests {
         assert_eq!(font_at(&b, 0, 205.0, 612.0), "Times-Bold");
         // Nothing there: the plain fallback.
         assert_eq!(font_at(&b, 0, 72.0, 300.0), "Helvetica");
+    }
+}
+
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+
+    /// One page the way many programs write it: fonts, contents and annotations by reference.
+    fn by_reference() -> (Document, ObjectId, ObjectId) {
+        let mut doc = Document::with_version("1.7");
+        let pages_id = doc.new_object_id();
+        let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
+        let fonts = doc.add_object(dictionary! { "F1" => font });
+        let c = doc.add_object(Stream::new(dictionary! {}, b"BT /F1 24 Tf 72 700 Td (Original words) Tj ET".to_vec()));
+        let list = doc.add_object(Object::Array(vec![c.into()]));
+        let mb = doc.add_object(Object::Array(vec![0.into(), 0.into(), 500.into(), 800.into()]));
+        let page = doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages_id, "MediaBox" => mb, "Contents" => list, "Resources" => dictionary! { "Font" => fonts } });
+        doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }));
+        let cat = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", cat);
+        (doc, page, cat)
+    }
+    fn bytes_of(doc: &mut Document) -> Vec<u8> {
+        let mut v = vec![];
+        doc.save_to(&mut v).unwrap();
+        v
+    }
+
+    #[test]
+    fn marking_a_page_keeps_what_it_shows() {
+        let b = bytes_of(&mut by_reference().0);
+        assert_eq!(page_boxes(&b).unwrap()[2..4], [500.0, 800.0]);
+        assert!(text_lines(&b, 0).contains("[\"O\","), "its text can be edited: {}", text_lines(&b, 0));
+        assert!(page_objects(&b, 0).unwrap().is_empty());
+        for marked in [
+            add_text(&b, 0, 72.0, 100.0, 14.0, 0.0, 0.0, 0.0, "José paid €5 (ok)").unwrap(),
+            watermark(&b, "COPIÉ", 0.3, 0.5, 0.5, 0.5).unwrap(),
+        ] {
+            let w = Viewer::new(marked).ok().unwrap().words(0);
+            assert!(w.contains("Original") && w.contains("words"), "{w}");
+            assert!(w.contains("José") && w.contains("€5") || w.contains('É'), "{w}");
+        }
+    }
+
+    #[test]
+    fn a_page_left_out_is_not_in_the_file() {
+        let (mut doc, first, cat) = by_reference();
+        let c = doc.add_object(Stream::new(dictionary! {}, b"BT /F1 24 Tf 72 700 Td (Salary 4200) Tj ET".to_vec()));
+        let field = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx", "T" => Object::string_literal("pin"), "V" => Object::string_literal("PIN9911"), "Rect" => vec![1.into(), 1.into(), 90.into(), 20.into()] });
+        let mut second = doc.get_dictionary(first).unwrap().clone();
+        second.set("Contents", c);
+        second.set("Annots", vec![Object::Reference(field)]);
+        let second = doc.add_object(second);
+        let pages = doc.catalog().unwrap().get(b"Pages").unwrap().as_reference().unwrap();
+        doc.get_dictionary_mut(pages).unwrap().set("Kids", vec![Object::Reference(first), Object::Reference(second)]);
+        doc.get_dictionary_mut(pages).unwrap().set("Count", 2);
+        // A bookmark and the form both point at the second page.
+        let mark = doc.add_object(dictionary! { "Title" => Object::string_literal("Two"), "Dest" => vec![second.into(), "Fit".into()] });
+        let marks = doc.add_object(dictionary! { "Type" => "Outlines", "First" => mark, "Last" => mark, "Count" => 1 });
+        doc.get_dictionary_mut(cat).unwrap().set("Outlines", marks);
+        doc.get_dictionary_mut(cat).unwrap().set("AcroForm", dictionary! { "Fields" => vec![Object::Reference(field)] });
+        let b = bytes_of(&mut doc);
+        for out in [delete_pages(&b, vec![1]).unwrap(), reorder_pages(&b, vec![0]).unwrap()] {
+            let all = String::from_utf8_lossy(&out);
+            assert!(!all.contains("4200") && !all.contains("9911"), "the page left out is still in the file");
+            let v = Viewer::new(out.clone()).ok().unwrap();
+            assert_eq!(v.page_count(), 1);
+            assert!(v.words(0).contains("Original"));
+        }
+        // Reordering without leaving anything out keeps both, and the form.
+        let both = reorder_pages(&b, vec![1, 0]).unwrap();
+        assert!(form_fields(&both).unwrap().contains("PIN9911"));
+        // A merged file's fields can still be filled.
+        let merged = merge(&bytes_of(&mut by_reference().0), &b).unwrap();
+        let d = Document::load_mem(&merged).unwrap();
+        assert_eq!(d.catalog().unwrap().get(b"AcroForm").unwrap().as_dict().unwrap().get(b"Fields").unwrap().as_array().unwrap().len(), 1);
+        assert!(form_fields(&fill_field(&merged, "pin", "77").unwrap()).unwrap().contains("\"value\":\"77\""));
+    }
+
+    #[test]
+    fn radio_buttons_choices_and_other_scripts() {
+        let (mut doc, page, cat) = by_reference();
+        let group = doc.new_object_id();
+        let mut all = Vec::new();
+        for on in ["1", "2", "3"] {
+            let look = doc.add_object(Stream::new(dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 9.into(), 9.into()] }, vec![]));
+            all.push(Object::Reference(doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Widget", "Parent" => group, "Rect" => vec![0.into(), 0.into(), 9.into(), 9.into()],
+                "AP" => dictionary! { "N" => dictionary! { on => look, "Off" => look } } })));
+        }
+        doc.objects.insert(group, Object::Dictionary(dictionary! { "FT" => "Btn", "Ff" => 1 << 15, "T" => Object::string_literal("size"), "Kids" => all.clone() }));
+        let rect = || vec![0.into(), 0.into(), 100.into(), 20.into()];
+        let pair = |v: &str, t: &str| Object::Array(vec![Object::string_literal(v), to_text_string(t)]);
+        let land = doc.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Widget", "FT" => "Ch", "T" => to_text_string("país"), "V" => Object::string_literal("IN"), "Rect" => rect(), "Opt" => vec![pair("IN", "भारत"), pair("ES", "España")] });
+        all.push(land.into());
+        let annots = doc.add_object(Object::Array(all));
+        doc.get_dictionary_mut(page).unwrap().set("Annots", annots);
+        doc.get_dictionary_mut(cat).unwrap().set("AcroForm", dictionary! { "Fields" => vec![Object::Reference(group), Object::Reference(land)] });
+        let b = bytes_of(&mut doc);
+        let list = form_fields(&b).unwrap();
+        assert!(list.contains("\"radio\":true") && list.contains("\"name\":\"país\"") && list.contains("\"value\":\"भारत\""), "{list}");
+        // One button of the group goes on, whichever it is; the others are off.
+        for pick in ["1", "2", "3"] {
+            let d = Document::load_mem(&fill_field(&b, "size", pick).unwrap()).unwrap();
+            let p = d.get_pages()[&1];
+            let on: Vec<String> = page_annots(&d, p)[..3].iter().map(|w| String::from_utf8_lossy(d.get_dictionary(*w).unwrap().get(b"AS").unwrap().as_name().unwrap()).into_owned()).collect();
+            assert_eq!(on.iter().filter(|s| *s != "Off").collect::<Vec<_>>(), [pick], "{on:?}");
+            let held = d.get_dictionary(page_annots(&d, p)[0]).unwrap().get(b"Parent").unwrap().as_reference().unwrap();
+            assert_eq!(d.get_dictionary(held).unwrap().get(b"V").unwrap().as_name().unwrap(), pick.as_bytes());
+        }
+        // The value behind the choice is what the file keeps; the text is what is read back.
+        let es = fill_field(&b, "país", "España").unwrap();
+        assert!(form_fields(&es).unwrap().contains("\"value\":\"España\""));
+        let d = Document::load_mem(&es).unwrap();
+        assert!(d.objects.values().filter_map(|o| o.as_dict().ok()).any(|o| o.get(b"V").and_then(Object::as_str).ok() == Some(b"ES")));
     }
 }

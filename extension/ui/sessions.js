@@ -357,7 +357,7 @@ async function deletePicked() {
     if (r?.ok === false) failed += 1;
   }
   busy = null;
-  say($('namedSaid'), failed ? 'bad' : 'ok', failed ? `${names.length - failed} deleted; ${failed} could not be.` : `${names.length} sessions and everything in them are deleted.`);
+  say($('namedSaid'), failed ? 'bad' : 'ok', failed ? `${names.length - failed} deleted; ${failed} could not be.` : names.length === 1 ? `"${names[0]}" and everything in it is deleted.` : `${names.length} sessions and everything in them are deleted.`);
   await readNamed();
 }
 
@@ -468,7 +468,10 @@ async function readNow() {
 $('mainRename').addEventListener('click', () => {
   const h = $('now-title');
   const input = el('input', { value: mainGamblium?.named ? mainGamblium.name : '', placeholder: 'A name, e.g. Personal', className: 'renameedit' });
+  let over = false; // taking the box away blurs it, which would save a second time (or after Esc)
   const done = async (keep) => {
+    if (over) return;
+    over = true;
     const v = input.value.trim();
     input.remove();
     h.hidden = false;

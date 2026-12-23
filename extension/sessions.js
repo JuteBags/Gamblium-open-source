@@ -279,7 +279,7 @@ export function restorePage(state) {
     el.dispatchEvent(new Event("change", { bubbles: true }));
     filled++;
   }
-  window.scrollTo(state.scrollX || 0, state.scrollY || 0);
+  window.scrollTo({ left: state.scrollX || 0, top: state.scrollY || 0, behavior: 'instant' });
   return filled;
 }
 

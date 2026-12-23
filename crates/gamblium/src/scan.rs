@@ -121,7 +121,7 @@ pub fn parse_tracert(out: &str) -> Vec<Hop> {
         while i < toks.len() {
             if toks[i] == "*" {
                 i += 1;
-            } else if let Ok(ms) = toks[i].parse::<u32>() {
+            } else if let Ok(ms) = toks[i].trim_start_matches('<').parse::<u32>() {
                 // the "ms" that follows a number is a unit, skip it
                 rtt.push(ms);
                 i += if toks.get(i + 1) == Some(&"ms") { 2 } else { 1 };
@@ -129,11 +129,8 @@ pub fn parse_tracert(out: &str) -> Vec<Hop> {
                 break;
             }
         }
-        let addr = if t.contains("Request timed out") || t.contains("timed out") {
-            "*".to_string()
-        } else {
-            toks.last().map(|s| s.trim_matches(|c| c == '[' || c == ']').to_string()).unwrap_or_else(|| "*".into())
-        };
+        // The line ends in the hop's address, or in "timed out" in Windows' own language.
+        let addr = toks.last().map(|s| s.trim_matches(|c| c == '[' || c == ']')).filter(|s| s.parse::<std::net::IpAddr>().is_ok()).unwrap_or("*").to_string();
         hops.push(Hop { hop: n, addr, rtt_ms: rtt });
     }
     hops
@@ -144,7 +141,8 @@ pub fn parse_tracert(out: &str) -> Vec<Hop> {
 pub fn traceroute(host: &str, max_hops: u16) -> Result<Vec<Hop>, String> {
     #[cfg(windows)]
     {
-        let out = std::process::Command::new("tracert")
+        let mut cmd = std::process::Command::new("tracert");
+        let out = crate::launch::no_console_window(&mut cmd)
             .args(["-d", "-h", &max_hops.min(30).to_string(), "-w", "900", host])
             .output()
             .map_err(|e| format!("could not run tracert: {e}"))?;
@@ -215,6 +213,9 @@ mod tests {
         assert_eq!(hops.len(), 3);
         assert_eq!(hops[0], Hop { hop: 1, addr: "192.168.0.1".into(), rtt_ms: vec![1, 1, 1] });
         assert_eq!(hops[1], Hop { hop: 2, addr: "*".into(), rtt_ms: vec![] });
+        let german = parse_tracert("  1    <1 ms    <1 ms     2 ms  10.0.0.1\n  2     *        *        *     Zeit\u{fc}berschreitung der Anforderung.\n");
+        assert_eq!(german[0], Hop { hop: 1, addr: "10.0.0.1".into(), rtt_ms: vec![1, 1, 2] });
+        assert_eq!(german[1].addr, "*");
         assert_eq!(hops[2], Hop { hop: 3, addr: "93.184.216.34".into(), rtt_ms: vec![10, 11, 12] });
     }
 

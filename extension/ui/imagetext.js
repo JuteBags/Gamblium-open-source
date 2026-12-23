@@ -60,7 +60,7 @@ $('stage').addEventListener('keydown', (e) => {
 let drag = null;
 $('stage').addEventListener('pointerdown', (e) => { if (!zoom) return; drag = { x: e.clientX - pan.x, y: e.clientY - pan.y }; $('stage').setPointerCapture(e.pointerId); });
 $('stage').addEventListener('pointermove', (e) => { if (!drag) return; pan = { x: e.clientX - drag.x, y: e.clientY - drag.y }; layout(); });
-$('stage').addEventListener('pointerup', () => { drag = null; });
+for (const end of ['pointerup', 'pointercancel']) $('stage').addEventListener(end, () => { drag = null; });
 addEventListener('resize', () => { if (!zoom) layout(); });
 
 // ---- Reading --------------------------------------------------------------------------------

@@ -308,7 +308,8 @@ export function add_image(bytes, index, x, y, w, h, rgba, iw, ih) {
 }
 
 /**
- * Fills a field by its full name: text and choices get the text, check boxes "on"/"off". Each
+ * Fills a field by its full name: text and choices get the text, check boxes "on"/"off", a radio
+ * button (or one of several boxes sharing a name) its own "on" name from `form_fields`. Each
  * widget gets an appearance of its own, so the value shows in every PDF reader.
  * @param {Uint8Array} bytes
  * @param {string} name
@@ -682,7 +683,7 @@ export function page_objects(bytes, index) {
 
 /**
  * Every fillable field (its widgets), as JSON:
- * [{name, kind: "text"|"check"|"choice", value, on, options, page, rect: [x0,y0,x1,y1]}].
+ * [{name, kind: "text"|"check"|"choice", radio, value, on, options, page, rect: [x0,y0,x1,y1]}].
  * @param {Uint8Array} bytes
  * @returns {string}
  */

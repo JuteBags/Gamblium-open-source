@@ -30,11 +30,23 @@ Gamblium is not made, endorsed or supported by Brave Software. The copy shows Ga
 and mark instead of Brave's marks; `brave://` addresses and file names inside the program
 folder remain because they cannot be changed without rebuilding the browser.
 
+## Programs shipped beside Gamblium
+
+Unchanged copies in the `media` folder, started as programs of their own when a video is saved.
+Versions and SHA-256 are pinned in `tools/media-tools.txt`.
+
+- **yt-dlp** (https://github.com/yt-dlp/yt-dlp), Unlicense; its Windows program also carries the
+  licences of the parts bundled in it.
+- **FFmpeg** (https://ffmpeg.org), `ffmpeg.exe` and `ffprobe.exe`: a small build without encoders,
+  under the LGPL. How it is built, from which source: `.github/workflows/media-tools.yml`.
+- **QuickJS-NG** (https://github.com/quickjs-ng/quickjs), MIT.
+
 ## Libraries in Gamblium's own programs
 
-The Rust programs (`gamblium.exe`, `gamblium-dl.exe`, `gamblium-app.exe`) use crates listed in
+The Rust programs (`gamblium.exe`, `gamblium-dl.exe`, `gamblium-app.exe`, `gamblium-cli.exe`,
+`gamblium-lyrics.exe`) and the PDF engine use crates listed in
 `Cargo.lock`, under their own licences (mostly MIT or Apache-2.0), among them librqbit
-(Apache-2.0) for torrents and rustls for TLS.
+(Apache-2.0) for torrents, rustls for TLS, and hayro and lopdf for PDFs.
 
 ## Gamblium
 

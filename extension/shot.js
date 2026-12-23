@@ -149,7 +149,7 @@ function scrollerFacts(path) {
 function scrollBoxTo(path, top) {
   const el = document.querySelector(path);
   if (!el) return null;
-  el.scrollTop = top;
+  el.scrollTo({ top, behavior: "instant" }); // a page's own smooth scrolling would still be under way
   return el.scrollTop;
 }
 
@@ -225,7 +225,9 @@ export async function screenshot(tab, req, native) {
   if (!tab) return { ok: false, error: "no tab" };
   if (!/^https?:|^file:/.test(tab.url || "")) return windowPicture(tab, native);
   try {
-    const f = await facts(tab.id);
+    // The Web Store is an https page no extension may look at: the window's picture, as for browser pages.
+    const f = await facts(tab.id).catch((e) => { if (req.mode === "visible" && /cannot be scripted|cannot access/i.test(String(e?.message ?? e))) return null; throw e; });
+    if (!f) return windowPicture(tab, native);
     // Pictures come out at the screen's own scale (device pixels): the clip's
     // own scale stays 1, or the two multiply.
     const scale = f.dpr;

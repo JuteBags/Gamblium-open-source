@@ -635,7 +635,6 @@ impl Renderer {
     pub(crate) fn capsule(&mut self, pm: &mut Pixmap, x0: f32, y0: f32, tools: &[(&str, &'static str)], pointer: Option<(f32, f32)>, pressed: Option<&str>, panel_open: bool, s: f32) -> Hits {
         let chh = 32.0 * s;
         let cw = 6.0 * s + tools.len() as f32 * 26.0 * s + (tools.len().saturating_sub(1)) as f32 * 2.0 * s;
-        let (uw, uh) = (pm.width() as usize, pm.height() as usize);
         if let Some(cap) = rounded(x0, y0, cw, chh, chh / 2.0) {
             shade_pm(pm, &cap, 6.0 * s, 4.0 * s, (0, 0, 0), 0.35);
             fill(pm, &cap, (0x08, 0x0a, 0x10), 0.64);

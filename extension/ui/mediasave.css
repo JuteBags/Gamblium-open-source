@@ -1,13 +1,13 @@
 /* The video saver's choice sheet: a small card in a frame over the page. The frame is
    transparent; the card carries the look (moon tokens from tokens.css). */
 :root { --sh-card: color-mix(in srgb, var(--bg) 88%, var(--text) 12%); --sh-line: color-mix(in srgb, var(--text) 12%, transparent); --sh-soft: color-mix(in srgb, var(--text) 8%, transparent); --sh-bad: #ff7b72; --sh-warn: #d29922; }
-@media (prefers-color-scheme: light) { :root:not([data-scheme="dark"]) { --sh-bad: #cf222e; --sh-warn: #9a6700; } }
+@media (prefers-color-scheme: light) { :root:not([data-scheme="dark"]) { --sh-card: var(--surface-raised); --sh-drop: .2; --sh-bad: #b4232c; --sh-warn: #855900; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: transparent; }
 body { font: 14px/1.45 var(--font-ui); color: var(--text); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 [hidden] { display: none !important; }
-.sheet { width: 100%; padding: 14px 16px 16px; border-radius: 16px; background: var(--sh-card); box-shadow: inset 0 0 0 1px var(--sh-line), 0 18px 48px rgba(0, 0, 0, .45); }
+.sheet { width: 100%; padding: 14px 16px 16px; border-radius: 16px; background: var(--sh-card); box-shadow: inset 0 0 0 1px var(--sh-line), 0 18px 48px rgba(0, 0, 0, var(--sh-drop, .45)); }
 .top { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .top h1 { flex: 1; margin: 0; font: 600 16px/22px var(--font-display); }
 button { font: inherit; font-weight: 600; color: var(--text); cursor: pointer; }

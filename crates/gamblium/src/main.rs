@@ -178,8 +178,6 @@ enum Cmd {
         #[arg(long, default_value = launch::DEFAULT_BRAVE)]
         brave: PathBuf,
     },
-    /// Used by the helper: close one browser and start it again on the same
-    /// profile folder, so a newly chosen theme shows.
     /// Updates: check and download a newer release (--download), say where things stand
     /// (--status), or install a downloaded one (--apply, run by the updater's own copy).
     Update {
@@ -210,6 +208,8 @@ enum Cmd {
         #[arg(long)]
         background: bool,
     },
+    /// Used by the helper: close one browser and start it again on the same
+    /// profile folder, so a newly chosen theme shows.
     #[command(hide = true)]
     Relaunch {
         #[arg(long)]
