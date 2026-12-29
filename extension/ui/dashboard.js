@@ -11,6 +11,7 @@ import {
 } from './pages-logic.js';
 import { splitGroupIcon, GROUP_ICONS } from '../tabstats.js';
 import { CPU_LIMIT_CHOICES, hostOf } from '../cpulimit.js';
+import { rowMenu } from './rowmenu.js';
 
 let sortKey = 'memory';
 let sortDesc = true;
@@ -153,7 +154,18 @@ function tabRow(r, max) {
   if (r.memoryMb !== null) mem.dataset.weight = weightOf(r.memoryMb);
   const acts = [];
   if (r.state !== 'asleep' && !r.active) acts.push(button('Sleep', () => sleepTabs([r.tabId]), 'quiet'));
-  acts.push(button('Close', () => act(() => chrome.tabs.remove(r.tabId), 'Tab closed.'), 'danger'));
+  // The rare and the ending actions live in the row's ⋯ menu (quiet rows).
+  acts.push(rowMenu(nameOf(r), () => {
+    const host = hostOf(r.url);
+    const now = cpu.limits[host] || null;
+    const limits = host && cpu.ok ? [
+      { heading: `Processor while ${host} is hidden` },
+      { label: 'No limit', checked: !now, run: () => setCpu(host, 'off') },
+      ...CPU_LIMIT_CHOICES.map((n) => ({ label: pctLabel(n), checked: now === n, run: () => setCpu(host, String(n)) })),
+      null,
+    ] : [];
+    return [...limits, { label: 'Close tab', danger: true, run: () => act(() => chrome.tabs.remove(r.tabId), 'Tab closed.') }];
+  }));
   const tr = el('tr', {}, [
     td(check, 'fit'),
     td(el('div', { className: 'who' }, [icon, el('div', {}, [link, el('span', { className: 'sub', textContent: where.join(' · ') })])]), 'clip'),
@@ -339,7 +351,7 @@ function renderCpu() {
     ]);
     return li;
   }));
-  $('cpuNone').hidden = hosts.length > 0 || !cpu.ok;
+  $('cpuNone').hidden = true;
   // Sites of the open tabs not limited yet, most tabs first.
   const count = new Map();
   for (const r of rows) { const h = hostOf(r.url); if (h && !cpu.limits[h]) count.set(h, (count.get(h) || 0) + 1); }
@@ -349,7 +361,9 @@ function renderCpu() {
   if (offer.some(([h]) => h === keep)) $('cpuHost').value = keep;
   if (!$('cpuPct').options.length) $('cpuPct').replaceChildren(...CPU_LIMIT_CHOICES.map((n) => el('option', { value: String(n), textContent: pctLabel(n) })));
   if (!$('cpuPct').dataset.set) { $('cpuPct').value = '10'; $('cpuPct').dataset.set = '1'; }
-  $('cpuAdd').hidden = !cpu.ok || offer.length === 0;
+  // Limits are set from a tab's ⋯ menu; this card only lists the sites that have one.
+  $('cpuAdd').hidden = true;
+  $('cpuPanel').hidden = cpu.ok && hosts.length === 0;
   if (!cpu.ok) { $('cpuSaid').hidden = false; $('cpuSaid').className = 'notice bad'; $('cpuSaid').textContent = `Processor limits need Gamblium's helper. ${cpu.error || ''}`.trim(); }
 }
 async function setCpu(host, value) {
