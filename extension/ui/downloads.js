@@ -2,6 +2,7 @@
 // The list is re-read once a second only while something is downloading and
 // the page is showing. Otherwise it is read on load and after each action.
 import { $, send, el, td, button, say, whileVisible } from './page.js';
+import { rowMenu } from './rowmenu.js';
 import { DOWNLOAD_DEFAULTS, OWN_DEFAULTS } from '../download-rules.js';
 import { downloadAddress, fmtAgo, downloadView, anyInProgress, rulesFromRows, DOWNLOAD_ACTION_NAMES, WHENS, FILE_KINDS, filterDownloads, fileKind, baseName, dlFold, dlView, dlActive, DL_ACTION_NAMES, dlDetail, fmtSize } from './pages-logic.js';
 
@@ -170,8 +171,14 @@ function renderJobs(available) {
     barAt.set(j.id, v.percent ?? 100);
     if (v.percent !== null) bar.ariaValueNow = String(v.percent);
     const open = opened === j.id;
-    const more = button(open ? 'Less' : 'Details', () => { opened = open ? null : j.id; allPeers = false; document.activeElement?.blur(); renderJobs(true); }, 'quiet');
-    more.setAttribute('aria-expanded', String(open));
+    const toggle = () => { opened = open ? null : j.id; allPeers = false; document.activeElement?.blur(); renderJobs(true); };
+    // One everyday button on the row; the rest, and the ending one last, in its ⋯ menu.
+    const [first, ...rest] = v.actions.filter((a) => !ENDING.has(a));
+    const more = rowMenu(v.name, () => [
+      ...rest.map((a) => ({ label: DL_ACTION_NAMES[a], run: () => jobAct(j.id, a) })),
+      { label: open ? 'Hide details' : 'Details', run: toggle },
+      ...v.actions.filter((a) => ENDING.has(a)).flatMap((a) => [null, { label: DL_ACTION_NAMES[a], danger: true, run: () => jobAct(j.id, a) }]),
+    ], `job:${j.id}`);
     const li = el('li', { className: 'job' }, [
       el('span', { className: 'jkind' }, glyph(j.kind)),
       el('div', { className: 'jmain' }, [
@@ -179,14 +186,13 @@ function renderJobs(available) {
         bar,
         el('div', { className: 'jline num', textContent: v.line.join(' · ') }),
       ]),
-      // The ending ones (cancel, remove) come last, after Details, away from the everyday ones.
-      el('div', { className: 'jacts' }, [...v.actions.filter((a) => !ENDING.has(a)).map((a, i) => button(DL_ACTION_NAMES[a], () => jobAct(j.id, a), `${i === 0 && ['resume', 'retry', 'open'].includes(a) ? '' : 'quiet'}${i === 0 ? ' first' : ''}`.trim())), more, ...v.actions.filter((a) => ENDING.has(a)).map((a) => button(DL_ACTION_NAMES[a], () => jobAct(j.id, a), 'quiet ending'))]),
+      el('div', { className: 'jacts' }, [...(first ? [button(DL_ACTION_NAMES[first], () => jobAct(j.id, first), `${['resume', 'retry', 'open'].includes(first) ? '' : 'quiet '}first`)] : []), more]),
       ...(open ? [detail(j)] : []),
     ]);
-    // A click anywhere on the row that is not a button or selected text opens it too.
+    // A click anywhere on the row that is not a button or selected text opens its details too.
     li.addEventListener('click', (e) => {
       if (e.target.closest('button, a, .jdetail') || String(getSelection())) return;
-      more.click();
+      toggle();
     });
     if (open) li.dataset.open = '';
     li.dataset.state = j.state;

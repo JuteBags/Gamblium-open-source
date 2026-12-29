@@ -1014,10 +1014,8 @@ body.popup:has(#vMenu[aria-selected="true"]) .views { margin-bottom: 8px; }
    the success ink, no barber pole; the ratio carries the life. Ending actions (Cancel,
    Remove) are set apart and quiet, turning to the danger ink under the pointer. The Undo toast deals in from below. */
 .job[data-state="seeding"] .jbar i { background: color-mix(in srgb, var(--ok-ink) 70%, transparent); }
-.jacts button.ending { margin-left: 6px; color: var(--text-muted); }
 #rules button.ending { color: var(--text-muted); font-weight: 400; }
-#rules button.ending:hover, #rules button.ending:focus-visible,
-.jacts button.ending:hover, .jacts button.ending:focus-visible { color: var(--bad-ink); background: var(--bad-bg); }
+#rules button.ending:hover, #rules button.ending:focus-visible { color: var(--bad-ink); background: var(--bad-bg); }
 .toast { position: fixed; left: 50%; bottom: 24px; z-index: 50; display: flex; align-items: center; gap: 14px; padding: 10px 10px 10px 18px;
   border-radius: 999px; background: var(--surface-raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--rim), 0 12px 32px rgb(0 0 0 / 0.45);
   transform: translate(-50%, 12px); opacity: 0; transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms cubic-bezier(0.16, 1, 0.3, 1); }
