@@ -58,6 +58,7 @@ import {
   findInSessions, sessionsByUrl, matchSession,
 } from "./sessions.js";
 import { attribute, proxyConfig, proxySummary, groupTotals, groupLimitPlan, withGroupIcon, splitGroupIcon } from "./tabstats.js";
+import { makeNet } from "./agentnet.js";
 import { adoptIds, consoleWatch, emptyIdMaps, firstId, makeCtl, noteReplaced } from "./agent.js";
 import { pack, unpack } from "./pack.js";
 import { freeColour, listSpaces, nextSpace, switchPlan } from "./spaces.js";
@@ -343,7 +344,7 @@ async function automationActive() {
   let seen = false;
   if (chrome.debugger && chrome.debugger.getTargets) {
     const targets = await chrome.debugger.getTargets().catch(() => []);
-    seen = targets.some((t) => t.attached && t.type === "page" && typeof t.tabId === "number" && !ourAttach.has(t.tabId));
+    seen = targets.some((t) => t.attached && t.type === "page" && typeof t.tabId === "number" && !ourAttach.has(t.tabId) && !agentHolds.has(t.tabId));
   }
   if (seen) {
     await chrome.storage.session.set({ automationAt: now }).catch(() => {});
@@ -354,14 +355,21 @@ async function automationActive() {
 }
 // Tabs our own freezer or wake is attached to at this moment (not another program).
 const ourAttach = new Set();
+// Tabs an agent's rules, trace or video keep attached (agentnet.js). A tab takes one attachment, so
+// whoever wants it for a moment meanwhile works through that one.
+const agentHolds = new Set();
+let rawDebugger = null;
+let agentNet = null;
 if (chrome.debugger) {
   const attach = chrome.debugger.attach.bind(chrome.debugger);
   const detach = chrome.debugger.detach.bind(chrome.debugger);
+  rawDebugger = { attach, detach };
   chrome.debugger.attach = (target, version) => {
+    if (agentHolds.has(target && target.tabId)) return Promise.resolve();
     if (target && typeof target.tabId === "number") ourAttach.add(target.tabId);
     return attach(target, version).catch((e) => { ourAttach.delete(target && target.tabId); throw e; });
   };
-  chrome.debugger.detach = (target) => detach(target).finally(() => ourAttach.delete(target && target.tabId));
+  chrome.debugger.detach = (target) => agentHolds.has(target && target.tabId) ? Promise.resolve(agentNet.returned(target.tabId)) : detach(target).finally(() => ourAttach.delete(target && target.tabId));
 }
 
 async function freezeAllowed(s) {
@@ -376,6 +384,7 @@ let lastFreezeError = null; // why the last attempt failed, for the log
 async function setLifecycle(tabId, state) {
   // A tab in a call or sharing is never frozen, whichever rule asked (owner, Nov 24 2026).
   if (state === "frozen" && (await inCall(tabId))) return false;
+  if (state === "frozen" && agentNet?.keepAwake(tabId)) return false; // being filmed
   const target = { tabId };
   try {
     await chrome.debugger.attach(target, "1.3");
@@ -3588,7 +3597,16 @@ vpnKeep();
 // profile the user switches it on.
 
 const IS_AGENT_BUILD = (chrome.runtime.getManifest().host_permissions || []).includes("<all_urls>");
+if (IS_AGENT_BUILD && rawDebugger) {
+  agentNet = makeNet({
+    raw: rawDebugger, holds: agentHolds, noWindow: NO_WINDOW, version: chrome.runtime.getManifest().version,
+    touch: (tabId) => noteTouch(tabId),
+    offscreen: () => watchReader(),
+    records: async (filter) => { await capLoad(); return listRecords(cap, filter, 1000).reverse(); },
+  });
+}
 const ctl = makeCtl({
+  net: agentNet,
   native: (request) => native(request),
   // No helper, no answer: not allowed.
   permit: async (command) => {

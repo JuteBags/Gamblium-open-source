@@ -1,6 +1,7 @@
 import { discardTab } from "./discard.js";
 import { partsForScroller } from "./shot.js";
 import { encodeGif, toBase64 } from "./gif.js";
+import { SECRET_HEADER, takePicture } from "./agentformats.js";
 // Commands for AI agents and scripts, sent with `gamblium ctl <op> key=value ...`.
 // They arrive through the native host, so no debugger is attached and tabs
 // still freeze and sleep as usual. The full reference is docs/agent-cli.md;
@@ -51,13 +52,14 @@ export const OPS = {
   elements: ["read", "[tab=<id>] selector=<css> [max=<count>]", "matching elements with text, attributes and a selector for each"],
   forms: ["read", "[tab=<id>]", "every form field with its label, type, value and a selector"],
   find: ["read", "[tab=<id>] text=<text> | query=<what it is> [max=<count>]", "text=: elements whose own text contains the text; query=: elements by what they are for (\"search box\", \"add to cart button\"), best 20 first, each with a ref"],
-  tree: ["read", "[tab=<id>] [filter=interactive] [depth=<15>] [ref=<ref>] [max=<chars>]", "the page as a tree of roles and names, each element with a ref (ref_12) that every selector= command takes as ref=; filter=interactive lists only what can be clicked or filled; ref= reads one part"],
+  tree: ["read", "[tab=<id>] [filter=interactive] [depth=<15>] [ref=<ref>] [max=<chars>]", "the page and its frames as a tree of roles and names, each element with a ref (ref_12, or f3_ref_12 inside a frame) that every selector= command takes as ref=; filter=interactive lists only what can be clicked or filled; ref= reads one part"],
   console: ["read", "[tab=<id>] [pattern=<regex>] [errors=true] [limit=<n>] [clear=true] [stop=true]", "the page's console messages and uncaught errors; the first call starts watching the tab (kept across its navigations), later calls read; stop=true ends it"],
   attr: ["read", "[tab=<id>] selector=<css> name=<attribute>", "one attribute of one element"],
   storage: ["read", "[tab=<id>] [kind=local|session]", "the page's localStorage or sessionStorage"],
+  pdf: ["read", "[tab=<id>] out=<file.pdf> [format=A4|Letter|Legal|A3|A5] [landscape=true] [pages=1-3] [scale=<0.1..2>] [margin=<cm>] [background=false]", "the page as a PDF file, as printing it would give"],
   screenshot: ["read", "[tab=<id>] [full=true | x= y= width= height= | selector=<css> | scroller=<css> [y=] [height=]] [scroll=<px>|bottom] [scrollx=<px>] [viewport=<w>x<h>] [mobile=true] [scale=<0.1..4>] [format=png|jpeg|webp] [quality=<1..100>] [delay=<ms>] [until=<css> | untiltext=<text> [ms=<timeout>]] [out=<file>]", "until= / untiltext= take it once that is on the page; picture of the visible part, the whole page, an area, one element or a box that scrolls on its own; scroll, page size, picture scale and format chosen; in the agent profile the tab need not be showing"],
 
-  click: ["act", "[tab=<id>] selector=<css> | ref=<ref> | text=<visible text> | x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<address of a frame>]", "click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile"],
+  click: ["act", "[tab=<id>] selector=<css> | ref=<ref> | text=<visible text> | x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<part of a frame's address>]", "click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile"],
   mouse: ["act", "[tab=<id>] x=<px> y=<px> | selector=<css> | ref=<ref> [action=click|double|triple|right|move|down|up] [modifiers=ctrl+shift]", "real mouse input at a point of the page or an element's centre; move hovers (agent profile)"],
   drag: ["act", "[tab=<id>] from=<x,y> to=<x,y> [moves=<12>] [modifiers=shift]", "drag with the real mouse from one point of the page to another (agent profile)"],
   fill: ["act", "[tab=<id>] selector=<css> | ref=<ref> value=<value> [frame=<address>]", "set a form field, whatever its kind: text, textarea, select (value or label), checkbox or radio (true/false)"],
@@ -87,11 +89,15 @@ export const OPS = {
   "download-delete": ["downloads", "id=<download id>", "delete the downloaded file from disk and from the list"],
   "download-rules": ["downloads", "[enabled=true|false]", "read the folder rules, or switch them on or off"],
 
-  "capture-start": ["network", "", "start recording requests (address, method, headers, status, timing)"],
+  route: ["network", "url=<address, part of one, or a pattern with *> block=true | [status=<200>] [body=<text> | file=<path>] | to=<address> [headers=\"Name: value | Other: value\"] [delay=<ms>] [method=GET] [times=<n>] [tab=<id>]", "a rule for requests: block them, answer them yourself (test data, an error), send them to another address, or change their headers or speed. For every tab, also ones opened later, unless tab= is given; the rule made last wins (agent's browser only)"],
+  "route-list": ["network", "", "the rules, and how often each was used"],
+  "route-remove": ["network", "[id=<r1>]", "take one rule away, or all of them"],
+  "capture-start": ["network", "[bodies=true] [tab=<id>]", "start recording requests (address, method, headers, status, timing); bodies=true also keeps what came back, 4 MB each at most (of one tab with tab=; agent's browser only)"],
   "capture-stop": ["network", "", "stop recording"],
   "capture-status": ["network", "", "is it recording, how many requests are kept"],
   "capture-list": ["network", "[q=<text>] [method=GET] [status=4] [errors=true] [tab=<id>] [limit=<n>]", "recorded requests, newest first"],
-  "capture-get": ["network", "id=<request id>", "one request in full, with headers and a curl command"],
+  "capture-get": ["network", "id=<request id> [max=<20000>] [out=<file>]", "one request in full, with headers, a curl command and the answer's body if bodies are kept; out= saves the body as a file"],
+  "capture-save": ["network", "out=<file.har> [q=<text>] [method=GET] [status=4] [errors=true] [tab=<id>]", "the recorded requests as a HAR file, with the bodies kept; sign-in headers only as their length"],
   "capture-clear": ["network", "", "forget the recorded requests"],
 
   "scope-list": ["security", "", "what the user has authorised for testing"],
@@ -122,11 +128,17 @@ export const OPS = {
   cookies: ["cookies", "url=<address> | domain=<domain>", "cookies for a site (agent profile only)"],
   "cookie-set": ["cookies", "url=<address> name=<name> value=<value> [path= secure=true httpOnly=true]", "set a cookie (agent profile only)"],
   "cookie-remove": ["cookies", "url=<address> name=<name>", "remove a cookie (agent profile only)"],
+  "state-save": ["cookies", "out=<file.json> [domain=<example.com>] [origins=<https://a.com,https://b.com>]", "the sign-ins as a file: all cookies, and localStorage of the sites open now and those named. Playwright's storageState format, so either can use the other's (agent profile only)"],
+  "state-load": ["cookies", "file=<file.json>", "take the sign-ins of such a file into this session (agent profile only)"],
 
   "record-start": ["recording", "[tab=<id>]", "start a GIF of a tab: a picture now and one after every command on it given with tab=; labelled with where it clicked and what it did (labels never show typed text; the pictures show the page as it is)"],
   "record-stop": ["recording", "", "take the last picture and stop adding"],
   "record-save": ["recording", "out=<file.gif> [width=<800>] [ms=<1000 per picture>] [labels=false] [clicks=false] [progress=false]", "draw the pictures into an animated GIF"],
   "record-clear": ["recording", "", "forget the recorded pictures"],
+  "video-start": ["recording", "[tab=<id>] [viewport=<1280x720>] [fps=<8>]", "film a tab as it moves, 10 minutes at most; it works with no window too (agent's browser only)"],
+  "video-stop": ["recording", "out=<file.webm>", "end the film and save it"],
+  "trace-start": ["recording", "[tab=<id>] [pictures=false]", "write down every command from now on: what it did, how long it took, the page after it, requests and console messages (agent's browser only)"],
+  "trace-stop": ["recording", "out=<file.html>", "end the trace and save it as one page that opens in any browser"],
 };
 
 // ---- Settings an agent may change ------------------------------------------------
@@ -177,9 +189,20 @@ function pageInfo() {
 }
 
 function pageText(selector, max) {
-  const el = selector ? document.querySelector(selector) : document.body;
+  const deep = (s) => s.split(" >>> ").reduce((r, p) => (r ? (r.shadowRoot || r).querySelector(p) : null), document);
+  const el = selector ? deep(selector) : document.body;
   if (!el) return { ok: false, error: "nothing matches " + selector };
-  const text = el.innerText || el.textContent || "";
+  let text = el.innerText || (selector ? el.textContent : "") || "";
+  // innerText leaves out what a web component draws: its words come after the page's own.
+  const inside = (root) => {
+    for (const host of root.querySelectorAll("*")) {
+      if (!host.shadowRoot) continue;
+      const own = [...host.shadowRoot.children].filter((k) => !["STYLE", "SCRIPT", "LINK", "TEMPLATE"].includes(k.tagName)).map((k) => (k.innerText || "").trim()).filter(Boolean).join("\n");
+      if (own) text += (text ? "\n" : "") + own;
+      inside(host.shadowRoot);
+    }
+  };
+  inside(el);
   return { ok: true, title: document.title, url: location.href, text: text.slice(0, max), truncated: text.length > max, length: text.length };
 }
 
@@ -316,13 +339,20 @@ function pageClick(selector, text, pointOnly, x, y, nth) {
   } else if (text) {
     // Exact text first, else text that contains it; nth= picks among them in page order.
     const want = text.trim().toLowerCase();
-    const candidates = document.querySelectorAll("a, button, [role=button], [role=link], [role=tab], [role=menuitem], input[type=submit], input[type=button], summary, label");
     const exact = [];
     const part = [];
-    for (const c of candidates) {
-      const t = (c.innerText || c.value || c.getAttribute("aria-label") || "").trim().toLowerCase();
-      if (t === want) exact.push(c);
-      else if (t.includes(want)) part.push(c);
+    const look = (root) => {
+      for (const c of root.querySelectorAll("a, button, [role=button], [role=link], [role=tab], [role=menuitem], input[type=submit], input[type=button], summary, label")) {
+        const t = (c.innerText || c.value || c.getAttribute("aria-label") || "").trim().toLowerCase();
+        if (t === want) exact.push(c);
+        else if (t.includes(want)) part.push(c);
+      }
+    };
+    look(document);
+    // Nothing on the page itself: inside its web components.
+    if (!exact.length && !part.length) {
+      const into = (root) => { for (const h of root.querySelectorAll("*")) if (h.shadowRoot) { look(h.shadowRoot); into(h.shadowRoot); } };
+      into(document);
     }
     const list = exact.length ? exact : part;
     matches = list.length;
@@ -459,7 +489,37 @@ function pageHas(selector, text) {
 // A page that re-renders drops the attribute with the element: the command then says the ref is
 // gone and to read the page again. Password values are never listed.
 export const REF_ATTR = "data-gamblium-ref";
-export const refSelector = (ref) => (/^ref_\d+$/.test(String(ref)) ? `[${REF_ATTR}="${ref}"]` : null);
+export const refSelector = (ref) => { const m = /^(?:f\d+_)?(ref_\d+)$/.exec(String(ref)); return m ? `[${REF_ATTR}="${m[1]}"]` : null; };
+/** The frame a ref is in: "f12_ref_3" was listed inside frame 12. */
+export const refFrame = (ref) => { const m = /^f(\d+)_ref_\d+$/.exec(String(ref)); return m ? Number(m[1]) : null; };
+// The commands that work inside a frame.
+const FRAME_OPS = new Set(["click", "fill", "press", "type", "wait", "text", "html", "links", "elements", "forms", "find", "attr", "select", "check", "hover", "focus", "submit", "tree"]);
+
+// In the page: the way to a ref inside a web component ("host >>> element"), null when the plain
+// selector finds it or nothing does.
+function pageRefPath(attr, ref) {
+  const sel = (r) => `[${attr}="${r}"]`;
+  if (document.querySelector(sel(ref))) return null;
+  const html = document.documentElement;
+  const look = (root) => {
+    for (const host of root.querySelectorAll("*")) {
+      if (!host.shadowRoot) continue;
+      const rest = host.shadowRoot.querySelector(sel(ref)) ? [sel(ref)] : look(host.shadowRoot);
+      if (!rest) continue;
+      let r = host.getAttribute(attr);
+      if (!r) {
+        const n = (Number(html.getAttribute("data-gamblium-ref-next")) || 0) + 1;
+        html.setAttribute("data-gamblium-ref-next", String(n));
+        r = "ref_" + n;
+        host.setAttribute(attr, r);
+      }
+      return [sel(r), ...rest];
+    }
+    return null;
+  };
+  const way = look(document);
+  return way && way.join(" >>> ");
+}
 
 // The page as a tree of roles and names (Claude in Chrome's read_page). filter: "all" | "interactive".
 function pageTree(filter, depth, rootRef, max) {
@@ -913,7 +973,7 @@ function pngWidth(b64) {
   } catch { return null; }
 }
 
-async function withDebugger(tabId, fn) {
+async function withDebugger(tabId, fn, limitMs = 8000) {
   if (!chrome.debugger) {
     return { ok: false, needsAgentProfile: true, error: "real input needs the agent profile: gamblium launch --agent" };
   }
@@ -926,7 +986,7 @@ async function withDebugger(tabId, fn) {
   const send = (method, params) =>
     Promise.race([
       chrome.debugger.sendCommand(target, method, params || {}),
-      new Promise((_, reject) => setTimeout(() => reject(new Error(method + " got no answer from the tab within 8 s")), 8000)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error(method + ` got no answer from the tab within ${limitMs / 1000} s`)), limitMs)),
     ]);
   try {
     return await fn(send);
@@ -1016,7 +1076,7 @@ function realText(tabId, text, submit) {
   });
 }
 
-function realEval(tabId, code) {
+function realEval(tabId, code, limitMs = 8000) {
   return withDebugger(tabId, async (send) => {
     const r = await send("Runtime.evaluate", { expression: code, returnByValue: true, awaitPromise: true, userGesture: true });
     if (r.exceptionDetails) {
@@ -1024,7 +1084,7 @@ function realEval(tabId, code) {
       return { ok: false, error: (ex && (ex.description || ex.value)) || r.exceptionDetails.text || "the code threw" };
     }
     return { ok: true, real: true, value: r.result.value === undefined ? null : r.result.value };
-  });
+  }, limitMs);
 }
 
 // A drag with the real mouse: pressed at one point, moved in steps, let go at the other.
@@ -1083,6 +1143,27 @@ function realUploadFiles(tabId, selector, files) {
     await send("DOM.setFileInputFiles", { objectId, files });
     return { ok: true, real: true, uploaded: files.map((f) => f.split(/[\\/]/).pop()) };
   });
+}
+
+const PAPER = { a3: [11.69, 16.54], a4: [8.27, 11.69], a5: [5.83, 8.27], letter: [8.5, 11], legal: [8.5, 14] };
+// What `pdf` asks of the browser, checked. Inches, as the browser counts.
+export function pdfOptions(c) {
+  const paper = PAPER[String(c.format ?? "A4").toLowerCase()];
+  if (!paper) throw new Error("format must be A3, A4, A5, Letter or Legal");
+  const scale = c.scale === undefined ? 1 : Number(c.scale);
+  if (!(scale >= 0.1 && scale <= 2)) throw new Error("scale must be a number from 0.1 to 2");
+  const margin = c.margin === undefined ? 1 : Number(c.margin);
+  if (!(margin >= 0 && margin <= 5)) throw new Error("margin must be 0 to 5 (cm)");
+  const pages = c.pages === undefined ? "" : String(c.pages).replace(/\s/g, "");
+  if (pages && !/^\d+(-\d*)?(,\d+(-\d*)?)*$/.test(pages)) throw new Error("pages must look like 1-3 or 1,4,6-");
+  const m = margin / 2.54;
+  return { paperWidth: paper[0], paperHeight: paper[1], landscape: c.landscape === true, printBackground: c.background !== false, scale, pageRanges: pages, marginTop: m, marginBottom: m, marginLeft: m, marginRight: m };
+}
+function realPdf(tabId, options) {
+  return withDebugger(tabId, async (send) => {
+    const r = await send("Page.printToPDF", options);
+    return { ok: true, tab: tabId, dataUrl: "data:application/pdf;base64," + r.data };
+  }, 25000);
 }
 
 // What an agent may ask of a picture (owner, Nov 14 2026: "through the CLI we control the
@@ -1173,7 +1254,7 @@ function realScreenshot(tabId, o) {
       await sleepMs(80);
       return evalIn("[scrollX, scrollY]");
     };
-    const picture = (clip, fmt = o.format) => send("Page.captureScreenshot", {
+    const picture = (clip, fmt = o.format) => takePicture(send, {
       format: fmt, ...(fmt !== "png" && o.quality !== undefined ? { quality: Math.round(o.quality) } : {}),
       ...(clip ? { clip: { ...clip, scale: o.scale } } : {}),
     });
@@ -1473,7 +1554,7 @@ async function waitLoaded(tabId, ms = 20000) {
     const t = await tabNow(tabId);
     if (t.status === "complete") return t;
     tabId = t.id;
-    await sleepMs(150);
+    await sleepMs(50);
   }
   return tabNow(tabId);
 }
@@ -1536,12 +1617,13 @@ function pageLogin(user, pass, submit, site) {
 /** The tab, aimed at one of its frames when a command names it (frame=<address>): the exact
  *  address, else the same page with other parameters, else the only frame of that site. */
 async function inFrame(tab, address) {
-  if (!address) return tab;
+  if (address === undefined || address === null || address === "") return tab;
+  if (typeof address === "number") return { ...tab, inFrame: address };
   const frames = ((await chrome.webNavigation.getAllFrames({ tabId: tab.id }).catch(() => null)) || []).filter((f) => f.frameId !== 0);
   const cut = (u, n) => { try { const x = new URL(u); return n ? x.origin : x.origin + x.pathname; } catch { return ""; } };
   const only = (list) => (list.length === 1 ? list[0] : null);
-  const f = frames.find((x) => x.url === address) || only(frames.filter((x) => cut(x.url) === cut(address))) || only(frames.filter((x) => cut(x.url, 1) === cut(address, 1)));
-  if (!f) throw new Error("the page has no frame " + String(address).slice(0, 120));
+  const f = frames.find((x) => x.url === address) || only(frames.filter((x) => cut(x.url) === cut(address))) || only(frames.filter((x) => cut(address, 1) && cut(x.url, 1) === cut(address, 1))) || only(frames.filter((x) => x.url.includes(address)));
+  if (!f) throw new Error("the page has no frame " + String(address).slice(0, 120) + (frames.length ? "; its frames: " + frames.slice(0, 8).map((x) => x.url.slice(0, 120)).join(", ") : "") + ". Any part of the address that fits one frame will do, and tree gives refs inside frames");
   return { ...tab, inFrame: f.frameId };
 }
 
@@ -1682,6 +1764,19 @@ export function makeCtl(deps) {
     return r && r.ok === false ? { ok: false, error: r.error || "failed" } : { ok: true, id: String(id), engine: "gamblium" };
   };
 
+  const net = deps.net || null;
+  const NOT_HERE = { ok: false, needsAgentProfile: true, error: "this works only in an agent's own browser (a named session, or gamblium launch --agent), not in a person's window" };
+  const held = (work) => async (c) => (net ? work(c) : NOT_HERE);
+  const captureFilter = (c) => {
+    const filter = {};
+    if (c.q !== undefined) filter.text = String(c.q);
+    if (c.method) filter.method = String(c.method).toUpperCase();
+    if (c.status !== undefined) filter.statusClass = Number(String(c.status)[0]);
+    if (c.errors === true) filter.errorsOnly = true;
+    if (typeof c.tab === "number") filter.tabId = c.tab;
+    return filter;
+  };
+
   const handlers = {
     // ---- browser
     help: async () => ({ ok: true, ops: Object.fromEntries(Object.entries(OPS).map(([k, [group, args, about]]) => [k, { group, args, about }])) }),
@@ -1756,8 +1851,15 @@ export function makeCtl(deps) {
       const addr = openableUrl(c.url);
       if (!addr.ok) return addr;
       c = { ...c, url: addr.url };
-      let t = await chrome.tabs.create({ url: c.url, active: !c.background, ...(typeof c.window === "number" ? { windowId: c.window } : {}) });
+      // With rules or a trace on, the tab is made ready before its page is asked for: they hold from
+      // the first request.
+      const first = !!net && net.active();
+      let t = await chrome.tabs.create({ url: first ? "about:blank" : c.url, active: !c.background, ...(typeof c.window === "number" ? { windowId: c.window } : {}) });
       const id = t.id;
+      if (first) {
+        await net.ensure(id);
+        await chrome.tabs.update(id, { url: c.url });
+      }
       // An address that is a file (a CSV export) becomes a download and its tab goes away: say so,
       // not a tab id that answers nothing (Nov 16 2026). `fetch url=` reads such a body as text.
       const gone = { ok: false, becameDownload: true, error: "that address is a file: it became a download and its tab closed. Read it as text with: fetch url=<address>" };
@@ -1769,6 +1871,10 @@ export function makeCtl(deps) {
       }
       await sleepMs(c.wait ? 300 : 900);
       t = await chrome.tabs.get(id).catch(() => null);
+      if (t && first && c.url !== "about:blank" && t.url === "about:blank" && !t.pendingUrl) {
+        await chrome.tabs.remove(id).catch(() => {});
+        return gone;
+      }
       if (!t) return gone;
       return { ok: true, tab: tabRow(t) };
     },
@@ -1880,7 +1986,12 @@ export function makeCtl(deps) {
         if (!addr.ok) return addr;
         c = { ...c, url: addr.url };
       }
-      const w = await chrome.windows.create({ ...(c.url ? { url: c.url } : {}), ...pick(c, ["left", "top", "width", "height"]) });
+      const first = !!net && net.active() && !!c.url; // as in open
+      const w = await chrome.windows.create({ ...(c.url ? { url: first ? "about:blank" : c.url } : {}), ...pick(c, ["left", "top", "width", "height"]) });
+      if (first) {
+        await net.ensure(w.tabs[0].id);
+        await chrome.tabs.update(w.tabs[0].id, { url: c.url });
+      }
       return { ok: true, window: windowRow(w), tab: w.tabs && w.tabs[0] ? w.tabs[0].id : null };
     },
     "window-close": async (c) => {
@@ -1906,25 +2017,25 @@ export function makeCtl(deps) {
     },
 
     // ---- read
-    page: async (c) => inPage(await resolveTab(c.tab), pageInfo, []),
-    text: async (c) => inPage(await resolveTab(c.tab), pageText, [c.selector || null, Number(c.max) || 50000]),
-    html: async (c) => inPage(await resolveTab(c.tab), pageHtml, [c.selector || null, Number(c.max) || 200000]),
-    links: async (c) => inPage(await resolveTab(c.tab), pageLinks, [Number(c.max) || 300]),
+    page: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageInfo, []),
+    text: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageText, [c.selector || null, Number(c.max) || 50000]),
+    html: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageHtml, [c.selector || null, Number(c.max) || 200000]),
+    links: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageLinks, [Number(c.max) || 300]),
     elements: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageElements, ["selector", c.selector, Number(c.max) || 50]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageElements, ["selector", c.selector, Number(c.max) || 50]);
     },
-    forms: async (c) => inPage(await resolveTab(c.tab), pageElements, ["forms", null, Number(c.max) || 200]),
+    forms: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageElements, ["forms", null, Number(c.max) || 200]),
     find: async (c) => {
-      if (c.query !== undefined) return inPage(await resolveTab(c.tab), pageFind, [String(c.query), Math.max(1, Math.min(50, Number(c.max) || 20))]);
+      if (c.query !== undefined) return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageFind, [String(c.query), Math.max(1, Math.min(50, Number(c.max) || 20))]);
       if (c.text === undefined) return { ok: false, error: "find needs text=<text it shows> or query=<what it is, e.g. \"search box\">" };
-      return inPage(await resolveTab(c.tab), pageElements, ["text", String(c.text), Number(c.max) || 30]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageElements, ["text", String(c.text), Number(c.max) || 30]);
     },
     attr: async (c) => {
       need(c, "selector", "name");
-      return inPage(await resolveTab(c.tab), pageAttr, [c.selector, String(c.name)]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAttr, [c.selector, String(c.name)]);
     },
-    storage: async (c) => inPage(await resolveTab(c.tab), pageStorage, [c.kind === "session" ? "session" : "local"]),
+    storage: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageStorage, [c.kind === "session" ? "session" : "local"]),
     screenshot: async (c) => {
       // until=<css> (or untiltext=<text>): a page drawn by its scripts is pictured once that is there.
       if (c.until !== undefined || c.untiltext !== undefined) {
@@ -2004,7 +2115,7 @@ export function makeCtl(deps) {
       }
       need(c, "selector");
       needGiven(c, "text");
-      const t = await resolveTab(c.tab);
+      const t = await inFrame(await resolveTab(c.tab), c.frame);
       if (c.real !== true) return inPage(t, pageType, [c.selector, String(c.text), !!c.submit]);
       const focused = await inPage(t, pageAct, ["focus", c.selector, null]);
       if (!focused || focused.ok === false) return focused;
@@ -2068,23 +2179,23 @@ export function makeCtl(deps) {
     select: async (c) => {
       need(c, "selector");
       needGiven(c, "value");
-      return inPage(await resolveTab(c.tab), pageAct, ["select", c.selector, String(c.value)]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["select", c.selector, String(c.value)]);
     },
     check: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageAct, ["check", c.selector, c.on !== false]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["check", c.selector, c.on !== false]);
     },
     hover: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageAct, ["hover", c.selector, null]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["hover", c.selector, null]);
     },
     focus: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageAct, ["focus", c.selector, null]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["focus", c.selector, null]);
     },
     submit: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageAct, ["submit", c.selector, null]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["submit", c.selector, null]);
     },
     scroll: async (c) => {
       const t = await resolveTab(c.tab);
@@ -2134,15 +2245,15 @@ export function makeCtl(deps) {
         if (!json || !r || r.ok === false || typeof r.value !== "string") return r;
         try { return { ...r, value: JSON.parse(r.value) }; } catch (e) { return { ok: false, error: "json=true: the value is not JSON (" + String(e.message || e) + ")" }; }
       };
-      if (c.real === true) return parsed(await realEval(t.id, String(c.code)));
       // limit=<seconds>: longer than the page's usual 10 s, for this one eval (at most 120; give the
       // command a --timeout above it). `wait` already means "wait for the page" elsewhere.
       const limitS = Math.min(120, Math.max(10, Number(c.limit) || 10));
+      if (c.real === true) return parsed(await realEval(t.id, String(c.code), limitS * 1000));
       const r = await inPage(t, pageEval, [String(c.code), json], "MAIN", false, limitS * 1000);
       if (r && r.timedOut) return { ok: false, error: `the code ran longer than ${limitS} s and was left running in the page; give it limit=<seconds> (up to 120) and a --timeout above that, or log progress with console.log` };
       // A site that forbids eval: in the agent profile, run it the other way.
       if (r && r.ok === false && chrome.debugger && /unsafe-eval|Content Security Policy|Trusted ?Type|EvalError/i.test(r.error || "")) {
-        return parsed(await realEval(t.id, String(c.code)));
+        return parsed(await realEval(t.id, String(c.code), limitS * 1000));
       }
       return r;
     },
@@ -2150,7 +2261,29 @@ export function makeCtl(deps) {
     // ---- Claude in Chrome parity (owner, Nov 29 2026) -------------------------------------------
     tree: async (c) => {
       const filter = c.filter === "interactive" ? "interactive" : "all";
-      return inPage(await resolveTab(c.tab), pageTree, [filter, Math.max(1, Math.min(60, Number(c.depth) || 15)), c.ref ? String(c.ref) : null, Math.max(1000, Number(c.max) || 50000)]);
+      const tab = await resolveTab(c.tab);
+      const max = Math.max(1000, Number(c.max) || 50000);
+      const read = (at, ref, left) => inPage(at, pageTree, [filter, Math.max(1, Math.min(60, Number(c.depth) || 15)), ref, left]);
+      const mark = (r, id) => (r && r.tree ? { ...r, tree: r.tree.replace(/\[(ref_\d+)\]/g, `[f${id}_$1]`) } : r);
+      const from = c.ref ? refFrame(c.ref) : null;
+      if (from !== null) return mark(await read(await inFrame(tab, from), String(c.ref).replace(/^f\d+_/, ""), max), from);
+      if (c.frame) {
+        const at = await inFrame(tab, c.frame);
+        return mark(await read(at, null, max), at.inFrame);
+      }
+      const page = await read(tab, c.ref ? String(c.ref) : null, max);
+      if (c.ref || !page || page.ok === false || typeof page.tree !== "string") return page;
+      // What its frames hold comes after the page, each element with a ref that says its frame.
+      const frames = ((await chrome.webNavigation.getAllFrames({ tabId: tab.id }).catch(() => null)) || []).filter((f) => f.frameId !== 0 && /^(https?:|about:srcdoc)/.test(f.url)).slice(0, 12);
+      for (const f of frames) {
+        const left = max - page.tree.length;
+        if (left < 1000) break;
+        const r = mark(await read({ ...tab, inFrame: f.frameId }, null, left).catch(() => null), f.frameId);
+        if (!r || !r.tree) continue;
+        page.tree += `${page.tree ? "\n" : ""}- frame ${JSON.stringify(f.url.slice(0, 160))}\n` + r.tree.split("\n").map((l) => "  " + l).join("\n");
+        page.nodes += r.nodes || 0;
+      }
+      return page;
     },
     fill: async (c) => {
       need(c, "selector");
@@ -2211,6 +2344,15 @@ export function makeCtl(deps) {
       return recordSave({ labels: c.labels !== false, clicks: c.clicks !== false, progress: c.progress !== false, width: Number(c.width) || 800, delayMs: Number(c.ms) || 1000 });
     },
     "record-clear": async () => recordClear(),
+    "video-start": held(async (c) => net.videoStart(await wake(await resolveTab(c.tab)), c)),
+    "video-stop": held(async (c) => (need(c, "out"), net.videoStop())),
+    "trace-start": held((c) => net.traceStart(c)),
+    "trace-stop": held(async (c) => (need(c, "out"), net.traceStop())),
+    pdf: async (c) => {
+      need(c, "out");
+      const options = pdfOptions(c);
+      return realPdf((await wake(await resolveTab(c.tab))).id, options);
+    },
 
     // ---- downloads
     // Every download goes through Gamblium's downloader (owner, Nov 14 2026); only what the
@@ -2285,17 +2427,22 @@ export function makeCtl(deps) {
     },
 
     // ---- network capture
-    "capture-start": async () => deps.capture.start(),
-    "capture-stop": async () => deps.capture.stop(),
+    route: held((c) => net.route(c)),
+    "route-list": held(() => net.routeList()),
+    "route-remove": held((c) => net.routeRemove(c.id)),
+    "capture-start": async (c) => {
+      if (c.bodies !== true) return deps.capture.start();
+      if (!net) return NOT_HERE;
+      const r = await deps.capture.start();
+      return r.ok ? { ...r, bodies: true, ...(await net.bodiesOn(c.tab)) } : r;
+    },
+    "capture-stop": async () => {
+      if (net) await net.bodiesOff();
+      return deps.capture.stop();
+    },
     "capture-status": async () => ({ ok: true, ...(await deps.capture.status()) }),
     "capture-list": async (c) => {
-      const filter = {};
-      if (c.q !== undefined) filter.text = String(c.q);
-      if (c.method) filter.method = String(c.method).toUpperCase();
-      if (c.status !== undefined) filter.statusClass = Number(String(c.status)[0]);
-      if (c.errors === true) filter.errorsOnly = true;
-      if (typeof c.tab === "number") filter.tabId = c.tab;
-      return { ok: true, requests: await deps.capture.list(filter, Number(c.limit) || 100) };
+      return { ok: true, requests: await deps.capture.list(captureFilter(c), Number(c.limit) || 100) };
     },
     "capture-get": async (c) => {
       need(c, "id");
@@ -2303,17 +2450,22 @@ export function makeCtl(deps) {
       if (!r) return { ok: false, error: "no recorded request " + c.id };
       // An agent sees sign-in headers as their length (review 2, 3.2); the person's own Security
       // page keeps them, for a replay on a target they may test.
-      const secret = /^(cookie|set-cookie|authorization|proxy-authorization|x-api-key|x-auth-token|x-csrf-token)$/i;
-      const hide = (list) => (Array.isArray(list) ? list.map((h) => (h && secret.test(h.name) ? { ...h, value: `(${String(h.value ?? "").length} characters)` } : h)) : list);
+      const hide = (list) => (Array.isArray(list) ? list.map((h) => (h && SECRET_HEADER.test(h.name) ? { ...h, value: `(${String(h.value ?? "").length} characters)` } : h)) : list);
       const out = JSON.parse(JSON.stringify(r));
       // Every headers list wherever it sits (record.requestHeaders, ...; review 3, A5).
       const walk = (o) => { if (!o || typeof o !== "object") return; for (const k of Object.keys(o)) { if (/headers$/i.test(k)) o[k] = hide(o[k]); else walk(o[k]); } };
       walk(out);
       // A curl command carries the same headers: given only when it holds none of them.
       if (typeof out.curl === "string" && /-H\s+'(cookie|set-cookie|authorization|proxy-authorization|x-api-key|x-auth-token|x-csrf-token)\s*:/i.test(out.curl)) out.curl = "(not given to agents: it holds sign-in headers)";
-      return { ok: true, ...out };
+      const body = net ? net.bodyOf(r.record, { max: Math.max(1, Number(c.max) || 20000), file: c.out !== undefined }) : {};
+      if (c.out !== undefined && !body.dataUrl) return { ok: false, error: "there is no body to save: " + (body.bodyNote || "bodies are kept only in an agent's own browser") };
+      return { ok: true, ...out, ...body };
     },
-    "capture-clear": async () => deps.capture.clear(),
+    "capture-save": held(async (c) => (need(c, "out"), net.har(captureFilter(c)))),
+    "capture-clear": async () => {
+      if (net) net.bodiesClear();
+      return deps.capture.clear();
+    },
 
     // ---- security (through the helper; the scope rule applies and an agent cannot widen the scope)
     "scope-list": async () => deps.native({ type: "scope-list" }),
@@ -2383,6 +2535,8 @@ export function makeCtl(deps) {
       const removed = await chrome.cookies.remove({ url: String(c.url), name: String(c.name) });
       return { ok: !!removed, ...(removed ? {} : { error: "no such cookie" }) };
     },
+    "state-save": held(async (c) => (need(c, "out"), net.stateSave(c))),
+    "state-load": held((c) => (c.state === undefined ? { ok: false, error: "state-load needs file=<file.json>" } : net.stateLoad(c.state))),
   };
 
   // ---- GIF recording (Claude in Chrome's gif_creator) -----------------------------------------
@@ -2520,6 +2674,11 @@ export function makeCtl(deps) {
     return { ok: true, done: steps.length, results, ms: Date.now() - started };
   };
 
+  // What a trace leaves out (a run's steps are written down one by one), and what changes the page
+  // among the tab commands.
+  const NOT_TRACED = new Set(["run", "help", "info", "trace-start", "trace-stop"]);
+  const PAGE_CHANGES = new Set(["open", "navigate", "reload", "full-reload", "back", "forward", "activate"]);
+
   async function ctl(cmd) {
     const handler = Object.hasOwn(handlers, cmd.op) ? handlers[cmd.op] : null;
     if (!handler) return { ok: false, error: "unknown command '" + cmd.op + "'. Try: gamblium ctl help" };
@@ -2542,6 +2701,11 @@ export function makeCtl(deps) {
       const sel = refSelector(asked);
       if (!sel) return { ok: false, error: `ref=${asked} is not a ref: refs look like ref_12 and come from tree, find, elements or forms` };
       if (cmd.selector === undefined) cmd = { ...cmd, selector: sel };
+      const inside = refFrame(asked);
+      if (inside !== null) {
+        if (!FRAME_OPS.has(cmd.op) || cmd.real === true || cmd.modifiers) return { ok: false, error: `${asked} is inside a frame: click, fill, press, type, select, check and the reading commands work there, without real=true or modifiers` };
+        cmd = { ...cmd, frame: inside };
+      }
     }
     if (cmd.tab !== undefined && typeof cmd.tab !== "number") {
       const n = Number(cmd.tab);
@@ -2559,7 +2723,27 @@ export function makeCtl(deps) {
       // counts as in use from now.
       const group = OPS[cmd.op] ? OPS[cmd.op][0] : "";
       const touched = deps.touch ? await deps.touch(typeof cmd.tab === "number" ? cmd.tab : null, group, cmd.op) : null;
-      let answer = await handler(cmd);
+      const began = Date.now();
+      if (net && typeof touched === "number") await net.ensure(touched).catch(() => {});
+      let answer;
+      if (asked !== undefined && cmd.op !== "tree" && cmd.selector === refSelector(asked)) {
+        const at = await resolveTab(cmd.tab).catch(() => null);
+        const way = at ? await inPage(typeof cmd.frame === "number" ? { ...at, inFrame: cmd.frame } : at, pageRefPath, [REF_ATTR, String(asked).replace(/^f\d+_/, "")]).catch(() => null) : null;
+        if (typeof way === "string" && way.includes(" >>> ")) cmd = { ...cmd, selector: way };
+      }
+      try {
+        answer = await handler(cmd);
+      } catch (e) {
+        answer = { ok: false, error: errText(e) };
+      }
+      if (net && net.traceOn() && !NOT_TRACED.has(cmd.op)) {
+        const failed = !answer || answer.ok === false;
+        const tab = answer && answer.tab && typeof answer.tab === "object" ? answer.tab.id : touched;
+        await net.traceStep(
+          { label: recordLabel(cmd, answer || {}), at: began, ms: Date.now() - began, ok: !failed, error: failed ? answer && answer.error : null, tab, picture: failed || group === "act" || PAGE_CHANGES.has(cmd.op) },
+          async (id) => ((await handlers.screenshot({ tab: id, format: "jpeg", quality: 55 })) || {}).dataUrl || null,
+        ).catch(() => {});
+      }
       if (asked !== undefined && answer && answer.ok === false && String(answer.error || "").includes(REF_ATTR)) {
         answer = { ...answer, stale: true, error: `${asked} is no longer on the page (it changed since it was read): read it again with tree or find` };
       }
