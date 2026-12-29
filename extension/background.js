@@ -2284,7 +2284,7 @@ async function spaceToContainer(groupId) {
   if (!list || list.ok === false) return { ok: false, error: (list && list.error) || "the helper did not answer" };
   const exists = (list.sessions || []).some((s) => s.name === name);
   const made = await native({ type: "named-sessions", args: exists ? ["open", name] : ["create", name, "--window"] });
-  if (!made || made.ok === false) return { ok: false, error: (made && made.error) || "could not start the container" };
+  if (!made || made.ok === false) return { ok: false, error: (made && made.error) || "Could not start the session" };
   let opened = 0;
   for (const u of urls) {
     const r = await native({ type: "named-sessions", args: ["open-url", name, u] });
@@ -2452,7 +2452,8 @@ async function startTorrent(address, dir) {
  *  page opens with the link in its box and says why. */
 async function torrentLink(link) {
   const r = await startTorrent(link);
-  const refused = r?.ok === false && /VPN|proxy/i.test(String(r.error || ""));
+  // A routing refusal (Tor or a proxy is on): open the Downloads page with the link and the reason.
+  const refused = r?.ok === false && (r.route === true || /\bTor\b|VPN|proxy/i.test(String(r.error || "")));
   await chrome.tabs.create({ url: refused ? chrome.runtime.getURL(`ui/downloads.html?torrent=${encodeURIComponent(link)}`) : "chrome://newtab/#/downloads" });
   return { ok: true };
 }
@@ -3241,7 +3242,7 @@ async function native(request) {
   if (!request || !NATIVE_TYPES.has(request.type)) return { ok: false, error: "unknown helper request" };
   if (needsRoute(request)) {
     const routed = await withBrowserRoute(request).catch((e) => ({ error: `The browser's proxy could not be read: ${String(e?.message || e)}` }));
-    if (routed.error) return { ok: false, error: routed.error };
+    if (routed.error) return { ok: false, error: routed.error, route: routed.route === true };
     request = routed.request;
   }
   try {
@@ -3504,7 +3505,7 @@ let vpnPolling = null;
 
 async function vpnShown(st) {
   const on = st?.state === "on";
-  const text = on ? "VPN" : st?.state === "starting" ? `${st.progress ?? 0}%` : "";
+  const text = on ? "Tor" : st?.state === "starting" ? `${st.progress ?? 0}%` : "";
   // An update that is ready keeps its mark: "Restart to update" matters more.
   if ((await chrome.action.getBadgeText({}).catch(() => "")) === "\u2191") return;
   chrome.action.setBadgeText({ text }).catch(() => {});
@@ -3556,7 +3557,7 @@ function vpnWait() {
 async function vpnOn() {
   const before = await chrome.proxy.settings.get({ incognito: false });
   if (before.levelOfControl === "controlled_by_other_extensions" || before.levelOfControl === "not_controllable") {
-    return { ok: false, error: "This window's proxy is set by the browser's start (a pen-test session?), so the VPN cannot change it." };
+    return { ok: false, error: "This window's proxy is set by the browser's start (a pen-test session?), so Tor cannot change it." };
   }
   const { vpnWanted, vpnBefore } = await chrome.storage.local.get({ vpnWanted: false, vpnBefore: null });
   // The proxy that was set before the VPN, to put back on switching off (only the first time).
@@ -3583,7 +3584,7 @@ async function vpnOff() {
 // A new exit for everyone on the VPN: Tor starts again with new circuits.
 async function vpnRenew() {
   const { vpnWanted } = await chrome.storage.local.get({ vpnWanted: false });
-  if (!vpnWanted) return { ok: false, error: "The VPN is off." };
+  if (!vpnWanted) return { ok: false, error: "Tor is off." };
   const r = await native({ type: "vpn-renew" }).catch(() => null);
   if (r?.ok === false) return r;
   return { ok: true, ...(await vpnWait()) };

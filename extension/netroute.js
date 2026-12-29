@@ -52,20 +52,22 @@ export function needsRoute(request) {
   return DOWNLOADS.has(t) || TOOLS.has(t) || DIRECT_ONLY.has(t);
 }
 
-/** The request with its route: { request } to send, or { error } when it must not be started. */
+/** The request with its route: { request } to send, or { error, route: true } when a proxy or Tor
+ *  means it must not be started. `route` marks a routing refusal (the caller shows the reason)
+ *  so callers never have to match the message text. */
 export function withRoute(request, value, vpn = false) {
   const url = request.type === 'cve' ? 'https://services.nvd.nist.gov/' : request.url || (request.host || request.target ? `http://${request.host || request.target}/` : 'https://any.example/');
   // A torrent's peers are reached directly whatever its own address: judged as if on the web.
   const torrent = isTorrentAddress(url);
   const r = routeFor(value, torrent ? 'https://any.example/' : url);
-  const name = vpn ? 'the VPN' : 'your proxy';
-  if (r.unknown) return { error: `This can't follow the proxy this browser uses, so it was not started: it would show your real address.` };
+  const name = vpn ? 'Tor' : 'your proxy';
+  if (r.unknown) return { error: `This can't follow the proxy this browser uses, so it was not started: it would show your real address.`, route: true };
   if (!r.proxy) return { request: { ...request, proxy: null } };
-  if (torrent) return { error: `Torrents can't go through ${name}: the other computers would see your real address. Switch ${name} off to start it.` };
+  if (torrent) return { error: `Torrents can't go through ${name}: the other computers would see your real address. Switch ${name} off to start it.`, route: true };
   // A web proxy on this computer (Burp and the like) inspects, it hides nobody: the security tools
   // go on straight to the target there, as before. A SOCKS proxy (Tor) hides the address.
   const inspects = /^http:\/\/(127\.|localhost:|\[::1\])/.test(r.proxy);
   if (inspects && (DIRECT_ONLY.has(request.type) || TOOLS.has(request.type))) return { request: { ...request, proxy: null } };
-  if (DIRECT_ONLY.has(request.type)) return { error: `This check can't go through ${name}: the target would see your real address. Switch ${name} off to run it.` };
+  if (DIRECT_ONLY.has(request.type)) return { error: `This check can't go through ${name}: the target would see your real address. Switch ${name} off to run it.`, route: true };
   return { request: { ...request, proxy: r.proxy } };
 }

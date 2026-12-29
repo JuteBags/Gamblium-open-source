@@ -107,7 +107,7 @@ pub fn args_for(req: &Value) -> Result<Vec<String>, String> {
     Ok(args)
 }
 
-const TORRENT_PROXY: &str = "Torrents can't go through a proxy or the VPN: the other computers would see your real address. Switch it off to go on.";
+const TORRENT_PROXY: &str = "Torrents can't go through a proxy or Tor: the other computers would see your real address. Switch it off to go on.";
 
 /// The proxy a request must go through (extension/netroute.js works it out from the browser's own
 /// setting): `http`, `socks4` or `socks5://host:port`, nothing else.
