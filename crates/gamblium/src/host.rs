@@ -926,6 +926,31 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             crate::pentest_send(url, method, &headers, body, &scope)
         }
 
+        // Burst/race: fire N identical requests at one in-scope target, released together, to find a
+        // check-then-act race. Scope-gated inside pentest_burst, exactly like pentest-send.
+        "pentest-burst" => {
+            let url = text(req, "url")?;
+            let method = req["method"].as_str().unwrap_or("GET");
+            let body = req["body"].as_str().unwrap_or("");
+            let count = req["count"].as_u64().unwrap_or(20) as usize;
+            let headers: Vec<(String, String)> = req["headers"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|h| Some((h["name"].as_str()?.to_owned(), h["value"].as_str().unwrap_or("").to_owned()))).collect())
+                .unwrap_or_default();
+            let (_, scope) = read_scope();
+            crate::race::pentest_burst(url, method, &headers, body, count, &scope)
+        }
+
+        // A one-line record of a burst or fuzz run (host, how many), for the owner's audit trail.
+        // The person ran it from the Pentest window; secrets are never written (agentlog strips them).
+        "pentest-log" => {
+            let action = text(req, "action")?;
+            let host = text(req, "host")?;
+            let count = req["count"].as_u64().unwrap_or(0);
+            crate::agentlog::write("the Pentest window", &json!({ "op": action, "host": host, "count": count }), &json!({ "ok": true }), 0);
+            Ok(json!({ "ok": true }))
+        }
+
         // Traceroute to a host: the network path a request takes to reach it (owner, Nov 30 2026).
         // Scope-gated like scan/audit: only a host you own or may test.
         "trace" => {

@@ -494,3 +494,74 @@ export function requestPairs(entry) {
   }
   return out;
 }
+
+// ---- Guided single-parameter fuzzer (owner, Dec 29 2026) --------------------
+// A small, conservative wordlist tried against ONE chosen parameter of one in-scope request, one at
+// a time, rate-limited (view.js runs the loop and calls the scope-gated pentest-send per payload).
+// Error- and boolean-based only: nothing time-based, stacked, or destructive. Detection reuses the
+// same SQL_ERRORS set the passive Issues panel uses (leakFindings), so passive and active agree.
+export const FUZZ_PAYLOADS = [
+  { v: "'", kind: "break" }, { v: '"', kind: "break" }, { v: "`", kind: "break" }, { v: "\\", kind: "break" },
+  { v: "''", kind: "break" }, { v: "')", kind: "break" }, { v: "))", kind: "break" }, { v: '")', kind: "break" },
+  { v: "'-- -", kind: "comment" }, { v: "'#", kind: "comment" }, { v: "'/*", kind: "comment" },
+  { v: "' OR '1'='1", kind: "bool-true" }, { v: "' AND '1'='2", kind: "bool-false" },
+  { v: "1 OR 1=1", kind: "bool-true" }, { v: "1 AND 1=2", kind: "bool-false" },
+];
+
+/** A copy of `req` with one parameter set to `value`, encoded for where it lives. */
+export function setParam(req, loc, value) {
+  const out = { url: req.url, method: req.method, headers: (req.headers || []).map((h) => ({ ...h })), body: req.body || "" };
+  if (loc.where === "query") {
+    const u = new URL(req.url);
+    u.searchParams.set(loc.name, value);
+    out.url = u.toString();
+  } else if (loc.where === "body") {
+    const p = new URLSearchParams(req.body || "");
+    p.set(loc.name, value);
+    out.body = p.toString();
+  } else if (loc.where === "header") {
+    let found = false;
+    out.headers = out.headers.map((h) => (h.name.toLowerCase() === loc.name.toLowerCase() ? ((found = true), { name: h.name, value }) : h));
+    if (!found) out.headers.push({ name: loc.name, value });
+  }
+  return out;
+}
+
+/** The parameters of a request a person could fuzz: its query keys, and its urlencoded body keys. */
+export function fuzzTargets(req) {
+  const out = [];
+  try {
+    for (const [k] of new URL(req.url).searchParams) out.push({ where: "query", name: k, label: `query · ${k}` });
+  } catch { /* a bad URL has no query */ }
+  const ctype = (req.headers || []).find((h) => /^content-type$/i.test(h.name))?.value || "";
+  if (/urlencoded/i.test(ctype) || (req.body && /^[^=&\s]+=/.test(req.body))) {
+    for (const [k] of new URLSearchParams(req.body || "")) out.push({ where: "body", name: k, label: `body · ${k}` });
+  }
+  return out;
+}
+
+/** The run plan: each payload with the request that carries it. Capped so a run is always bounded. */
+export function fuzzPlan(req, loc, payloads = FUZZ_PAYLOADS, cap = 200) {
+  return payloads.slice(0, cap).map((p) => ({ payload: p.v, kind: p.kind, req: setParam(req, loc, p.v) }));
+}
+
+/** What one fuzz response says against the baseline: a leaked SQL error (strong), or an anomaly. */
+export function fuzzFindings(baseline, res) {
+  const body = res.body || "";
+  const sqlError = leakFindings(body).some((f) => f.kind === "SQL error");
+  const len = res.bodyLen ?? body.length;
+  const base = baseline.bodyLen ?? 0;
+  const lenDelta = len - base;
+  const statusChanged = (baseline.status ?? 0) !== (res.status ?? 0);
+  const bigLen = Math.abs(lenDelta) > Math.max(48, base * 0.1);
+  return { sqlError, statusChanged, lenDelta, bigLen, strong: sqlError };
+}
+
+/** The boolean-based tell: a true-payload and a false-payload that return different-sized bodies. */
+export function booleanDiff(t, f) {
+  if (!t || !f) return null;
+  const tl = t.bodyLen ?? (t.body || "").length;
+  const fl = f.bodyLen ?? (f.body || "").length;
+  const differ = Math.abs(tl - fl) > Math.max(16, Math.min(tl, fl) * 0.05);
+  return { differ, trueLen: tl, falseLen: fl, status: [t.status ?? 0, f.status ?? 0] };
+}

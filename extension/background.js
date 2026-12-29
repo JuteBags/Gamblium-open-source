@@ -2649,6 +2649,20 @@ async function pentestResend(req) {
   return r || { ok: false, error: "no answer from the helper" };
 }
 
+// Burst/race: fire N identical requests at one in-scope target, released together (the helper does
+// the last-byte sync). Refused by the route check (DIRECT_ONLY) when a proxy or VPN is on and the
+// target is not this computer's own, since the raw-socket burst cannot follow that route.
+async function pentestBurst(req) {
+  const count = Math.max(1, Math.min(50, Number(req?.count) || 20));
+  const r = await native({ type: "pentest-burst", url: String(req?.url || ""), method: req?.method, headers: req?.headers || [], body: req?.body || "", count });
+  if (r && r.ok !== false) native({ type: "pentest-log", action: "race", host: String(r.host || ""), count: r.fired || count }).catch(() => {});
+  return r || { ok: false, error: "no answer from the helper" };
+}
+// One line for the owner's audit trail after a fuzz run (the sends themselves go through pentest-send).
+async function pentestLog(entry) {
+  return native({ type: "pentest-log", action: String(entry?.action || "run"), host: String(entry?.host || ""), count: Number(entry?.count) || 0 });
+}
+
 // Open the standalone Pentest window for a tab (owner, Nov 30 2026: "its own window, not the
 // dev-tools menu"). A right-click entry and More tools call this. Size is remembered between runs.
 async function pentestOpen(tabId) {
@@ -3211,7 +3225,7 @@ const NATIVE_HOST = "com.gamblium.host";
 const NATIVE_TYPES = new Set([
   "closed-all", "open-in-main", "lyrics-style-get", "lyrics-style-set", "lyrics-knob-upload",
   "session-fork", "fork-cookies", "fork-done", "fork-ask", "fork-ask-done", "cli-view",
-  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "phone-firewall", "ocr", "cpu-cap", "media-info", "media-get", "media-logins", "media-login-forget", "toolbar-icons", "link-rules", "link-rule-remove", "audit", "scan", "cve",
+  "ping", "code-stamp", "stats", "freeze", "thaw", "trim", "lift-extension", "brand-get", "brand-set", "restart", "dl-start", "dl-list", "dl-cancel", "dl-resume", "dl-forget", "dl-action", "open-folder", "open-tor", "welcome-done", "bring-scan", "login-list", "login-save", "login-remove", "login-fill", "skill-targets", "skill-install", "skill-bundle", "browser-tool", "update-check", "update-status", "update-restart", "capture-window", "capture-piece", "seal", "open", "pdf-read", "start-main", "global-get", "global-set", "named-sessions", "permit-check", "permit-get", "permit-set", "scope-list", "scope-add", "scope-check", "trace", "pentest-send", "pentest-burst", "pentest-log", "vpn-on", "vpn-off", "vpn-status", "vpn-renew", "phone-start", "phone-status", "phone-stop", "phone-firewall", "ocr", "cpu-cap", "media-info", "media-get", "media-logins", "media-login-forget", "toolbar-icons", "link-rules", "link-rule-remove", "audit", "scan", "cve",
 ]);
 
 // What the helper fetches goes out the way the browser does (netroute.js): through the VPN or the
@@ -4389,6 +4403,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "capture-get" ? captureGet(msg.id)
     : msg.type === "capture-clear" ? captureClear()
     : msg.type === "pentest-open" ? pentestOpen(msg.tabId)
+    : msg.type === "pentest-burst" ? pentestBurst(msg.request)
+    : msg.type === "pentest-log" ? pentestLog(msg.entry)
     : msg.type === "pentest-resend" ? pentestResend(msg.request)
     : msg.type === "native" ? native(msg.request)
     : msg.type === "learn-icon" ? learnIcon(msg.url).then((icon) => ({ icon }))

@@ -238,3 +238,43 @@ test("a token with an impossible date does not throw, and evidence is never an e
   for (let k = 0; k < 2; k++) mergeIssues(store, [{ fingerprint: "a", reqId: null }]);
   assert.deepEqual(store.a.evidence, []);
 });
+
+import { FUZZ_PAYLOADS, setParam, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff } from "./lib.js";
+
+test("the fuzz wordlist is conservative: no time-based, stacked or destructive payloads", () => {
+  const all = FUZZ_PAYLOADS.map((p) => p.v.toLowerCase()).join(" ");
+  for (const bad of ["sleep", "waitfor", "pg_sleep", "benchmark", "drop ", "delete ", "update ", "insert ", ";"]) {
+    assert.ok(!all.includes(bad), `payload list must not contain ${bad}`);
+  }
+  assert.ok(FUZZ_PAYLOADS.some((p) => p.v === "'-- -"), "the MySQL comment needs the trailing space-dash");
+  assert.ok(!FUZZ_PAYLOADS.some((p) => p.v === "'--"), "bare '-- does not comment in MySQL");
+});
+
+test("a payload is set in the right place and encoded", () => {
+  const req = { url: "http://h/s?q=a&p=2", method: "GET", headers: [], body: "" };
+  assert.equal(setParam(req, { where: "query", name: "q" }, "' OR '1'='1").url, "http://h/s?q=%27+OR+%271%27%3D%271&p=2");
+  const post = { url: "http://h/s", method: "POST", headers: [{ name: "Content-Type", value: "application/x-www-form-urlencoded" }], body: "user=bob&id=7" };
+  assert.equal(setParam(post, { where: "body", name: "id" }, "1 OR 1=1").body, "user=bob&id=1+OR+1%3D1");
+  const h = setParam(req, { where: "header", name: "X-Id" }, "1'");
+  assert.deepEqual(h.headers.at(-1), { name: "X-Id", value: "1'" });
+});
+
+test("fuzz targets are the query and urlencoded-body parameters", () => {
+  const req = { url: "http://h/s?q=a", method: "POST", headers: [{ name: "Content-Type", value: "application/x-www-form-urlencoded" }], body: "id=7" };
+  assert.deepEqual(fuzzTargets(req).map((t) => t.label), ["query · q", "body · id"]);
+  assert.equal(fuzzPlan(req, { where: "query", name: "q" }).length, FUZZ_PAYLOADS.length);
+});
+
+test("a leaked SQL error is a strong hit; a length jump is a softer anomaly", () => {
+  const base = { status: 200, bodyLen: 500 };
+  const err = fuzzFindings(base, { status: 500, body: "You have an error in your SQL syntax near MySQL" });
+  assert.ok(err.sqlError && err.strong && err.statusChanged);
+  const plain = fuzzFindings(base, { status: 200, body: "x".repeat(505) });
+  assert.ok(!plain.sqlError && !plain.bigLen);
+  assert.ok(fuzzFindings(base, { status: 200, body: "x".repeat(900) }).bigLen);
+});
+
+test("the boolean pair flags a difference between true and false payloads", () => {
+  assert.ok(booleanDiff({ status: 200, bodyLen: 900 }, { status: 200, bodyLen: 120 }).differ);
+  assert.ok(!booleanDiff({ status: 200, bodyLen: 500 }, { status: 200, bodyLen: 505 }).differ);
+});
