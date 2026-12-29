@@ -540,6 +540,56 @@ function openXss(rec) {
     send({ type: "pentest-log", entry: { action: "xss", host, count: pick ? 1 : 0 } });
     running = false; probeBtn.disabled = false;
   });
+
+  // Stored XSS: submit the probe through the chosen parameter, then GET a view URL and check whether
+  // the marker is rendered unescaped THERE (source endpoint and sink endpoint differ). Needs a param.
+  if (pick) {
+    const renderUrl = el("input", { id: "xssViewUrl", type: "text", value: req.url || "", style: "width:min(520px,90%)" });
+    const storedBtn = el("button", { id: "xssStored", textContent: "Stored: submit probe, then re-fetch" });
+    const storedOut = el("div", { style: "margin-top:8px" });
+    pane.append(
+      el("h4", { textContent: "Stored XSS — submit, then re-fetch a view", style: "margin-top:16px" }),
+      el("div", { className: "muted", textContent: "Injects the probe into the parameter above, sends this request, then GETs the view URL and checks whether the marker is rendered unescaped there. The view URL must also be in scope." }),
+      el("div", { className: "row" }, [el("span", { className: "muted", textContent: "View URL:" }), renderUrl]),
+      el("div", { className: "row" }, [storedBtn]),
+      storedOut,
+    );
+    const resetS = () => { storedBtn.className = ""; storedBtn.textContent = "Stored: submit probe, then re-fetch"; };
+    let armedS = false;
+    storedBtn.addEventListener("click", async () => {
+      const loc = targets[Number(pick.value)];
+      if (!armedS) {
+        armedS = true; storedBtn.className = "danger";
+        storedBtn.textContent = `Confirm: submit a probe to ${host} (a stored write) and re-fetch`;
+        setTimeout(() => { if (armedS) { armedS = false; resetS(); } }, 6000);
+        return;
+      }
+      armedS = false; resetS();
+      if (running) return;
+      running = true; storedBtn.disabled = true; probeBtn.disabled = true;
+      storedOut.replaceChildren(el("div", { className: "muted", textContent: "Submitting…" }));
+      const marker = xssMarker();
+      const probe = xssProbeValue(marker);
+      const submit = await send({ type: "pentest-resend", request: setParam(base, loc, probe) });
+      if (!submit || submit.ok === false) { storedOut.replaceChildren(el("div", { className: "finding cookie", textContent: (submit && submit.error) || "the submit failed" })); running = false; storedBtn.disabled = false; probeBtn.disabled = false; return; }
+      storedOut.replaceChildren(el("div", { className: "muted", textContent: `Submitted (${submit.status}). Re-fetching the view…` }));
+      const view = await send({ type: "pentest-resend", request: { url: renderUrl.value || req.url, method: "GET", headers: resendHeaders(req), body: "" } });
+      if (!view || view.ok === false) { storedOut.replaceChildren(el("div", { className: "finding cookie", textContent: (view && view.error) || "the view fetch failed (is the view URL in scope?)" })); running = false; storedBtn.disabled = false; probeBtn.disabled = false; return; }
+      const stored = xssFinding(view.body || "", marker);
+      const lines = [];
+      if (stored.dangerous) {
+        lines.push(el("div", { className: "finding", textContent: `Stored XSS: the probe is rendered unescaped by the view (${stored.context} context; ${stored.broke.join("+")} survived) — stored input reaches the page as live markup.` }));
+        lines.push(el("div", { className: "finding", textContent: `Verdict — ${xssVerdict({ stored }).label}` }));
+      } else if (stored.reflected) {
+        lines.push(el("div", { className: "muted", textContent: "The marker is stored and shown, but encoded on the way out — not stored XSS here." }));
+      } else {
+        lines.push(el("div", { className: "muted", textContent: "The marker was not found in the view response — wrong view URL, or the store did not keep it." }));
+      }
+      storedOut.replaceChildren(...lines);
+      send({ type: "pentest-log", entry: { action: "xss-stored", host, count: 2 } });
+      running = false; storedBtn.disabled = false; probeBtn.disabled = false;
+    });
+  }
 }
 
 function addToScopeBtn(host) {
