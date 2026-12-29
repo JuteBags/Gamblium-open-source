@@ -1328,8 +1328,12 @@ function renderIssues() {
 async function exportReport() {
   const items = rankedIssues(issueStore);
   if (!items.length) { showOverlay("Export report", el("div", { className: "empty", textContent: "No issues to report yet." })); return; }
-  const scopeHosts = [...new Set(items.map((i) => i.host).filter(Boolean))].join(", ");
-  const md = reportMarkdown(issueStore, { scope: scopeHosts });
+  // The report's scope must come from the ACTUAL configured scope (scope.txt), never from the hosts
+  // we happened to observe — observed hosts do not prove authorization. Omit it (so the report says
+  // "Scope unavailable") when the scope file could not be read or is empty.
+  const sr = await send({ type: "native", request: { type: "scope-list" } }).catch(() => null);
+  const entries = sr && sr.ok !== false && Array.isArray(sr.entries) ? sr.entries : [];
+  const md = reportMarkdown(issueStore, entries.length ? { scope: entries.join(", ") } : {});
   const name = `gamblium-pentest-report-${new Date().toISOString().slice(0, 10)}.md`;
   const url = "data:text/markdown;charset=utf-8," + encodeURIComponent(md);
   const a = el("a", { href: url, download: name });
