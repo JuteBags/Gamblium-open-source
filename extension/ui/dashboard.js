@@ -165,7 +165,7 @@ function tabRow(r, max) {
       null,
     ] : [];
     return [...limits, { label: 'Close tab', danger: true, run: () => act(() => chrome.tabs.remove(r.tabId), 'Tab closed.') }];
-  }));
+  }, `tab:${r.tabId}`));
   const tr = el('tr', {}, [
     td(check, 'fit'),
     td(el('div', { className: 'who' }, [icon, el('div', {}, [link, el('span', { className: 'sub', textContent: where.join(' · ') })])]), 'clip'),

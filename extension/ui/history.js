@@ -107,7 +107,7 @@ function row(h) {
     { label: 'Copy address', run: () => navigator.clipboard.writeText(h.url).catch(() => {}) },
     null,
     { label: 'Remove from history', hint: 'Undo for a few seconds', danger: true, run: () => remove(h) },
-  ]);
+  ], `visit:${h.id}`);
   return el('li', {}, [
     el('span', { className: 'at num', textContent: new Date(h.lastVisitTime).toLocaleTimeString([], timeOptions(clock)) }),
     icon,

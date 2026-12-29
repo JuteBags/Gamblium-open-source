@@ -6,7 +6,7 @@
 
 import { el } from './page.js';
 
-let open = null; // { menu, button }
+let open = null; // { menu, button, key }
 
 function close(focusBack = true) {
   if (!open) return;
@@ -21,24 +21,30 @@ addEventListener('pointerdown', (e) => { if (open && !open.menu.contains(e.targe
 addEventListener('blur', () => close(false));
 addEventListener('scroll', () => close(false), true);
 
-/** A ⋯ button for the row called `name`; `items()` is read when it opens, so it is never stale. */
-export function rowMenu(name, items) {
+/**
+ * A ⋯ button for the row called `name`; `items()` is read when it opens, so it is never stale.
+ * `key` names the row across redraws: a list that refreshes under an open menu makes the row's
+ * button anew, and the menu then belongs to the new one (its focus goes back there, and a click
+ * on it closes the menu instead of opening it again).
+ */
+export function rowMenu(name, items, key = name) {
   const b = el('button', { type: 'button', className: 'quiet rowmenu', textContent: '⋯', title: 'More' });
   b.setAttribute('aria-label', `More for ${name}`);
   b.setAttribute('aria-haspopup', 'menu');
-  b.setAttribute('aria-expanded', 'false');
+  b.setAttribute('aria-expanded', String(open?.key === key));
+  if (open?.key === key) open.button = b;
   b.addEventListener('click', () => {
     if (open?.button === b) return close();
     close(false);
-    show(b, items());
+    show(b, items(), key);
   });
   b.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown' && !open) { e.preventDefault(); show(b, items()); }
+    if (e.key === 'ArrowDown' && !open) { e.preventDefault(); show(b, items(), key); }
   });
   return b;
 }
 
-function show(button, items) {
+function show(button, items, key) {
   const menu = el('div', { className: 'rowmenu-list', role: 'menu' });
   for (const it of items) {
     if (!it) { menu.append(el('div', { className: 'rule', role: 'separator' })); continue; }
@@ -70,6 +76,6 @@ function show(button, items) {
   menu.style.left = `${Math.max(8, r.right - menu.offsetWidth)}px`;
   menu.style.transformOrigin = below ? 'top right' : 'bottom right';
   button.setAttribute('aria-expanded', 'true');
-  open = { menu, button };
+  open = { menu, button, key };
   menu.querySelector('[role^="menuitem"]')?.focus();
 }

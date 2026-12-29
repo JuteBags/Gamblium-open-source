@@ -3,6 +3,7 @@
 // recognised by sight. Nothing here runs on a timer: the page is read on load,
 // when it is shown again, and after each action.
 // sessions.html?demo shows made-up sessions, to look at the page.
+import { rowMenu } from './rowmenu.js';
 import { $, send, el, button, say } from './page.js';
 import { findInSessions, urlKey } from '../sessions.js';
 import { guardIcon } from '../site-icons.js';
@@ -57,7 +58,7 @@ function windowRow(win, limit, hits = null) {
 // | "shortcut" | "shortcut-remove", name, ...]. Starting, opening and hiding restart a browser and
 // take a few seconds, so the row says it is busy meanwhile.
 // Layout (design, Dec 18 2026): one list, "Open now" then "Stopped"; each row is a name, a status
-// (dot and word), its tabs, one action in a fixed column, and the rest under More.
+// (dot and word), its tabs, one action in a fixed column, and the rest in its ⋯ menu.
 
 let named = [];
 let mainGamblium = null; // the owner's own Gamblium, as the helper lists it ("default")
@@ -75,7 +76,6 @@ let busy = null; // the name being started, opened, hidden or stopped
 let editing = null; // the name whose proxy is being changed
 let namedConfirm = null; // the name whose Delete was pressed once
 let namedShown = null; // the session whose tabs are listed
-let menuFor = null; // the row whose More menu is open
 let rowErr = null; // { name, text, retry }: an action that failed, said under its row
 
 // Sessions are sent to the helper by id (#k3f9qa), never by name: an id is exact and never changes.
@@ -155,23 +155,18 @@ function renderNamed() {
   $('now-title').querySelector('.kind').textContent = me ? `#${me.id}` : neutral ? 'not a session: gone once you close it' : 'every window you open normally';
   $('mainRename').hidden = !!here || !mainGamblium;
   render();
-  if (menuFor) document.querySelector(`.rmenu [role="menuitem"]`)?.focus();
 }
 
 /**
- * One row: [tick] [name, status line, tabs] [one action] [More].
+ * One row: [tick] [name, status line, tabs] [one action] [⋯].
  * `primary` is the one action; `menu` the rest, as [label, fn, cls?]; Delete goes last.
  */
 function rowLi({ key, title, chips = [], status: st, line = [], strip = null, list = null, primary = null, menu = [], tick = null, asking = null, isBusy = false }) {
-  const menuOpen = menuFor === key && !asking;
-  const more = menu.length ? el('button', { type: 'button', className: 'quiet rmore', textContent: 'More', ariaHaspopup: 'menu', ariaExpanded: String(menuOpen), ariaLabel: `More for ${key === 'default' ? 'your Gamblium' : key}` }) : null;
-  if (more) {
-    more.disabled = isBusy;
-    more.addEventListener('click', (e) => { e.stopPropagation(); menuFor = menuOpen ? null : key; renderNamed(); if (!menuOpen) document.querySelector('.rmenu [role="menuitem"]')?.focus(); });
-  }
-  const pop = menuOpen ? menuEl(key, menu, more) : null;
+  // Delete and the like go last, in red, under a rule.
+  const more = menu.length ? rowMenu(key === 'default' ? 'your Gamblium' : key, () => menu.flatMap(([label, run, cls = '']) => (cls === 'ending' ? [null, { label, run, danger: true }] : [{ label, run }])), `session:${key}`) : null;
+  if (more) more.disabled = isBusy;
   const err = rowErr?.name === key ? el('p', { className: 'rowerr', role: 'alert' }, [rowErr.text, ' ', ...(rowErr.retry ? [button('Retry', () => { const r = rowErr.retry; rowErr = null; r(); }, 'quiet')] : []), button('Dismiss', () => { rowErr = null; renderNamed(); }, 'quiet')]) : null;
-  const acts = asking ?? [...(primary ? [primary] : []), ...(more ? [el('span', { className: 'morewrap' }, [more, ...(pop ? [pop] : [])])] : [])];
+  const acts = asking ?? [...(primary ? [primary] : []), ...(more ? [more] : [])];
   if (primary) primary.disabled = isBusy;
   const li = el('li', { className: 'nsess' }, [
     tick ?? el('span', { ariaHidden: 'true' }),
@@ -188,28 +183,6 @@ function rowLi({ key, title, chips = [], status: st, line = [], strip = null, li
   if (asking) li.dataset.asking = '';
   return li;
 }
-
-// The More menu: a short list under its button. Arrows move, Esc and Tab close, a choice closes it.
-function menuEl(key, items, opener) {
-  const close = (refocus) => { menuFor = null; renderNamed(); if (refocus) document.querySelector(`[aria-label="${opener.getAttribute('aria-label')}"]`)?.focus(); };
-  const m = el('div', { className: 'rmenu', role: 'menu' }, items.map(([label, fn, cls = '']) => {
-    const b = el('button', { type: 'button', role: 'menuitem', className: cls, textContent: label });
-    b.addEventListener('click', (e) => { e.stopPropagation(); menuFor = null; fn(); });
-    return b;
-  }));
-  m.addEventListener('keydown', (e) => {
-    const all = [...m.querySelectorAll('[role="menuitem"]')];
-    const i = all.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); all[(i + 1) % all.length].focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); all[(i - 1 + all.length) % all.length].focus(); }
-    else if (e.key === 'Home') { e.preventDefault(); all[0].focus(); }
-    else if (e.key === 'End') { e.preventDefault(); all.at(-1).focus(); }
-    else if (e.key === 'Escape') { e.preventDefault(); close(true); }
-    else if (e.key === 'Tab') close(false);
-  });
-  return m;
-}
-document.addEventListener('click', (e) => { if (menuFor && !e.target.closest('.rmenu')) { menuFor = null; renderNamed(); } });
 
 const webTabs = (tabs) => (tabs || []).filter((t) => /^https?:/i.test(t.url || ''));
 const tabList = (web) => el('ul', { className: 'ntabs' }, web.map((t) => el('li', {}, [icon({ url: t.url, title: t.title || t.url, icon: t.icon }), el('span', { className: 'ttitle', textContent: t.title || t.url }), el('span', { className: 'thost', textContent: t.url.replace(/^https?:\/\/(www\.)?/, '') })])));
