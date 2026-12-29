@@ -155,20 +155,23 @@ test("collectIssues, dedup across requests, ranking and report", () => {
     if (firstLead >= 0 && firstFinding >= 0) assert.ok(firstFinding < firstLead, "facts rank above leads");
   }
 
-  const md = reportMarkdown(store, { scope: "app.example.com" });
+  // Scope on file is the CONFIGURED scope, DISTINCT from the observed host — never derived from it.
+  const md = reportMarkdown(store, { scope: "configured.example.net" });
   assert.ok(md.includes("# Security test report"));
-  assert.ok(md.includes("app.example.com"));
   assert.ok(md.includes("## HIGH"));
-  // Masked secret, never the raw key.
-  assert.ok(!md.includes("AKIAIOSFODNN7EXAMPLE"));
+  assert.ok(!md.includes("AKIAIOSFODNN7EXAMPLE")); // masked secret, never the raw key
+  assert.match(md, /\*\*Hosts in this report:\*\*[^\n]*app\.example\.com/, "observed host listed as a host");
+  assert.match(md, /\*\*Scope on file:\*\* configured\.example\.net/, "configured scope shown");
+  assert.ok(!/\*\*Scope on file:\*\*[^\n]*app\.example\.com/.test(md), "the observed host is NOT presented as the scope");
   // The report must never CLAIM the testing was authorized (observed hosts don't prove it).
   assert.ok(!/authorized testing of in-scope hosts only/i.test(md), "no false authorization claim");
-  assert.ok(/Observed hosts do not prove authorization/i.test(md));
-  assert.ok(/Scope on file:/.test(md));
-  // With no scope (an unreadable/missing scope file), say so plainly instead of implying authorization.
+  assert.match(md, /Observed hosts do not prove authorization/i);
+  // With no scope (an unreadable/missing scope file) but an observed host, say so plainly — never
+  // print the observed host as the scope or imply authorization.
   const noScope = reportMarkdown(store, {});
-  assert.ok(/Scope unavailable\. Authorization could not be verified\./.test(noScope));
-  assert.ok(!/Scope on file:/.test(noScope));
+  assert.match(noScope, /Scope unavailable\. Authorization could not be verified\./);
+  assert.ok(!/Scope on file:/.test(noScope), "no scope line when scope is unavailable");
+  assert.match(noScope, /\*\*Hosts in this report:\*\*[^\n]*app\.example\.com/, "observed host still listed as a host");
   assert.ok(!/authorized testing of in-scope hosts only/i.test(noScope));
 });
 
