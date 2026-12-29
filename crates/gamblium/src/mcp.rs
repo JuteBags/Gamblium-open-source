@@ -201,7 +201,7 @@ fn call(session: &str, ready: &mut bool, tool: &str, a: &Value) -> Result<Vec<Va
             }
             content.push(json!({ "type": "text", "text": said }));
         }
-        _ => content.push(json!({ "type": "text", "text": answer.to_string() })),
+        _ => content.push(json!({ "type": "text", "text": crate::host::brief(if line.iter().any(|a| a == "then") { "run" } else { line.first().map_or("", String::as_str) }, answer).to_string() })),
     }
     Ok(content)
 }

@@ -16,6 +16,8 @@ window**. Two programs matter to you:
   (the person's own Gamblium, or `gamblium launch --agent`).
 
 Both answer in JSON with `"ok": true|false` and exit 1 when `ok` is false.
+`gamblium-cli` answers short (a missing field is empty, false or the usual); add
+`verbose=true` only when you need sizes, titles, folders or other details.
 
 ## Before you start
 

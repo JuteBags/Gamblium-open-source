@@ -33,8 +33,10 @@ gamblium-cli: named browser sessions that work with no window
 
   gamblium-cli create <name> [--window] [proxy=<address>]
                                           a new session; it starts hidden
-  gamblium-cli list [tabs=true]           every session and whether it runs; tabs=true adds the
-                                          tabs of the owner's own windows (asks the owner first)
+  gamblium-cli list [tabs=true] [sizes=true]
+                                          every session and whether it runs; tabs=true adds the
+                                          tabs of the owner's own windows (asks the owner first),
+                                          sizes=true what each takes on disk
   gamblium-cli find url=<text>            a tab by part of its address, in every
                                           session: its session id and tab id
                                           (q=<text> looks at titles too)
@@ -88,7 +90,8 @@ Work hidden whenever you can: a window is for a person to look or to solve
 a CAPTCHA, not for the work itself.
 A session keeps its own logins, extensions (install them in its window) and
 proxy, and they apply every time it is used.
-Answers are JSON. A session is named by its name (up to 40 characters; spaces
+Answers are JSON, short by default: verbose=true on any command gives all of it.
+A session is named by its name (up to 40 characters; spaces
 and capitals do not make a new one: \"My Work\" and \"my  work\" are the same) or
 exactly by its id, shown in `list`: gamblium-cli #k3f9qa text. Names with
 spaces go in quotes. A rename changes only the name; the id stays.";
@@ -1187,6 +1190,10 @@ fn start_for_agent(dir: &Path) -> Result<BridgeInfo, String> {
 
 /// The session's browser, started for an agent if it is not running.
 fn ready(dir: &Path) -> Result<BridgeInfo, String> {
+    // The usual case, answered from the bridge's own note: its browser is there and takes commands.
+    if let Some(b) = bridge_of(dir).filter(|b| b.browser_pid.is_some_and(|p| crate::procs::is_running_as(p, BROWSER_EXE))) {
+        return Ok(b);
+    }
     if pid_of(dir).is_none() {
         if is_person(dir) {
             return start(dir, false);
@@ -1283,7 +1290,7 @@ fn row(name: &str, dir: &Path) -> Value {
         "name": n["name"].as_str().unwrap_or(name), "id": n["id"], "state": state_of(dir),
         "shortcut": n["id"].as_str().is_some_and(|id| !crate::shortcuts::of(id).is_empty()), "folder": dir, "by": n["by"].as_str().unwrap_or("cli"),
         "applies": { "proxy": n["proxy"], "extensions": if crate::pack::is_packed(dir) { n["extensions"].clone() } else { json!(installed_extensions(dir)) }, "always": true },
-        "packed": crate::pack::is_packed(dir), "sizeMb": (crate::pack::size_of(dir) as f64 / 1048576.0 * 10.0).round() / 10.0,
+        "packed": crate::pack::is_packed(dir),
         // Hidden: pictures and web fonts off unless asked for. One tab at work:
         // opening the next page puts the one before to sleep.
         "images": n["images"] == true, "keepTabs": n["keepTabs"] == true,
@@ -1823,10 +1830,17 @@ pub fn command(args: &[String]) -> Result<Value, String> {
             // Dec 18 2026: every title and address of Personal and Work reached any agent, and
             // each list asked the running windows for them). By default: names, states, counts.
             let full = args.iter().any(|a| a == "tabs=true");
+            // Asked for only: adding up every file of every session was 2.5 s of each list.
+            let sizes = args.iter().any(|a| a == "sizes=true");
+            // One look at the running browsers for the whole list, not two for each session.
+            let _one = crate::procs::one_look(BROWSER_EXE);
             let list: Vec<Value> = entries()
                 .iter()
                 .map(|e| {
                     let mut r = row(&e.name, &e.dir);
+                    if sizes {
+                        r["sizeMb"] = json!((crate::pack::size_of(&e.dir) as f64 / 1048576.0 * 10.0).round() / 10.0);
+                    }
                     if !full && is_person(&e.dir) {
                         let count = session_tabs(&e.dir).map(|t| t.len()).or_else(|| note(&e.dir)["tabs"].as_array().map(Vec::len)).unwrap_or(0);
                         r["tabCount"] = json!(count);
@@ -2306,7 +2320,8 @@ pub fn run(args: &[String]) -> i32 {
                     return 1;
                 }
             };
-            let args: Vec<String> = args.iter().filter(|a| !a.starts_with("wait-allow=")).cloned().collect();
+            let verbose = args.iter().any(|a| a == "verbose=true");
+            let args: Vec<String> = args.iter().filter(|a| !a.starts_with("wait-allow=") && *a != "verbose=true" && *a != "verbose=false").cloned().collect();
             let args = &args[..];
             let mut first = cli_may(args);
             if let (Err(e), Some(secs)) = (&first, wait) {
@@ -2324,7 +2339,15 @@ pub fn run(args: &[String]) -> i32 {
                     if let (Some(g), Some(obj)) = (granted.filter(|g| !g.is_null()), answer.as_object_mut()) {
                         obj.insert("permission".into(), g);
                     }
-                    println!("{}", serde_json::to_string_pretty(&crate::host::shorter(answer.clone())).unwrap());
+                    // A session's command is `<name> <op>`, a chain counts as a run; the rest are about sessions.
+                    let op = match args.first() {
+                        Some(a) if matches!(a.as_str(), "list" | "ls") => "list",
+                        Some(a) if RESERVED.contains(&a.to_lowercase().as_str()) => "",
+                        _ if args.iter().any(|a| a == "then") => "run",
+                        _ => args.get(1).map_or("", String::as_str),
+                    };
+                    let said = if verbose { crate::host::shorter(answer.clone()) } else { crate::host::brief(op, answer.clone()) };
+                    crate::host::say(&said, verbose);
                     if answer["ok"] == false { 1 } else { 0 }
                 }
                 Err(e) => {

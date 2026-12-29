@@ -1869,7 +1869,13 @@ export function makeCtl(deps) {
         if (!(await chrome.tabs.get(id).catch(() => null))) return gone;
         return { ok: false, tab: id, error: "the page did not load: " + errText(e) };
       }
-      await sleepMs(c.wait ? 300 : 900);
+      // A page that is there cannot become a download any more: no waiting for that (it was 0.3 s,
+      // or 0.9 s without wait=true, on every page).
+      const there = (x) => x && /^https?:/.test(x.url || "") && !x.pendingUrl;
+      for (const end = Date.now() + (c.wait ? 300 : 900); Date.now() < end && t && !there(t);) {
+        await sleepMs(30);
+        t = await chrome.tabs.get(id).catch(() => null);
+      }
       t = await chrome.tabs.get(id).catch(() => null);
       if (t && first && c.url !== "about:blank" && t.url === "about:blank" && !t.pendingUrl) {
         await chrome.tabs.remove(id).catch(() => {});
@@ -2664,7 +2670,7 @@ export function makeCtl(deps) {
       } catch (e) {
         r = { ok: false, error: errText(e) };
       }
-      results.push({ step: i, ...r });
+      results.push({ step: i, op: st.op, ...r });
       if (!r || r.ok === false) {
         // What the page shows now, so the agent can decide without another call.
         const page = await ctl({ op: "text", max: 3000, ...(cmd.tab !== undefined ? { tab: cmd.tab } : {}) }).catch(() => null);

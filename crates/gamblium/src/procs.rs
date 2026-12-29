@@ -154,24 +154,55 @@ pub fn classify(cmd: &[OsString]) -> String {
 /// Every running main (browser) process of `exe`, with its profile folder.
 /// `None` means the default folder, i.e. the user's real profile.
 pub fn browsers(exe: &str) -> Vec<(u32, Option<String>)> {
-    let mut sys = System::new();
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
-    );
+    if let Some(seen) = LOOK.with(|l| l.borrow().as_ref().filter(|(e, _)| e.eq_ignore_ascii_case(exe)).map(|(_, b)| b.clone())) {
+        return seen;
+    }
+    let sys = named_with_cmd(exe);
     sys.processes()
         .iter()
         .filter(|(_, p)| p.name().to_string_lossy().eq_ignore_ascii_case(exe) && classify(p.cmd()) == "browser")
-        .map(|(pid, p)| {
-            let dir = p
-                .cmd()
-                .iter()
-                .map(|a| a.to_string_lossy().into_owned())
-                .filter_map(|a| a.get(..16).filter(|p| p.eq_ignore_ascii_case("--user-data-dir=")).map(|_| a[16..].trim_matches('"').to_owned())).last(); // Chromium keeps the last one (review 7, E1)
-            (pid.as_u32(), dir)
-        })
+        .map(|(pid, p)| (pid.as_u32(), profile_of(p.cmd())))
         .collect()
+}
+
+type Look = Option<(String, Vec<(u32, Option<String>)>)>;
+thread_local! {
+    static LOOK: std::cell::RefCell<Look> = const { std::cell::RefCell::new(None) };
+}
+
+/// While it is held, `browsers` answers this thread from one look: for reading a list, never around
+/// anything that starts or stops a browser.
+pub struct OneLook;
+pub fn one_look(exe: &str) -> OneLook {
+    let seen = browsers(exe);
+    LOOK.with(|l| *l.borrow_mut() = Some((exe.to_owned(), seen)));
+    OneLook
+}
+impl Drop for OneLook {
+    fn drop(&mut self) {
+        LOOK.with(|l| *l.borrow_mut() = None);
+    }
+}
+
+/// Every process by name, and the command lines of those called `exe` only. Opening each of a few
+/// hundred processes for a command line nobody asked about was most of the time of every
+/// `gamblium-cli` command (Dec 29 2026).
+fn named_with_cmd(exe: &str) -> System {
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let ours: Vec<sysinfo::Pid> = sys.processes().iter().filter(|(_, p)| p.name().to_string_lossy().eq_ignore_ascii_case(exe)).map(|(pid, _)| *pid).collect();
+    if !ours.is_empty() {
+        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&ours), true, ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always));
+    }
+    sys
+}
+
+/// The `--user-data-dir` of a command line. Chromium keeps the last one (review 7, E1).
+fn profile_of(cmd: &[OsString]) -> Option<String> {
+    cmd.iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .filter_map(|a| a.get(..16).filter(|p| p.eq_ignore_ascii_case("--user-data-dir=")).map(|_| a[16..].trim_matches('"').to_owned()))
+        .last()
 }
 
 /// The program file of a running process.
@@ -206,40 +237,20 @@ pub fn kill_tree(pid: u32) {
 }
 
 pub fn is_running(pid: u32) -> bool {
-    let mut sys = System::new();
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[sysinfo::Pid::from_u32(pid)]),
-        true,
-        ProcessRefreshKind::nothing(),
-    );
-    sys.process(sysinfo::Pid::from_u32(pid)).is_some()
+    os::is_running(pid)
+}
+
+/// Is this process running, and is it `exe`? Asks Windows about the one process only.
+pub fn is_running_as(pid: u32, exe: &str) -> bool {
+    os::is_running(pid) && os::image_name(pid).is_some_and(|n| n.eq_ignore_ascii_case(exe))
 }
 
 /// True if a browser process of `exe` is running on this user-data-dir.
 /// `None` means Brave's default location (no `--user-data-dir` switch).
 pub fn browser_running(exe: &str, user_data_dir: Option<&std::path::Path>) -> bool {
-    let mut sys = System::new();
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::All,
-        true,
-        ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always),
-    );
-    let want = user_data_dir.map(|d| d.to_string_lossy().to_ascii_lowercase());
-    sys.processes().values().any(|p| {
-        if !p.name().to_string_lossy().eq_ignore_ascii_case(exe) || classify(p.cmd()) != "browser" {
-            return false;
-        }
-        let udd = p
-            .cmd()
-            .iter()
-            .map(|a| a.to_string_lossy().to_ascii_lowercase())
-            .filter_map(|a| a.get(..16).filter(|p| p.eq_ignore_ascii_case("--user-data-dir=")).map(|_| a[16..].trim_matches('"').to_owned())).last(); // Chromium keeps the last one (review 7, E1)
-        match (&want, udd) {
-            (None, None) => true,
-            (Some(w), Some(u)) => u.trim_end_matches('\\') == w.trim_end_matches('\\'),
-            _ => false,
-        }
-    })
+    let tidy = |d: &str| d.to_ascii_lowercase().trim_end_matches('\\').to_owned();
+    let want = user_data_dir.map(|d| tidy(&d.to_string_lossy()));
+    browsers(exe).into_iter().any(|(_, dir)| dir.map(|d| tidy(&d)) == want)
 }
 
 pub struct Counters {
@@ -305,13 +316,13 @@ pub fn cpu_rate(percent_of_core: f64, cores: u32) -> u32 {
 #[cfg(windows)]
 mod os {
     use super::Counters;
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED, FILETIME, HANDLE, WAIT_TIMEOUT};
     use windows_sys::Win32::System::ProcessStatus::{
         K32EmptyWorkingSet, K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
     };
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, ProcessPowerThrottling, SetPriorityClass, SetProcessInformation,
+        GetProcessTimes, OpenProcess, ProcessPowerThrottling, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_SYNCHRONIZE, SetPriorityClass, SetProcessInformation,
         NORMAL_PRIORITY_CLASS, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
         PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SET_QUOTA,
         PROCESS_SUSPEND_RESUME, PROCESS_VM_READ,
@@ -443,6 +454,35 @@ mod os {
         }
     }
 
+    pub fn is_running(pid: u32) -> bool {
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid);
+            if h.is_null() {
+                // Refused: it is there, only not ours to open. Any other answer: no such process.
+                return GetLastError() == ERROR_ACCESS_DENIED;
+            }
+            // An ended process can still be opened while somebody holds it; it is signalled then.
+            let there = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+            CloseHandle(h);
+            there
+        }
+    }
+
+    /// The file name of a process's program.
+    pub fn image_name(pid: u32) -> Option<String> {
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0;
+            CloseHandle(h);
+            ok.then(|| String::from_utf16_lossy(&buf[..len as usize]).rsplit('\\').next().unwrap_or_default().to_owned())
+        }
+    }
+
     pub fn trim(pid: u32) -> Result<(), String> {
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, 0, pid);
@@ -491,6 +531,18 @@ mod os {
 #[cfg(not(windows))]
 mod os {
     use super::Counters;
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    fn one(pid: u32) -> System {
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(ProcessesToUpdate::Some(&[Pid::from_u32(pid)]), true, ProcessRefreshKind::nothing());
+        sys
+    }
+    pub fn is_running(pid: u32) -> bool {
+        one(pid).process(Pid::from_u32(pid)).is_some()
+    }
+    pub fn image_name(pid: u32) -> Option<String> {
+        one(pid).process(Pid::from_u32(pid)).map(|p| p.name().to_string_lossy().into_owned())
+    }
     pub fn counters(_pid: u32) -> Option<Counters> {
         None
     }
@@ -517,6 +569,22 @@ mod tests {
 
     fn cmd(args: &[&str]) -> Vec<OsString> {
         args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_process_is_known_by_its_number_and_program() {
+        let me = std::process::id();
+        let mine = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        assert!(is_running(me));
+        assert!(is_running_as(me, &mine));
+        assert!(!is_running_as(me, "brave.exe"));
+        assert!(!is_running(u32::MAX - 7));
+    }
+
+    #[test]
+    fn the_last_profile_folder_counts() {
+        assert_eq!(profile_of(&cmd(&["b.exe", "--user-data-dir=C:\\a", "--User-Data-Dir=\"C:\\b\""])), Some("C:\\b".into()));
+        assert_eq!(profile_of(&cmd(&["b.exe", "--type=gpu-process"])), None);
     }
 
     #[test]

@@ -12,7 +12,7 @@ Read from the code on Dec 29 2026, not from the README.
 
 ## The ten to lead with
 
-1. **Hidden tabs stop.** Frozen after 30 seconds, memory pushed out after 5 minutes, asleep after 30. A frozen tab is back in about a tenth of a second, as you left it.
+1. **Hidden tabs stop.** Frozen after 30 seconds, memory pushed out after 5 minutes, asleep after 30. A frozen tab is back in about 0.2 seconds, as you left it.
 2. **A dial per site, 0 K to 273 K.** Frozen solid, always on, or woken now and then so mail and chat still arrive.
 3. **An AI agent can drive it from any terminal, with no window.** 113 commands, named sessions, and your logins used without the agent seeing them.
 4. **Agents have to ask.** A Windows prompt before an agent changes settings, uses a saved login or touches your own windows.
@@ -49,7 +49,7 @@ Read from the code on Dec 29 2026, not from the README.
 | Works on the browser you use | The same commands drive your own open windows, with your yes | Further | Claude in Chrome does this from a chat |
 | Hidden named sessions | Sign in once, stop it, and it starts again when a command arrives | Further | Playwright CLI and agent-browser have sessions; theirs are automation browsers, not one you also browse in |
 | Show or hide a session | A hidden session opens in a window when a person must sign in, then goes back | Only us † | |
-| Load, then stop | A page is frozen between commands; pictures and web fonts are off. Eight pages: 331 MB and about 1% of a core, against 595–641 MB and 15–51% | Only us † | |
+| Load, then stop | A page is frozen between commands; pictures and web fonts are off. Eight pages: 323 MB and up to 2% of a core, against 587–638 MB and 14–51% | Only us † | |
 | Change the network | Block a request, answer it with test data, send it elsewhere, slow it, change headers; also in frames | Same | Playwright CLI, agent-browser |
 | Read what came back | Bodies kept on request; HAR file, with sign-in headers left out | Same | Both |
 | Trace | One HTML page: each step with its picture, requests, console messages and errors | Further | Playwright's needs its viewer; agent-browser's is a DevTools trace |
@@ -150,14 +150,33 @@ None of the four has a built-in workbench. Burp Suite and OWASP ZAP are the real
 
 ## What we must not claim
 
-- **"The fastest agent browser."** agent-browser is faster. "About twice as fast as Playwright CLI" and "about half the memory" are measured, on our own test jobs.
+- **"The fastest agent browser."** agent-browser is faster. "Nearly three times as fast as Playwright CLI" and "about half the memory" are measured, on our own test jobs.
 - **"Uses less CPU than Brave when idle."** Early runs showed about 4 to 5 times less. The later, larger runs were close: 4.3–4.8% against 5.2–6.1% of one core.
 - **"Faster pages."** Speedometer is a tie.
 - **"Faster downloads", without conditions.** A tie on fast servers; clearly faster only where each connection is slow.
 - **"Starts faster."** It starts slower: about 1.9 s for a new profile against 0.55 s.
 - **"A VPN."** It is Tor. It is slow, and it does not make you anonymous.
 
-What the measurements do support, with 45 tabs: 15–17% less CPU while loading, and 10–39% less memory at 5 minutes. These are from the 1.0.0 betas, so measure 1.4.2 again before the video.
+- **"Less CPU while tabs load."** True of the 1.0.0 betas, not now: 224 core-seconds against Brave's 192 for 45 sites.
+- **"800 MB against 3,000 MB."** Not what we measure; see the next section.
+
+## Memory with 45 tabs, Dec 29 2026
+
+45 real sites in 3 windows, 6 of them in use (one a video). Three runs each, medians, no window, mains power, nothing else open. Gamblium 1.4.2 with the freezer fix of that day (Chromium 158) against Brave with its defaults (Chromium 159), both on new profiles. 16 GB laptop.
+
+| | Gamblium | Brave |
+|---|---|---|
+| Memory in RAM after 8 minutes | **1.8 GB** (1.75–1.85) | 4.4 GB (3.2–4.6) |
+| Memory reserved, in RAM or on disk | **3.0 GB** | 5.1 GB |
+| CPU with 6 tabs in use, % of one core | 51 | 55 |
+| CPU to load everything, core-seconds | 224 | **192** |
+| A hidden tab comes to the front | 0.2 s | **0.04 s** |
+
+- About half of Gamblium's tabs were asleep by then: loading 45 sites left under 2 GB free, and it puts tabs to sleep when memory is short. A sleeping tab loads again when it is opened, and that is not in the 0.2 s.
+- The sites are live, so no two runs are the same. On the same day, with the owner's own windows open too, the medians were 1.3 against 2.0 GB: Windows had already pushed much of both out of RAM.
+- One of three runs before the fix stopped freezing tabs (`docs/bug-log.md`). None of three did after it.
+
+Run it again: `node tools/memory-45.mjs <new folder> gamblium` (or `brave`).
 
 **Built, not yet tried for real:** the laptop hotspot with a phone, a reel saved from Instagram, TikTok or Facebook, and a click on a magnet link outside the browser.
 
@@ -171,7 +190,7 @@ What the measurements do support, with 45 tabs: 15–17% less CPU while loading,
 
 ### Where the agent CLI is still behind
 
-- **agent-browser is faster and says less.** See the benchmark: 7.3 s against our 19.6 s for the same twelve jobs, and about 40% less text for a model to read.
+- **agent-browser is faster and says less.** See the benchmark: 6.5 s against our 10.3 s for the same twelve jobs, and about 30% less text for a model to read. A single command takes about 55 ms here and 25 ms there: ours starts two programs, theirs one.
 - **Real mouse and keyboard input inside a frame.** Ours reaches frames with script-made input only.
 - **Firefox and WebKit.** Playwright drives all three engines. We are one browser.
 
@@ -183,10 +202,10 @@ Twelve everyday jobs on a test site of our own, three runs each, medians; on mai
 |---|---|---|---|
 | Jobs that worked | 36 of 36 | 36 of 36 | 36 of 36 |
 | Commands for all twelve | 42 | 46 | 43 |
-| Time for all twelve | 19.6 s | 41.0 s | **7.3 s** |
-| Text a model reads and writes, in tokens (characters / 4) | 5,208 | 5,035 | **2,981** |
-| Eight pages open: memory | **331 MB** | 641 MB | 595 MB |
-| Eight pages open: CPU, % of one core | **0.3–1.2** | 36–51 | 15–29 |
+| Time for all twelve | 10.3 s | 29.4 s | **6.5 s** |
+| Text a model reads and writes, in tokens (characters / 4) | 4,181 | 5,038 | **2,994** |
+| Eight pages open: memory | **323 MB** | 638 MB | 587 MB |
+| Eight pages open: CPU, % of one core | **0.3–2** | 25–51 | 14–29 |
 | MCP server: tools, size of their description | **6, 2,250 characters** | 25, 21,857 | 36, 36,483 |
 
 **What it does not show**
@@ -195,6 +214,8 @@ Twelve everyday jobs on a test site of our own, three runs each, medians; on mai
 - Four of the eight pages run a script all the time. Gamblium freezes a page between commands and the others do not: that is where its CPU and part of its memory advantage come from. A page that must keep working in the background has to be kept awake.
 - Memory and CPU: two readings each, and the memory agreed within 2%.
 - The first round had Gamblium at 10 of 12. What it got wrong (frames, web components) was fixed, then all was run again.
+
+- Earlier the same day Gamblium took 19.6 s and 5,208 tokens: every command looked through all programs on the computer, and every answer gave everything. Both are fixed.
 
 Run it again: `node tools/agent-bench.mjs <new folder> <folder with the rivals>`.
 

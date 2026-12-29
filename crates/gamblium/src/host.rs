@@ -1433,6 +1433,91 @@ pub fn shorter(mut answer: Value) -> Value {
     answer
 }
 
+/// An answer as `gamblium-cli` gives it: what the command was for, and what is out of the ordinary.
+/// Everything else (sizes, counts, the title and address said again on every read) is a word away
+/// with `verbose=true` (owner, Dec 29 2026: "verbosity only when they are needed").
+pub fn brief(op: &str, answer: Value) -> Value {
+    let mut answer = shorter(answer);
+    let row = |t: &mut Value| {
+        if let Some(o) = t.as_object_mut() {
+            o.retain(|k, v| !matches!(k.as_str(), "icon" | "index" | "window") && !(v.is_null() || *v == json!(false) || *v == json!("") || (k == "state" && *v == json!("awake"))));
+        }
+    };
+    if answer["ok"] == false {
+        return answer; // what went wrong is never shortened
+    }
+    if matches!(op, "open" | "navigate" | "reload" | "full-reload" | "back" | "forward" | "activate") {
+        row(&mut answer["tab"]);
+    }
+    if op == "list" {
+        // 34 sessions were 38,000 characters: who they are, how they stand and what they hold stay.
+        for s in answer["sessions"].as_array_mut().into_iter().flatten() {
+            if let Some(o) = s.as_object_mut() {
+                let brings = o.get("applies").is_some_and(|a| !a["proxy"].is_null() || a["extensions"].as_array().is_some_and(|e| !e.is_empty()));
+                o.retain(|k, v| match k.as_str() {
+                    "folder" | "use" | "by" | "tabsFrom" | "createdAt" | "closedAt" | "named" | "parentId" | "clonedFromId" => false,
+                    "applies" => brings,
+                    "kind" => *v != json!("main"),
+                    _ => !(v.is_null() || *v == json!(false) || *v == json!("")),
+                });
+            }
+            s["tabs"].as_array_mut().into_iter().flatten().for_each(row);
+            if s["tabs"].is_null() || s["tabs"].as_array().is_some_and(Vec::is_empty) {
+                s.as_object_mut().map(|o| o.remove("tabs"));
+            }
+        }
+    }
+    if op == "tabs" {
+        answer["tabs"].as_array_mut().into_iter().flatten().for_each(row);
+    }
+    if op == "run" {
+        for r in answer["results"].as_array_mut().into_iter().flatten() {
+            let step = r["op"].as_str().unwrap_or_default().to_owned();
+            *r = brief(&step, r.take());
+            // The caller wrote the steps: which command a step was is said only where it failed.
+            if let Some(o) = r.as_object_mut().filter(|o| o.get("ok") != Some(&json!(false))) {
+                o.remove("op");
+            }
+        }
+    }
+    let plain = answer["pixelsPerCss"] == json!(1);
+    if let Some(o) = answer.as_object_mut() {
+        // Only the known repetitions go; a null or false value a command was asked for stays.
+        o.retain(|k, v| match (op, k.as_str()) {
+            ("text", "title" | "length") | ("tree", "title" | "nodes" | "viewport") => false,
+            ("text" | "tree", "truncated") => *v == json!(true),
+            ("screenshot", "bytes" | "cssPixels" | "format" | "real" | "region" | "viewport" | "timing") => false,
+            ("screenshot", "screenScale" | "pixelsPerCss") => !plain,
+            ("screenshot", "dataUrl" | "parts") => !v.is_null(),
+            ("open" | "navigate" | "reload" | "full-reload" | "back" | "forward" | "activate", "tab") => !v.is_null(),
+            _ => true,
+        });
+    }
+    answer
+}
+
+/// Prints an answer: laid out for a person at a terminal, on one line for a program (the spaces and
+/// line breaks were a fifth of what an agent read).
+pub fn say(answer: &Value, laid_out: bool) {
+    use std::io::IsTerminal;
+    let text = if laid_out || std::io::stdout().is_terminal() { serde_json::to_string_pretty(answer).unwrap_or_default() } else { one_line(answer) };
+    println!("{text}");
+}
+
+/// One line, with the space after a key that the laid-out form has: scripts that look for
+/// `"ok": true` or `"id": 5` in the text go on working.
+pub fn one_line(answer: &Value) -> String {
+    struct Spaced;
+    impl serde_json::ser::Formatter for Spaced {
+        fn begin_object_value<W: ?Sized + std::io::Write>(&mut self, w: &mut W) -> std::io::Result<()> {
+            w.write_all(b": ")
+        }
+    }
+    let mut out = Vec::new();
+    let _ = serde::Serialize::serialize(answer, &mut serde_json::Serializer::with_formatter(&mut out, Spaced));
+    String::from_utf8(out).unwrap_or_default()
+}
+
 /// `own`: a request of Gamblium's own (sessions.rs), not an agent's; see person_gate.
 pub fn ctl_as(bridge: &BridgeInfo, cmd: &Value, timeout_ms: u64, own: bool) -> Result<Value, String> {
     let req = serde_json::to_string(&json!({ "token": bridge.token, "cmd": cmd, "timeout_ms": timeout_ms, "own": own })).unwrap();
@@ -1755,6 +1840,31 @@ mod tests {
         assert_eq!(parse_ctl_args("zoom", &["factor=1.25".into()]).unwrap()["factor"], "1.25");
         assert!(parse_ctl_args("text", &["tab=first".into()]).is_err());
         assert!(parse_ctl_args("open", &["wait=yes".into()]).is_err());
+    }
+
+    #[test]
+    fn a_brief_answer_keeps_what_was_asked_for() {
+        let b = brief("open", json!({ "ok": true, "tab": { "id": 5, "index": 1, "window": 3, "active": true, "state": "awake", "loading": false, "title": "T", "url": "https://a.b/", "group": null } }));
+        assert_eq!(b, json!({ "ok": true, "tab": { "id": 5, "active": true, "title": "T", "url": "https://a.b/" } }));
+        assert_eq!(brief("text", json!({ "ok": true, "text": "x", "length": 1, "title": "T", "truncated": false, "url": "u" })), json!({ "ok": true, "text": "x", "url": "u" }));
+        assert_eq!(brief("text", json!({ "ok": true, "text": "x", "truncated": true }))["truncated"], true);
+        // A value that is null, false or empty is an answer.
+        for v in [json!(null), json!(false), json!("")] {
+            assert_eq!(brief("eval", json!({ "ok": true, "value": v }))["value"], v);
+            assert!(brief("eval", json!({ "ok": true, "value": v })).as_object().unwrap().contains_key("value"));
+        }
+        assert_eq!(brief("wait", json!({ "ok": true, "found": false }))["found"], false);
+        let l = brief("list", json!({ "ok": true, "sessions": [{ "id": "abc234", "name": "qa", "state": "stopped", "folder": "C:\\x", "use": "...", "person": false, "kind": "main", "applies": { "proxy": null, "extensions": [], "always": true }, "tabs": [] }, { "id": "abc235", "name": "b", "state": "hidden", "test": true, "tabs": [{ "id": 3, "url": "u", "title": "t", "icon": "data:", "asleep": false }] }] }));
+        assert_eq!(l["sessions"], json!([{ "id": "abc234", "name": "qa", "state": "stopped" }, { "id": "abc235", "name": "b", "state": "hidden", "test": true, "tabs": [{ "id": 3, "url": "u", "title": "t" }] }]));
+        // A failure is told whole, also inside a run, whose steps are shortened each by its own command.
+        let bad = json!({ "ok": false, "error": "e", "title": "T", "url": "u" });
+        assert_eq!(brief("text", bad.clone()), bad);
+        let r = brief("run", json!({ "ok": true, "results": [{ "step": 0, "op": "text", "ok": true, "text": "x", "title": "T" }] }));
+        assert_eq!(r["results"][0], json!({ "step": 0, "ok": true, "text": "x" }));
+        assert_eq!(one_line(&json!({ "id": 5, "ok": true, "t": "a: \"b\"\n" })), "{\"id\": 5,\"ok\": true,\"t\": \"a: \\\"b\\\"\\n\"}");
+        // Points on a picture that is not one to one need its scale.
+        assert_eq!(brief("screenshot", json!({ "ok": true, "pixelsPerCss": 2, "saved": "a.png" }))["pixelsPerCss"], 2);
+        assert!(brief("screenshot", json!({ "ok": true, "pixelsPerCss": 1, "saved": "a.png" })).get("pixelsPerCss").is_none());
     }
 
     #[test]
