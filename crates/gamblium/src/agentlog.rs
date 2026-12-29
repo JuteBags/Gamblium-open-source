@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const KEEP_DAYS: u64 = 14;
 /// Arguments whose value is never written.
-const SECRET_KEYS: &[&str] = &["text", "value", "password", "pass", "secret", "token", "cookie", "key", "code", "otp", "expression", "script", "js", "body", "data", "header", "headers"];
+const SECRET_KEYS: &[&str] = &["text", "value", "password", "pass", "secret", "token", "cookie", "key", "code", "otp", "expression", "script", "js", "body", "bodyBase64", "data", "header", "headers", "state"];
 
 pub fn dir() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Gamblium").join("agent-logs"))
@@ -38,7 +38,7 @@ pub fn describe(cmd: &Value) -> String {
                     Value::Array(steps) if k.eq_ignore_ascii_case("steps") => format!("[{}]", steps.iter().map(describe).collect::<Vec<_>>().join("; ")),
                     // An address keeps only its site: paths and queries can hold names, ids and
                     // tokens, and the log is plain text (review 1, #32).
-                    Value::String(s) if k.eq_ignore_ascii_case("url") => site_only(s),
+                    Value::String(s) if k.eq_ignore_ascii_case("url") || k.eq_ignore_ascii_case("to") => site_only(s),
                     Value::String(s) => s.clone(),
                     other => other.to_string(),
                 };
@@ -183,6 +183,9 @@ mod tests {
         assert!(!describe(&json!({ "op": "open", "url": "https:x.org?t=s3cret@y" })).contains("s3cret"));
         let chained = describe(&json!({ "op": "run", "steps": [{ "op": "type", "selector": "#p", "text": "hunter2" }, { "op": "open", "url": "https://x.org/a?t=s3cret" }] }));
         assert_eq!(chained, "run steps=[type selector=#p text=<7 characters>; open url=https://x.org/…]");
+        let load = describe(&json!({ "op": "state-load", "state": { "cookies": [{ "name": "sid", "value": "s3cret" }] } }));
+        assert!(!load.contains("s3cret") && !load.contains("sid"), "{load}");
+        assert!(!describe(&json!({ "op": "route", "to": "https://x.org/?k=s3cret", "bodyBase64": "czNjcmV0" })).contains("cret"));
         assert_eq!(outcome(&json!({ "ok": true })), "ok");
         assert_eq!(outcome(&json!({ "ok": false, "error": "no such tab\nat x" })), "error: no such tab at x");
     }

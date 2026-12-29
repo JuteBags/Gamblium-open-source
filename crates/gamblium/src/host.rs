@@ -1416,10 +1416,14 @@ pub fn ctl(bridge: &BridgeInfo, cmd: &Value, timeout_ms: u64) -> Result<Value, S
 
 /// `own`: a request of Gamblium's own (sessions.rs), not an agent's; see person_gate.
 pub fn ctl_as(bridge: &BridgeInfo, cmd: &Value, timeout_ms: u64, own: bool) -> Result<Value, String> {
+    let req = serde_json::to_string(&json!({ "token": bridge.token, "cmd": cmd, "timeout_ms": timeout_ms, "own": own })).unwrap();
+    // The browser takes 1 MB in one message; said here, not as "not JSON" from the far end.
+    if req.len() > MAX_REPLY - 1024 {
+        return Err(format!("that command is {} KB with its files: at most 1000 KB can be sent to the browser at once", req.len() / 1024));
+    }
     let mut stream = TcpStream::connect(("127.0.0.1", bridge.port)).map_err(|e| format!("cannot reach the browser: {e}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_millis(timeout_ms + 5_000)));
-    let req = json!({ "token": bridge.token, "cmd": cmd, "timeout_ms": timeout_ms, "own": own });
-    stream.write_all(serde_json::to_string(&req).unwrap().as_bytes()).map_err(|e| e.to_string())?;
+    stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
     stream.write_all(b"\n").map_err(|e| e.to_string())?;
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line).map_err(|e| format!("no answer: {e}"))?;
@@ -1487,11 +1491,12 @@ pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
 /// else is text, whatever it looks like (a search for "42" stays a search).
 const NUMBER_KEYS: &[&str] = &[
     "tab", "window", "index", "max", "limit", "ms", "x", "y", "by", "left", "top", "width", "height", "port", "delaySec",
-    "lowMemoryDelaySec", "lowMemoryMb", "status", "scrollx", "quality", "delay", "depth", "amount", "repeat", "moves", "nth",
+    "lowMemoryDelaySec", "lowMemoryMb", "status", "scrollx", "quality", "delay", "depth", "amount", "repeat", "moves", "nth", "times", "fps",
 ];
 const FLAG_KEYS: &[&str] = &[
     "wait", "background", "on", "submit", "gone", "cve", "errors", "closeAfter", "withPages", "withSettings", "enabled",
     "routingEnabled", "secure", "httpOnly", "real", "full", "mobile", "show", "clear", "stop", "shot", "labels", "clicks", "progress",
+    "block", "bodies", "landscape", "pictures",
 ];
 
 /// A command's one main value, which may be given on its own (Dec 18 2026, trying the CLI as an
@@ -1515,6 +1520,20 @@ fn is_key(op: &str, k: &str) -> bool {
         "eval" => ["tab", "code", "json", "limit", "real"].contains(&k),
         _ => word,
     }
+}
+
+/// "C:/Program Files/Git/api/users" -> "/api/users": what Git Bash made of an argument that starts
+/// with a slash (Dec 29 2026). Anything else stays as it is.
+fn undo_git_bash_path(v: &str) -> String {
+    let b = v.as_bytes();
+    if b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'/' {
+        for root in ["/PortableGit/", "/Git/"] {
+            if let Some(i) = v.find(root) {
+                return v[i + root.len() - 1..].to_owned();
+            }
+        }
+    }
+    v.to_owned()
 }
 
 /// "tab=12 url=https://x wait=true" -> {"tab":12,"url":"https://x","wait":true}. A command with a
@@ -1552,6 +1571,14 @@ pub fn parse_ctl_args(op: &str, pairs: &[String]) -> Result<Value, String> {
         let v = if k == "url" && v.starts_with("www.") {
             www = format!("https://{v}");
             www.as_str()
+        } else {
+            v
+        };
+        // Git Bash turns url=/api into url=C:/Program Files/Git/api before we see it.
+        let unmade;
+        let v = if matches!(k, "url" | "q") {
+            unmade = undo_git_bash_path(v);
+            unmade.as_str()
         } else {
             v
         };
@@ -1693,6 +1720,9 @@ mod tests {
 
     #[test]
     fn ctl_arguments_become_a_command() {
+        let r = parse_ctl_args("route", &["url=C:/Program Files/Git/api/users".into(), "block=true".into(), "times=2".into()]).unwrap();
+        assert_eq!((r["url"].as_str(), r["block"].as_bool(), r["times"].as_i64()), (Some("/api/users"), Some(true), Some(2)));
+        assert_eq!(parse_ctl_args("route", &["url=https://x.org/Git/a".into()]).unwrap()["url"], "https://x.org/Git/a");
         let cmd = parse_ctl_args("open", &["url=https://example.com/?a=1".into(), "wait=true".into(), "tab=12".into()]).unwrap();
         assert_eq!(cmd, json!({ "op": "open", "url": "https://example.com/?a=1", "wait": true, "tab": 12 }));
         // Text that looks like a number or a flag stays text where text is expected.

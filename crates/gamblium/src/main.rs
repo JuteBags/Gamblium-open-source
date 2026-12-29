@@ -11,6 +11,7 @@ mod update;
 mod install;
 mod keys;
 mod launch;
+mod mcp;
 mod media;
 mod logins;
 mod ocr;
@@ -1275,11 +1276,7 @@ fn save_out_file(answer: &mut serde_json::Value, out: &str) -> Result<(), String
 fn ctl_with(bridge: &host::BridgeInfo, op: &str, args: &[String], timeout: u64) -> Result<serde_json::Value, String> {
     if let Some(mut steps) = chain_steps(op, args)? {
         for st in steps.iter_mut() {
-            if st["op"] == "upload" {
-                if let Some(list) = st["files"].as_str().map(str::to_owned) {
-                    st["files"] = serde_json::json!(upload_paths(&list)?);
-                }
-            }
+            take_files(st)?;
         }
         let outs: Vec<Option<String>> = steps.iter().map(|s| s["out"].as_str().map(str::to_owned)).collect();
         let mut cmd = serde_json::json!({ "op": "run", "steps": steps });
@@ -1300,23 +1297,45 @@ fn ctl_with(bridge: &host::BridgeInfo, op: &str, args: &[String], timeout: u64) 
         return Ok(answer);
     }
     let mut cmd = host::parse_ctl_args(op, args)?;
-    // upload files=<path,...>: whole paths of files that exist, so the browser can read them.
-    if op == "upload" {
-        if let Some(list) = cmd["files"].as_str().map(str::to_owned) {
-            cmd["files"] = serde_json::json!(upload_paths(&list)?);
-        }
-    }
-    // file=<path>: read a checkpoint from disk and send its content.
-    if let Some(file) = cmd["file"].as_str().map(str::to_owned) {
-        let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
-        cmd["session"] = serde_json::from_str(&text).map_err(|e| format!("{file} is not JSON: {e}"))?;
-    }
+    take_files(&mut cmd)?;
     let mut answer = host::ctl_as(bridge, &cmd, timeout * 1000, OWN_REQUEST.with(|o| o.get()))?;
     // out=<path>: save the result to a file instead of printing it all.
     if let Some(out) = cmd["out"].as_str() {
         save_out(&mut answer, out)?;
     }
     Ok(answer)
+}
+
+/// The files a command names, read here (or, for upload, made whole paths): the browser's side
+/// cannot open them.
+fn take_files(cmd: &mut serde_json::Value) -> Result<(), String> {
+    let op = cmd["op"].as_str().unwrap_or("").to_owned();
+    // upload files=<path,...>: whole paths of files that exist, so the browser can read them.
+    if op == "upload" {
+        if let Some(list) = cmd["files"].as_str().map(str::to_owned) {
+            cmd["files"] = serde_json::json!(upload_paths(&list)?);
+        }
+        return Ok(());
+    }
+    let Some(file) = cmd["file"].as_str().map(str::to_owned) else { return Ok(()) };
+    // route file=<path>: the bytes a request is answered with.
+    if op == "route" {
+        let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+        if bytes.len() > 700 * 1024 {
+            return Err(format!("{file} is larger than 700 KB: serve it from a local address and use to=<address>"));
+        }
+        cmd["bodyBase64"] = serde_json::json!(host::encode_base64(&bytes));
+        cmd["filename"] = serde_json::json!(std::path::Path::new(&file).file_name().map(|n| n.to_string_lossy().into_owned()));
+    } else {
+        // A checkpoint (session-import) or a sign-in file (state-load): its content is sent.
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
+        let key = if op == "state-load" { "state" } else { "session" };
+        cmd[key] = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("{file} is not JSON: {e}"))?;
+    }
+    if let Some(o) = cmd.as_object_mut() {
+        o.remove("file");
+    }
+    Ok(())
 }
 
 /// `upload files=a.pdf,C:\x\b.png` -> whole paths, each an existing file, 200 MB at most in all.

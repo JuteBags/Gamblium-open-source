@@ -16,13 +16,13 @@ const TITLES = {
   read: "Reading a page",
   act: "Acting on a page",
   downloads: "Downloads",
-  network: "Network capture",
+  network: "Network: rules and capture",
   security: "Security tools",
   settings: "Settings",
   memory: "Memory and CPU",
   sessions: "Sessions (checkpoints)",
-  cookies: "Cookies",
-  recording: "Recording a GIF",
+  cookies: "Cookies and sign-ins",
+  recording: "Recording: GIF, video and trace",
 };
 
 const cell = (s) => String(s).replace(/\|/g, "\\|");

@@ -18,9 +18,9 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// Words that are commands, so no session may be called by them.
-const RESERVED: [&str; 29] = [
+const RESERVED: [&str; 30] = [
     "create", "new", "open", "show", "hide", "close", "stop", "list", "ls", "delete", "set", "help", "version", "open-url", "fork", "clone", "prepare-spare", "warm-up",
-    "rename", "main", "default", "open-set", "focus", "begin", "start-mode", "find", "go", "shortcut", "shortcut-remove",
+    "rename", "main", "default", "open-set", "focus", "begin", "start-mode", "find", "go", "shortcut", "shortcut-remove", "mcp",
 ];
 const NOTE: &str = "gamblium-session.json";
 // Web fonts off at the start; pictures are switched off by the extension
@@ -76,6 +76,9 @@ gamblium-cli: named browser sessions that work with no window
   gamblium-cli set <name> keep-tabs=on|off
                                           on: tabs stay awake when the next
                                           page is opened (off: they sleep)
+  gamblium-cli mcp [<name>]               the same browser as an MCP server (standard input and
+                                          output), for agents that cannot run a terminal; without
+                                          a name, a session called mcp-agent
   gamblium-cli close <name>               stop it; logins and tabs are kept
   gamblium-cli delete <name>              stop it and delete its folder
 
@@ -768,6 +771,10 @@ fn same(a: &str, b: &Path) -> bool {
 }
 
 /// The folder of a session that exists, by name or `#id`.
+pub fn exists(name: &str) -> bool {
+    find(name).is_ok()
+}
+
 fn existing(name: &str) -> Result<PathBuf, String> {
     find(name).map(|e| e.dir)
 }
@@ -2287,6 +2294,7 @@ pub fn run(args: &[String]) -> i32 {
             println!("gamblium-cli {}", env!("CARGO_PKG_VERSION"));
             0
         }
+        Some("mcp") => crate::mcp::serve(args.get(1).map(String::as_str)),
         Some(_) => {
             // wait-allow=<seconds>: a command refused for want of the person's yes waits for their
             // answer instead of failing at once (ih-pm session, Nov 30 2026: "I had to guess when to retry").
