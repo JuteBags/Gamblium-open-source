@@ -1,6 +1,7 @@
 // Settings: sleeping tabs, appearance, proxy, agent control, profile label.
 // Everything except the proxy is stored the moment it changes. No timers.
 import { $, send, helper, el, say } from './page.js';
+import { faultLine, withoutNames } from './fault.js';
 import { DEFAULTS, describeTemp } from '../rules.js';
 import { OWN_DEFAULTS } from '../download-rules.js';
 import { parseBangs, bangsText } from '../bangs.js';
@@ -461,8 +462,10 @@ let bringShown = false;
 function showArea() {
   const asked = location.hash.slice(1);
   // #lyrics: the lyrics window's gear opens the Look area at its section.
-  const area = asked === 'all' ? 'all' : asked === 'lyrics' ? 'look' : AREAS.includes(asked) ? asked : 'tabs';
+  // #fixit: a failure's Fix it link opens the Gamblium area at its Fix it part.
+  const area = asked === 'all' ? 'all' : asked === 'lyrics' ? 'look' : asked === 'fixit' ? 'gamblium' : AREAS.includes(asked) ? asked : 'tabs';
   if (asked === 'lyrics') setTimeout(() => $('lyrics-title') && $('lyrics-title').scrollIntoView({ block: 'start' }), 50);
+  if (asked === 'fixit') setTimeout(() => $('fixit') && $('fixit').scrollIntoView({ block: 'start' }), 50);
   // The other browsers are looked at only when this area is opened.
   if (area === 'bring' && !bringShown) {
     bringShown = true;
@@ -883,13 +886,13 @@ $('skillAdd').addEventListener('click', async () => {
   $('skillAdd').disabled = true;
   $('skillSaid').textContent = 'Adding…';
   const r = await helper({ type: 'skill-install', agent: id }).catch((e) => ({ ok: false, error: String(e) }));
-  $('skillSaid').textContent = r && r.ok ? `Added to ${r.agent} (${r.folder}). It is used from the agent's next session.` : `Not added: ${(r && r.error) || 'no answer'}`;
+  $('skillSaid').textContent = r && r.ok ? `Added to ${r.agent} (${r.folder}). It is used from the agent's next session.` : faultLine(r, 'The skill was not added.');
   await loadSkillTargets(id);
 });
 $('skillDownload').addEventListener('click', async () => {
   const r = await helper({ type: 'skill-bundle' }).catch((e) => ({ ok: false, error: String(e) }));
   if (!r || !r.ok) {
-    $('skillSaid').textContent = `No file: ${(r && r.error) || 'no answer'}`;
+    $('skillSaid').textContent = faultLine(r, 'No file was made.');
     return;
   }
   const url = URL.createObjectURL(new Blob([r.text], { type: 'text/markdown' }));
@@ -901,3 +904,38 @@ $('skillDownload').addEventListener('click', async () => {
   $('skillSaid').textContent = `${r.name}: the skill and its references in one file. Put it where your agent reads instructions.`;
 });
 loadSkillTargets();
+
+// ---- Gamblium > Fix it (overhaul batch 2) ------------------------------------------
+// Whether the helper answers, and a report to paste into a bug: versions and the last failures
+// the pages showed (page.js keeps them for this browser run), user names taken out.
+
+async function checkHelper() {
+  $('fixState').className = 'statusline';
+  $('fixState').textContent = 'Checking the helper…';
+  const ping = await helper({ type: 'ping' });
+  const ok = ping && ping.ok !== false;
+  $('fixState').className = `statusline ${ok ? 'ok' : 'bad'}`;
+  $('fixState').textContent = ok
+    ? `The helper is running${ping.version ? ` (${ping.version})` : ''}.`
+    : 'The helper is not running. Install Gamblium again, or run "gamblium install-host" in a terminal, then Check again.';
+  return ping;
+}
+
+$('fixCheck').addEventListener('click', () => checkHelper());
+$('fixCopy').addEventListener('click', async () => {
+  const ping = await checkHelper();
+  const { faults = [] } = await chrome.storage.session.get({ faults: [] }).catch(() => ({ faults: [] }));
+  const m = chrome.runtime.getManifest();
+  const lines = [
+    `Gamblium ${m.version_name || m.version}`,
+    `Helper: ${ping && ping.ok !== false ? ping.version || 'running' : 'not running'}`,
+    `Brave: ${(ping && ping.braveVersion) || 'unknown'}`,
+    `Browser: ${navigator.userAgent}`,
+    '',
+    faults.length ? 'Last failures:' : 'No failures shown in this browser run.',
+    ...faults.map((f) => `${f.at} ${f.page}: ${f.what}${f.details ? ` (${f.details})` : ''}`),
+  ];
+  await navigator.clipboard.writeText(withoutNames(lines.join('\n'))).catch(() => {});
+  $('fixSaid').textContent = `Copied: versions and ${faults.length} failure${faults.length === 1 ? '' : 's'}.`;
+});
+checkHelper();

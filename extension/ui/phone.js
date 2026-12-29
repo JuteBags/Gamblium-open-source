@@ -3,7 +3,8 @@
 // this page: GET status, POST new, POST put/<id>/<n>. This page starts the link when it opens and
 // reads status every 2 s while it is showing.
 // phone.html?demo shows made-up data; ?demo=off, ?demo=nonet show the link off or unreachable.
-import { $, send, el, button, say } from './page.js';
+import { $, send, el, button, say, sayFault } from './page.js';
+import { faultLine } from './fault.js';
 
 const PIECE = 1 << 20;
 const SEEN_MS = 6000; // the phone asks every 2 s: seen within 6 s is connected
@@ -77,7 +78,7 @@ $('spotBtn').addEventListener('click', async () => {
     }
     spotPage = !!spot && spot.phones > 0;
   } catch (e) {
-    $('spotErr').textContent = e.message;
+    $('spotErr').textContent = faultLine(e, 'The phone link could not start.');
     $('spotErr').hidden = false;
   }
   $('spotBtn').disabled = false;
@@ -109,7 +110,7 @@ $('fixFirewall').addEventListener('click', async () => {
   const r = demo ? { allowed: true } : await send({ type: 'native', request: { type: 'phone-firewall' } });
   b.disabled = false;
   $('fixSaid').hidden = false;
-  $('fixSaid').textContent = r?.allowed ? 'Phones can reach this laptop now. Scan the code again.' : r?.error || 'Windows Firewall could not be changed.';
+  $('fixSaid').textContent = r?.allowed ? 'Phones can reach this laptop now. Scan the code again.' : faultLine(r, 'Windows Firewall could not be changed.');
 });
 
 // The helper draws the code; it is read as an SVG document and only its drawing is kept.
@@ -245,7 +246,7 @@ async function sendText(text) {
     await poll();
     return true;
   } catch (e) {
-    say($('said'), 'bad', `Couldn't send: ${e.message}`);
+    sayFault($('said'), e, "Couldn't send it to your phone. Check that the phone page is still open, then try again.");
     return false;
   }
 }
@@ -267,7 +268,7 @@ async function sendFiles(files) {
       }
       say($('said'), 'ok', `${f.name} is ready on your phone: it shows a Save button.`);
     } catch (e) {
-      say($('said'), 'bad', `${f.name} didn't send: ${e.message}`);
+      sayFault($('said'), e, `${f.name} didn't send. Check that the phone page is still open, then try again.`);
     }
     sending.delete(local);
     await poll();

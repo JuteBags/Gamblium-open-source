@@ -3,6 +3,7 @@
 
 import { cleanUrl } from './address.js'; // also moves a page opened by itself under the clean address
 import { routeOf } from '../routes.js';
+import { fault } from './fault.js';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -57,8 +58,43 @@ export const button = (text, onClick, className = '') => {
 /** A notice line: kind is '', ok, warn or bad. An empty text hides it. */
 export function say(node, kind, text) {
   node.className = `notice ${kind}`.trim();
-  node.textContent = text;
   node.hidden = !text;
+  if (kind !== 'bad' || !text) {
+    node.textContent = text;
+    return;
+  }
+  sayFault(node, text);
+}
+
+/**
+ * A failure in words (fault.js): what happened and what to do, a Fix it link when the helper is
+ * the cause, and the raw text folded under Details. `fallback` is this action's own sentence.
+ */
+export function sayFault(node, err, fallback) {
+  const f = fault(err, fallback);
+  node.className = 'notice bad';
+  node.hidden = false;
+  // Where the helper is the cause, the next step is the Fix it link itself (or, in Settings, the
+  // Fix it part of the Gamblium area).
+  const onSettings = location.pathname.endsWith('/settings.html');
+  const todo = f.fix ? (onSettings ? 'See Fix it under Gamblium.' : '') : f.todo;
+  node.replaceChildren([f.what, todo].filter(Boolean).join(' '));
+  if (f.fix && !onSettings) {
+    node.append(' ', el('a', { href: chrome.runtime.getURL('ui/settings.html#fixit'), textContent: 'Fix it', className: 'fixit' }));
+  }
+  if (f.details) {
+    node.append(el('details', { className: 'faultmore' }, [el('summary', { textContent: 'Details' }), el('code', { textContent: f.details })]));
+  }
+  noteFault(f);
+}
+
+/** The last few failures, for Settings > Gamblium > Fix it > Copy details (this browser run only). */
+function noteFault(f) {
+  const at = new Date().toISOString().slice(0, 19);
+  const page = location.pathname.split('/').pop();
+  chrome.storage.session?.get({ faults: [] }).then(({ faults }) =>
+    chrome.storage.session.set({ faults: [...faults, { at, page, what: f.what, details: f.details }].slice(-20) }),
+  ).catch(() => {});
 }
 
 /** Opens one of our pages. A tab already showing that page is brought forward instead. */

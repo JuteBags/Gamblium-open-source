@@ -2,6 +2,7 @@
 // Rendering and every edit run in Gamblium's own Rust engine (crates/gamblium-pdf, compiled to
 // WebAssembly): nothing is uploaded. Each edit makes a new file in memory; Undo / Redo walk them.
 import init, * as eng from './engine/gamblium_pdf.js';
+import { faultLine } from '../ui/fault.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => { const e = Object.assign(document.createElement(tag), props); e.append(...[].concat(kids)); return e; };
@@ -81,7 +82,7 @@ async function openBytes(b, fileName, changed = null) {
     else layout();
     if (tool === 'organize') drawGrid();
   } catch (e) {
-    toast(`Could not open it: ${e.message || e}`, true);
+    toast(faultLine(e, 'This PDF could not be opened. It may be damaged or locked.'), true);
     if (!bytes) $('start').hidden = false;
   }
 }
@@ -117,7 +118,7 @@ async function edit(fn, done, pages = null) {
     saveDraftSoon();
     if (done) toast(done);
   } catch (e) {
-    toast(String(e.message || e), true);
+    toast(faultLine(e, 'That change could not be made to this PDF.'), true);
   }
 }
 // Earlier versions kept for Undo: at most this many bytes in all, the oldest dropped first (a big
@@ -1405,7 +1406,7 @@ async function takeFiles(files, purpose) {
     sync();
     if (edited) toast(`Made one PDF from ${pdfs.length + imgs.length} file(s)`);
   } catch (e) {
-    toast(String(e.message || e), true);
+    toast(faultLine(e, 'These files could not be made into one PDF.'), true);
   }
 }
 $('pickPdf').addEventListener('change', (e) => takeFiles([...e.target.files], pickFor));
@@ -1460,7 +1461,7 @@ $('lockOk').addEventListener('click', (e) => {
     saveAs(locked, name.replace(/(\.pdf)?$/i, ' (locked).pdf'));
     toast('Locked copy saved. This view stays unlocked.');
   } catch (err) {
-    bad(String(err.message || err));
+    bad(faultLine(err, 'The locked copy could not be made.'));
   }
 });
 
@@ -1635,7 +1636,7 @@ if (embedded) {
     await restoreDraft();
   } catch (e) {
     $('start').hidden = false;
-    toast(`Could not read the file: ${e.message || e}`, true);
+    toast(faultLine(e, 'The file could not be read.'), true);
   }
 } else if (src) {
   try {
@@ -1646,7 +1647,7 @@ if (embedded) {
     await restoreDraft();
   } catch (e) {
     $('start').hidden = false;
-    toast(`Could not load the PDF: ${e.message || e}`, true);
+    toast(faultLine(e, 'This PDF could not be loaded. It may be damaged; the browser\'s own viewer may still open it.'), true);
     // Some PDFs cannot be fetched twice (made after a form was sent, links that expire): the
     // browser's own viewer can still show what the site sent.
     const back = el('button', { className: 'big', type: 'button', textContent: "Open in the browser's viewer" });
