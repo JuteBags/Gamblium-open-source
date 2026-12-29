@@ -299,10 +299,17 @@ table.tabs tr.group th:first-child { padding-left: 8px; }
 .who > div { min-width: 0; }
 .who a, .who .sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fav { flex: none; border-radius: 3px; }
-/* Row actions show at rest, a little dimmed so a long list stays calm; full on the row pointed at. */
-table.tabs td.actions button { opacity: 0.6; transition: opacity var(--quick); }
-table.tabs tr:hover td.actions button, table.tabs tr:focus-within td.actions button { opacity: 1; }
-@media (hover: none) { table.tabs td.actions button, .visits .acts button { opacity: 1; } }
+/* Quiet rows (overhaul, Dec 29 2026): a row's buttons appear on the row pointed at or reached by
+   keyboard, so seven red Close or Remove buttons don't sit down a list and stop meaning danger.
+   A download keeps its first, everyday button (Pause, Resume, Try again, Open) at rest.
+   Screens without a pointer that hovers keep every button. */
+table.tabs td.actions button, .jacts button { transition: opacity var(--quick); }
+@media (hover: hover) {
+  table.tabs td.actions button, .visits .acts button, .jacts button:not(.first) { opacity: 0; }
+  table.tabs tr:hover td.actions button, table.tabs tr:focus-within td.actions button,
+  .visits li:hover .acts button, .visits li:focus-within .acts button,
+  .job:hover .jacts button, .job:focus-within .jacts button { opacity: 1; }
+}
 .empty button.quiet { text-decoration: underline; text-underline-offset: 3px; }
 
 @media (max-width: 860px) {
@@ -613,8 +620,7 @@ tr[data-state="asleep"] .tablink { color: var(--text-muted); }
 .visits .what a:hover { text-decoration: underline; }
 .visits .what .sub { color: var(--text-muted); font-size: 13px; }
 .visits .acts { display: flex; gap: 6px; }
-.visits .acts button { opacity: 0.6; }
-.visits li:hover .acts button, .visits li:focus-within .acts button { opacity: 1; }
+
 .more { display: flex; justify-content: center; margin-top: 14px; }
 .more:has([hidden]) { display: none; }
 @media (max-width: 860px) { .bar nav .navhead { display: none; } .bar nav a.sub { padding-left: 8px; } .bar nav a.sub + a:not(.sub) { margin-top: 0; } }
