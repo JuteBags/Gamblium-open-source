@@ -21,10 +21,12 @@
   --r-card: 8px;
   --r-control: 6px;
   --quick: 120ms ease-out;
-  /* Status pairs: a dark tint with ink of the same hue. The same in every scheme. */
-  --bad-bg: #2c1a20;  --bad-ink: #ff8f9f;
-  --warn-bg: #2a2110; --warn-ink: #ecb655;
-  --ok-bg: #172a1d;   --ok-ink: #5fd394;
+  /* Status pairs: the tint system's hues (end of this file), so a failure, a warning and a
+     success are the same red, amber and green as a heavy, paused or asleep state. */
+  /* Notices carry sentences, so their ground is a lighter tint than a pill's (4.5:1 or more). */
+  --bad-bg: color-mix(in oklab, var(--hue-red) 14%, var(--bg));    --bad-ink: var(--ink-red);
+  --warn-bg: color-mix(in oklab, var(--hue-amber) 12%, var(--bg)); --warn-ink: var(--ink-amber);
+  --ok-bg: color-mix(in oklab, var(--hue-green) 12%, var(--bg));   --ok-ink: var(--ink-green);
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -34,9 +36,6 @@
     --rule: color-mix(in srgb, var(--text) 10%, var(--bg));
     --outline: color-mix(in srgb, var(--text) 30%, var(--bg));
     --meta: color-mix(in srgb, var(--text) 66%, var(--bg));
-    --bad-bg: #ffedea;  --bad-ink: #831c1e;
-    --warn-bg: #fff6d9; --warn-ink: #7a3d06;
-    --ok-bg: #dcfae5;   --ok-ink: #04250e;
   }
 }
 html { background: var(--bg); }
@@ -756,7 +755,7 @@ tr[data-state="asleep"] .tablink { color: var(--text-muted); }
   .jacts { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; }
   .jacts button { height: 36px; padding: 0 12px; }
 }
-@media (prefers-color-scheme: light) { .job[data-state="done"] .jbar i { background: #1f8a4c; } .job[data-state="error"] .jbar i { background: #c0392b; } }
+/* Light mode takes its bar colours from the hue tokens (end of this file). */
 
 /* ==== Sessions ====
    A session is drawn as its windows: one tray per window, holding its tabs' site icons in
@@ -1068,6 +1067,10 @@ details.how[open] summary { margin-bottom: 6px; }
   --ink-amber: color-mix(in oklab, var(--hue-amber) 70%, var(--text));
   --ink-green: color-mix(in oklab, var(--hue-green) 70%, var(--text));
   --ink-blue: color-mix(in oklab, var(--hue-blue) 70%, var(--text));
+  /* The frozen pill, built like the asleep one: a deep blue ground with the light as its word
+     (the facet light is pale; on the block tint no word reaches 4.5:1). */
+  --frozen-bg: color-mix(in oklab, var(--hue-blue) 26%, var(--bg));
+  --frozen-ink: color-mix(in oklab, var(--hue-blue) 60%, var(--text));
   --pop-red: var(--hue-red);
   --pop-amber: var(--hue-amber);
 }
@@ -1082,10 +1085,13 @@ details.how[open] summary { margin-bottom: 6px; }
     --tint-amber: color-mix(in oklab, var(--hue-amber) 16%, var(--moon));
     --tint-green: color-mix(in oklab, var(--hue-green) 14%, var(--moon));
     --tint-blue: color-mix(in oklab, var(--hue-blue) 16%, var(--moon));
-    --ink-red: var(--hue-red);
-    --ink-amber: var(--hue-amber);
-    --ink-green: var(--hue-green);
-    --ink-blue: var(--hue-blue);
+    /* Darker than the hue, so state words and notices read at 4.5:1 on paper. */
+    --ink-red: color-mix(in oklab, var(--hue-red) 75%, var(--text));
+    --ink-amber: color-mix(in oklab, var(--hue-amber) 70%, var(--text));
+    --ink-green: color-mix(in oklab, var(--hue-green) 70%, var(--text));
+    --ink-blue: color-mix(in oklab, var(--hue-blue) 70%, var(--text));
+    --frozen-bg: var(--tint-blue);
+    --frozen-ink: var(--ink-blue);
   }
 }
 /* The map: the tint says the state, the edge and number say the weight.
@@ -1110,7 +1116,7 @@ details.how[open] summary { margin-bottom: 6px; }
 .split .asleep, .legend .asleep::before, .tablist .state-asleep .dot { background: var(--hue-green); }
 .legend .heavy::before { background: var(--pop-red); }
 /* State pills: tinted, never loud. The one showing or playing is the bright neutral. */
-.pill.frozen { background: var(--tint-blue); color: var(--ink-blue); }
+.pill.frozen { background: var(--frozen-bg); color: var(--frozen-ink); }
 .pill.asleep { background: var(--tint-green); color: var(--ink-green); }
 .pill.now { background: color-mix(in srgb, var(--text) 20%, transparent); color: var(--text); font-weight: 600; }
 /* A tab's memory: the bar and number turn amber, then red, as it gets heavy. */
