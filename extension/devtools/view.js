@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -259,8 +259,8 @@ function showScope(rec) {
   }
 }
 function raceFuzzEnabled(rec, on) {
-  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF" };
-  for (const id of ["race", "fuzz", "xss", "checks"]) {
+  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF" };
+  for (const id of ["race", "fuzz", "xss", "checks", "inject"]) {
     const b = $(id);
     if (!b) continue;
     b.disabled = !on;
@@ -674,6 +674,73 @@ function openChecks(rec) {
       : "No parameter sent the redirect off-site this run.";
     send({ type: "pentest-log", entry: { action: "open-redirect", host, count: targets.length } });
     running = false; redirBtn.disabled = false;
+  });
+}
+
+// Inject: probe one parameter for path traversal, command injection, SSTI and SSRF. Each payload is
+// one scope-gated send; the run stops at the first hit per category. Arm-to-confirm (aggressive).
+function openInject(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  const targets = fuzzTargets(base);
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "Inject — path traversal · command · SSTI · SSRF (in-scope target)" }), authBanner(host));
+  if (!targets.length) { pane.append(el("div", { className: "muted", textContent: "No query or form parameter to probe here. Pick a request with ?name=… or a urlencoded body." }), backBtn(rec)); return; }
+  const pick = el("select", {}, targets.map((t, i) => el("option", { value: String(i), textContent: t.label })));
+  const rate = el("input", { type: "number", value: "2", min: "1", max: "10", style: "width:70px" });
+  pane.append(
+    el("div", { className: "row" }, [el("span", { className: "muted", textContent: "Parameter:" }), pick]),
+    el("div", { className: "row" }, [el("span", { className: "muted", textContent: "Requests per second:" }), rate]),
+    el("div", { className: "muted", textContent: `Tries ${PATH_TRAVERSAL_PAYLOADS.length + CMD_PAYLOADS.length + SSTI_PAYLOADS.length + SSRF_PAYLOADS.length} payloads across four categories, one at a time, stopping each category at its first hit. Aggressive — scope-gated to in-scope targets only.` }),
+  );
+  const run = el("button", { id: "injectRun", className: "primary", textContent: "Run injection probes" });
+  const out = el("div", { style: "margin-top:10px" });
+  const rows = el("div", { className: "fuzz-rows" });
+  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out, rows);
+  let armed = false, running = false;
+  run.addEventListener("click", async () => {
+    const loc = targets[Number(pick.value)];
+    if (!armed) {
+      armed = true; run.className = "danger"; run.textContent = `Confirm: inject probes into ${loc.label} at ${host}`;
+      setTimeout(() => { if (armed) { armed = false; run.className = "primary"; run.textContent = "Run injection probes"; } }, 6000);
+      return;
+    }
+    armed = false; run.className = "primary"; run.textContent = "Run injection probes";
+    if (running) return;
+    running = true; run.disabled = true;
+    rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Running…" }));
+    const delay = 1000 / Math.max(1, Math.min(10, Number(rate.value) || 2));
+    const row = (payload, cat, status, hit) => rows.append(el("div", { className: "fuzz-row " + (hit ? "finding" : "") }, [el("code", { textContent: payload }), el("span", { className: "muted", textContent: `  ${cat}  ` }), el("span", { textContent: `${status}${hit ? "  · HIT" : ""}` })]));
+    const runSet = async (cat, payloads, detect) => {
+      for (const p of payloads) {
+        const value = typeof p === "string" ? p : p.v;
+        const res = await send({ type: "pentest-resend", request: setParam(base, loc, value) });
+        if (!res || res.ok === false) { row(value, cat, (res && res.error) || "failed"); await wait(delay); continue; }
+        const f = detect(res, p);
+        row(value, cat, res.status, f.hit);
+        if (f.hit) return f;
+        await wait(delay);
+      }
+      return null;
+    };
+    const path = await runSet("path", PATH_TRAVERSAL_PAYLOADS, (res) => pathTraversalFinding(res.body || ""));
+    const cmd = await runSet("cmd", CMD_PAYLOADS, (res) => cmdInjectionFinding(res.body || ""));
+    const ssti = await runSet("ssti", SSTI_PAYLOADS, (res, p) => sstiFinding(res.body || "", p.v, p.want));
+    const ssrf = await runSet("ssrf", SSRF_PAYLOADS, (res) => ssrfFinding(res.body || ""));
+    const verdict = injectionVerdict({ path, cmd, ssti, ssrf });
+    const lines = [];
+    if (path) lines.push(el("div", { className: "finding", textContent: `Path traversal: ${loc.label} reaches the filesystem — ${path.evidence}.` }));
+    if (cmd) lines.push(el("div", { className: "finding", textContent: `Command injection: ${loc.label} reaches a shell — ${cmd.evidence}.` }));
+    if (ssti) lines.push(el("div", { className: "finding", textContent: `SSTI: ${loc.label} is evaluated by the template engine (1234×5678 came back as 7006652).` }));
+    if (ssrf) lines.push(el("div", { className: "finding", textContent: `SSRF: ${loc.label} made the server fetch an internal address — ${ssrf.evidence}.` }));
+    lines.push(el("div", { className: verdict.vulnerable ? "finding" : "muted", textContent: verdict.vulnerable ? `Verdict — ${verdict.label}` : "No path/command/SSTI/SSRF tell on this parameter this run. Try another parameter." }));
+    out.replaceChildren(...lines);
+    send({ type: "pentest-log", entry: { action: "inject", host, count: PATH_TRAVERSAL_PAYLOADS.length + CMD_PAYLOADS.length + SSTI_PAYLOADS.length + SSRF_PAYLOADS.length } });
+    running = false; run.disabled = false;
   });
 }
 
@@ -1306,6 +1373,7 @@ export function initView(a) {
   $("fuzz").addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openFuzz(rec); });
   $("xss")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openXss(rec); });
   $("checks")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openChecks(rec); });
+  $("inject")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openInject(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);

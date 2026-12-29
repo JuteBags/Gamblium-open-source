@@ -422,3 +422,46 @@ test("CSRF: a state-changing cookie request with no token is flagged; a token or
   assert.equal(csrfFinding({ ...base, method: "GET" }).dangerous, false);
   assert.equal(headerValue([{ name: "X-A", value: "1" }], "x-a"), "1");
 });
+
+import { pathTraversalFinding, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, ssrfFinding, injectionVerdict } from "./lib.js";
+
+test("path traversal: a passwd/win.ini line or the lab flag is a hit, ordinary output is not", () => {
+  assert.ok(pathTraversalFinding("root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:").dangerous);
+  assert.ok(pathTraversalFinding("... lab-flag{path_traversal} ...").dangerous);
+  assert.ok(pathTraversalFinding("[fonts]\nvga=1").dangerous);
+  assert.equal(pathTraversalFinding("File not found").dangerous, false);
+});
+
+test("command injection: id output or the lab flag is a hit", () => {
+  assert.ok(cmdInjectionFinding("pong from uid=0(root) gid=0(root) groups=0(root)").dangerous);
+  assert.ok(cmdInjectionFinding("lab-flag{cmdi}").dangerous);
+  assert.equal(cmdInjectionFinding("pong 127.0.0.1").dangerous, false);
+});
+
+test("SSTI: the product appears without the raw expression = evaluated; echoed expression is safe", () => {
+  const p = SSTI_PAYLOADS[0];
+  assert.ok(sstiFinding(`Hello 7006652`, p.v, p.want).evaluated);
+  assert.ok(sstiFinding(`Hello 7006652`, p.v, p.want).dangerous);
+  assert.equal(sstiFinding(`Hello ${p.v}`, p.v, p.want).evaluated, false, "an echoed {{…}} is not evaluated");
+  assert.ok(sstiFinding("oops lab-flag{ssti}", p.v, p.want).dangerous);
+  assert.equal(sstiFinding("Hello friend", p.v, p.want).dangerous, false);
+});
+
+test("SSRF: cloud-metadata fields or the lab flag is a hit", () => {
+  assert.ok(ssrfFinding("{ \"instance-id\": \"i-123\", \"iam/security-credentials\": {} }").dangerous);
+  assert.ok(ssrfFinding("lab-flag{ssrf-metadata}").dangerous);
+  assert.equal(ssrfFinding("fetched external: 200 OK").dangerous, false);
+});
+
+test("the injection verdict names each positive probe and stays silent otherwise", () => {
+  const v = injectionVerdict({
+    path: { dangerous: true, evidence: "/etc/passwd contents (root:…:0:0:)" },
+    cmd: { dangerous: true, evidence: "id output (uid=…(…) gid=…)" },
+    ssti: { dangerous: true },
+    ssrf: { dangerous: true, evidence: "cloud-metadata contents" },
+  });
+  assert.ok(v.vulnerable && v.signals.length === 4);
+  assert.match(v.label, /path traversal/);
+  assert.match(v.label, /SSTI/);
+  assert.equal(injectionVerdict({ path: { dangerous: false } }).vulnerable, false);
+});
