@@ -161,7 +161,9 @@ function renderJobs(available) {
   if ($('jobs').contains(document.activeElement)) return; // someone is tabbing through the buttons
   // The list is drawn anew each second: a bar starts where it stood and moves on from there.
   const moved = [];
-  $('jobs').replaceChildren(...jobs.filter((j) => !leaving.has(j.id)).map((j) => {
+  // What needs the person (a failed download) comes first; the rest keep their order.
+  const needs = (j) => (/bad/.test(dlView(j).cls) ? 0 : 1);
+  $('jobs').replaceChildren(...jobs.filter((j) => !leaving.has(j.id)).sort((x, y) => needs(x) - needs(y)).map((j) => {
     const v = dlView(j);
     const bar = el('span', { className: 'jbar', role: 'progressbar', ariaLabel: v.percent === null ? 'Size not known yet' : `${v.percent}% downloaded` }, el('i', { style: `width:${barAt.get(j.id) ?? v.percent ?? 100}%` }));
     if (v.percent !== null && barAt.has(j.id) && barAt.get(j.id) !== v.percent) moved.push([bar.firstChild, v.percent]);
@@ -178,7 +180,7 @@ function renderJobs(available) {
         el('div', { className: 'jline num', textContent: v.line.join(' · ') }),
       ]),
       // The ending ones (cancel, remove) come last, after Details, away from the everyday ones.
-      el('div', { className: 'jacts' }, [...v.actions.filter((a) => !ENDING.has(a)).map((a, i) => button(DL_ACTION_NAMES[a], () => jobAct(j.id, a), i === 0 && ['resume', 'retry', 'open'].includes(a) ? '' : 'quiet')), more, ...v.actions.filter((a) => ENDING.has(a)).map((a) => button(DL_ACTION_NAMES[a], () => jobAct(j.id, a), 'quiet ending'))]),
+      el('div', { className: 'jacts' }, [...v.actions.filter((a) => !ENDING.has(a)).map((a, i) => button(DL_ACTION_NAMES[a], () => jobAct(j.id, a), `${i === 0 && ['resume', 'retry', 'open'].includes(a) ? '' : 'quiet'}${i === 0 ? ' first' : ''}`.trim())), more, ...v.actions.filter((a) => ENDING.has(a)).map((a) => button(DL_ACTION_NAMES[a], () => jobAct(j.id, a), 'quiet ending'))]),
       ...(open ? [detail(j)] : []),
     ]);
     // A click anywhere on the row that is not a button or selected text opens it too.

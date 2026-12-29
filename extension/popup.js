@@ -431,6 +431,8 @@ const ICON = {
   macros: 'M5 5.500h10M5 10h10M5 14.500h6',
 };
 // A row: [go, label, keys, icon?]. A flyout: { label, icon, sub: [rows] } (sub may be a function, read when it opens).
+// Rare things live under More tools (overhaul, Dec 29 2026): Passwords, Extensions and Delete
+// browsing data are one level down there, and in the command bar by name.
 const MENU = [
   // The door to everything (the command bar): each feature is there by name, and says when a page cannot do it.
   ['commandbar', 'Search actions and tabs…', 'Alt+K'],
@@ -439,22 +441,19 @@ const MENU = [
   // Sessions replace Brave's profiles (owner, Nov 15 2026): each its own sign-ins, forked or cloned.
   { label: 'Sessions', icon: 'profiles', sub: sessionsSub },
   null,
-  { label: 'Passwords and autofill', icon: 'passwords', sub: [['passwords', 'Passwords', ''], ['payments', 'Payment methods', ''], ['addresses', 'Addresses and more', '']] },
   { label: 'History', icon: 'history', sub: recentSub },
   { label: 'Bookmarks and lists', icon: 'bookmarks', sub: [['bookmark', 'Bookmark this tab', 'Ctrl+D'], ['bookmarks', 'Bookmark manager', 'Ctrl+Shift+O']] },
   ['downloads', 'Downloads', 'Ctrl+J'],
   ['phone', 'Send to phone', ''],
   // Record and replay (owner, Dec 18 2026): record on the page in front, keep, replay or schedule.
   { label: 'Macros', icon: 'macro', sub: [['record', 'Record steps on this page', ''], ['macros', 'Saved macros', ''], null, ['watch', 'Watch this page for changes', ''], ['watching', 'Watched pages', '']] },
-  { label: 'Extensions', icon: 'extensions', sub: [['extensions', 'Manage extensions', ''], ['store', 'Chrome Web Store', '']] },
-  ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'],
   null,
   'zoom',
   null,
   ['print', 'Print', 'Ctrl+P'],
   { label: 'Find and edit', icon: 'find', sub: [['find', 'Find…', 'Ctrl+F'], null, ['cut', 'Cut', 'Ctrl+X'], ['copy', 'Copy', 'Ctrl+C'], ['paste', 'Paste', 'Ctrl+V']] },
   { label: 'Save and share', icon: 'share', sub: [['save', 'Save page as…', 'Ctrl+S'], ['link', 'Copy link', ''], ['markdown', 'Copy as Markdown link', ''], null, ['shot', 'Screenshot', ''], ['video', 'Download video…', '']] },
-  { label: 'More tools', icon: 'tools', sub: [['dashboard', 'Tabs and memory', ''], ['taskmanager', 'Task manager', 'Shift+Esc'], ['pentest', 'Pentest', ''], ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'], ['extensions', 'Manage extensions', ''], ['sidebar', 'Sidebar settings', ''], null, ['devtools', 'Developer tools', 'Ctrl+Shift+I'], ['inspect', 'Inspect an element', 'Ctrl+Shift+C'], ['console', 'JavaScript console', 'Ctrl+Shift+J']] },
+  { label: 'More tools', icon: 'tools', sub: [['dashboard', 'Tabs and memory', ''], ['taskmanager', 'Task manager', 'Shift+Esc'], ['pentest', 'Pentest', ''], ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'], ['passwords', 'Passwords', ''], ['extensions', 'Manage extensions', ''], ['sidebar', 'Sidebar settings', ''], null, ['devtools', 'Developer tools', 'Ctrl+Shift+I'], ['inspect', 'Inspect an element', 'Ctrl+Shift+C'], ['console', 'JavaScript console', 'Ctrl+Shift+J']] },
   null,
   { label: 'Gamblium', icon: 'ours', sub: [['dashboard', 'Tabs and memory', ''], ['security', 'Security check-up', ''], ['ours', 'Gamblium settings', '']] },
   { label: 'Help', icon: 'help', sub: [['about', 'About Gamblium', ''], ['shortcuts', 'Keyboard shortcuts', '']] },
