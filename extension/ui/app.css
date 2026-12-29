@@ -1454,6 +1454,9 @@ body.itx { height: 100vh; min-height: 0; display: grid; grid-template-columns: m
 .itx .dim { font-size: 12px; color: var(--text-muted); }
 .itstage { position: relative; overflow: hidden; display: grid; place-items: center; margin: 0 10px 10px; border-radius: 12px; background: var(--nested); outline: none; }
 .itstage:focus-visible { box-shadow: 0 0 0 2px var(--focus, #6ea8ff); }
+.itpick { display: grid; justify-items: center; gap: 8px; }
+.itpick:not([hidden]) + img, .itstage:has(.itpick:not([hidden])) img { display: none; }
+.itpick[hidden] { display: none; }
 .itstage.zoomed { cursor: grab; }
 .itstage.zoomed:active { cursor: grabbing; }
 .itstage img { display: block; max-width: none; user-select: none; -webkit-user-drag: none; image-rendering: auto; box-shadow: 0 0 0 1px var(--rim); }

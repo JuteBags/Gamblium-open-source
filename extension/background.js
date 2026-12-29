@@ -19,7 +19,7 @@ import { lyricsControl, lyricsWatch, ytCaptionLines, ytChapters } from "./lyrics
 import { bangRules, bangTarget, coveredByRules } from "./bangs.js";
 import { linkColours, beforeDarkening } from "./darklinks.js";
 import { CODE_STAMP } from "./code-stamp.js";
-import { siteScheme, flipSiteScheme, schemeHost } from "./ui/pages-logic.js";
+import { siteScheme, flipSiteScheme, schemeHost, markdownLink } from "./ui/pages-logic.js";
 
 // The browser keeps this extension's background code from a profile's first start and runs that
 // copy ever after: new files, a new version and restarts do not replace it (measured Nov 14 2026;
@@ -4346,6 +4346,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     : msg.type === "macro-run-state" ? chrome.storage.session.get({ macroRun: null }).then((r) => ({ ok: true, run: r.macroRun }))
     : msg.type === "macro-schedule" ? macroSchedule(String(msg.id || ""), msg.schedule || null)
     : msg.type === "macro-export" ? macroList().then((all) => { const m = all.find((x) => x.id === msg.id); const x = m && exportSteps(m.steps); return m ? (x.error ? { ok: false, error: x.error } : { ok: true, name: m.name, json: JSON.stringify({ steps: x.steps }, null, 2) }) : { ok: false, error: "No such macro." }; })
+    : msg.type === "commandbar-open" ? commandBarOpen(msg.windowId)
+    : msg.type === "bar-context" ? barContext(msg.windowId)
+    : msg.type === "bar-do" ? barDo(msg)
     : msg.type === "commandbar-ticket" ? Promise.resolve(commandBarAllowed(msg.ticket, _sender))
     : msg.type === "media-sheet" ? mediaSheetOpen(Number(msg.tabId))
     : msg.type === "media-ticket" ? Promise.resolve(mediaTicket(_sender, String(msg.url || "")))
@@ -4695,9 +4698,11 @@ function commandBarAllowed(ticket, sender) {
 
 // The command bar (commandbar.js, ui/commandbar.html): a small window near the top of the
 // window it was called from.
-chrome.commands.onCommand.addListener(async (command) => {
-  if (command !== "command-bar" || IS_AGENT_BUILD) return;
-  const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+chrome.commands.onCommand.addListener((command) => { if (command === "command-bar") commandBarOpen(); });
+/** Alt+K, or "Search actions and tabs…" at the top of the toolbar menu. */
+async function commandBarOpen(windowId) {
+  if (IS_AGENT_BUILD) return { ok: false, error: "Not in an agent's browser." };
+  const w = await (windowId ? chrome.windows.get(windowId) : chrome.windows.getLastFocused({ windowTypes: ["normal"] })).catch(() => null);
   const [front] = w ? await chrome.tabs.query({ active: true, windowId: w.id }).catch(() => []) : [];
   const url = front?.url || front?.pendingUrl || "";
   // Over the page (owner, Nov 15 2026: like Zen's): a web page draws it through
@@ -4706,11 +4711,11 @@ chrome.commands.onCommand.addListener(async (command) => {
     const shown = await chrome.scripting.executeScript({ target: { tabId: front.id }, files: ["content/commandbar-host.js"] })
       .then(() => chrome.scripting.executeScript({ target: { tabId: front.id }, func: (id, t) => globalThis.__gambliumCommandBar(id, t), args: [w.id, commandBarTicket(front.id)] }))
       .then(() => true, () => false);
-    if (shown) return;
+    if (shown) return { ok: true };
   }
   if (front && (url.startsWith(chrome.runtime.getURL("")) || /^chrome:\/\/newtab/.test(url))) {
     const r = await chrome.runtime.sendMessage({ type: "commandbar-show", tabId: front.id, windowId: w.id }).catch(() => null);
-    if (r?.ok) return;
+    if (r?.ok) return { ok: true };
   }
   // The browser's own pages: no extension may draw there, so a small window of its own.
   const width = 640, height = 420;
@@ -4718,7 +4723,80 @@ chrome.commands.onCommand.addListener(async (command) => {
     url: chrome.runtime.getURL(`ui/commandbar.html?w=${w?.id ?? ""}`), type: "popup", focused: true, width, height,
     left: (w?.left ?? 0) + Math.max(0, Math.round(((w?.width ?? 1280) - width) / 2)), top: (w?.top ?? 0) + 90,
   }).catch(() => {});
-});
+  return { ok: true };
+}
+
+// What the page under the command bar can do (commandbar.js actionsFor). Asked once, when the bar opens.
+async function barContext(windowId) {
+  const tab = await frontTab(windowId);
+  if (!tab) return { ok: false };
+  const web = isHttp(tab.url), ours = isOwnPage(tab.url);
+  const newTab = /^(chrome:\/\/newtab|about:blank)/.test(tab.url || "") || String(tab.url || "").startsWith(chrome.runtime.getURL("newtab/"));
+  // Is there a video or a sound, in any frame? Not known in 600 ms (a page still busy): left open, not greyed.
+  const media = web ? Promise.race([
+    chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => [!!document.querySelector("video"), !!document.querySelector("audio, video")] })
+      .then((rs) => ({ video: rs.some((r) => r.result?.[0]), sound: !!tab.audible || rs.some((r) => r.result?.[1]) }), () => ({})),
+    new Promise((r) => setTimeout(() => r({}), 600)),
+  ]) : {};
+  const [m, a, from, { closedGroups = [] }, macros] = await Promise.all([
+    media, awakeGet(tab.id).catch(() => ({})), focusPlace(tab.id), chrome.storage.local.get({ closedGroups: [] }), macroList().catch(() => []),
+  ]);
+  return {
+    ok: true, tabId: tab.id, web, ours, newTab, ...m,
+    awakeTab: !!a.tab, awakeSite: !!a.site, muted: !!tab.mutedInfo?.muted, focused: !!from,
+    space: tab.groupId !== undefined && tab.groupId !== -1, split: typeof tab.splitViewId === "number" && tab.splitViewId >= 0,
+    // A private window's bar does not list what other windows had open.
+    closedGroups: tab.incognito ? [] : closedGroups.map((g) => ({ id: g.id, title: g.title, tabs: g.tabs?.length || 0 })),
+    macros: tab.incognito ? [] : macros.map((x) => ({ id: x.id, name: x.name })),
+  };
+}
+
+// The command bar's (and the toolbar menu's) actions on the page in front: the right-click menu's own
+// (menuDo), aimed at that tab. `said` is shown for a moment before the bar closes.
+async function barDo(msg) {
+  const tab = await frontTab(msg.windowId);
+  if (!tab) return { ok: false, error: "No tab to do that on." };
+  const menu = (what, more = {}) => menuDo({ what, ...more }, { tab, origin: OUR_ORIGIN });
+  switch (msg.what) {
+    case "video-save": return mediaSheetOpen(tab.id);
+    case "screenshot-start":
+      if (!isHttp(tab.url) && !isOwnPage(tab.url)) return { ok: false, error: "The browser's own pages can't be captured." };
+      await new Promise((r) => setTimeout(r, 180)); // the bar, or the menu, is off the page by then
+      return menu("screenshot-start");
+    case "awake-tab": {
+      const on = !(await awakeGet(tab.id)).tab;
+      const r = await menu("awake", { tab: on });
+      return r?.ok === false ? r : { ok: true, said: on ? "This tab stays awake." : "This tab rests like the others again." };
+    }
+    case "awake-site": {
+      const { site, host } = await awakeGet(tab.id);
+      const r = await menu("awake", { site: !site });
+      return r?.ok === false ? r : { ok: true, said: site ? `${host} rests like other sites again.` : `${host} stays awake in the background.` };
+    }
+    case "watch": {
+      const r = await menu("watch", { label: tab.title || "" });
+      return !r || r.ok === false ? r || { ok: false } : { ok: true, said: r.already ? "You are watching this page already." : "Watching. You'll get a notification when it changes." };
+    }
+    case "record": {
+      if (await macroRec()) return { ok: false, error: "A recording is running already. Stop it first." };
+      const r = await macroRecordStart(tab.id);
+      return r.ok === false ? r : { ok: true, said: r.waiting ? "Recording starts with the page you open." : "Recording. Stop is on the page." };
+    }
+    case "clean-link": {
+      // Asked of the page itself, which holds the list of tracking words (content/menu.js).
+      const text = await chrome.tabs.sendMessage(tab.id, { type: "clean-link" }, { frameId: 0 }).catch(() => null);
+      return typeof text === "string" ? { ok: true, text, said: "Clean link copied." } : { ok: false, error: "This page was open before Gamblium started: reload it, then try again." };
+    }
+    case "markdown": return { ok: true, text: markdownLink(tab.title, tab.url), said: "Copied as Markdown link." };
+    case "group-sleep": {
+      const r = await menu("group-sleep");
+      return r.ok ? { ok: true, said: `${r.slept} tab${r.slept === 1 ? "" : "s"} put to sleep.` } : r;
+    }
+    case "torrent": return tab.incognito ? { ok: false, error: "Not from a private window: the download list is kept on disk." } : menu("torrent", { url: String(msg.url || "") });
+    case "focus": case "tab-mute": case "pip": case "tor-window": return menu(msg.what);
+    default: return { ok: false, error: "unknown" };
+  }
+}
 
 chrome.commands.onCommand.addListener(async (command) => {
   if (command !== "space-next" || IS_AGENT_BUILD) return;

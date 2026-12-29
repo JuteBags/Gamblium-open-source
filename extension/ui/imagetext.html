@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark light">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Extract text · Gamblium</title>
+<title>Text from a picture · Gamblium</title>
 <link rel="icon" href="icons/icon-32.png">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="app.css">
@@ -15,7 +15,7 @@
      right, editable, with Copy. ui/imagetext.html?src=<address>; ?demo shows a made-up picture. -->
 <header class="itbar">
   <img class="mark" alt="" width="22" height="22" src="icons/icon-32.png">
-  <h1 id="title">Extract text</h1>
+  <h1 id="title">Text from a picture</h1>
   <span class="src num" id="src"></span>
 </header>
 <main class="itmain">
@@ -30,6 +30,12 @@
     </div>
     <div class="itstage" id="stage" tabindex="0" aria-label="The picture: drag to move it, Ctrl and the wheel to zoom">
       <img id="pic" alt="The picture whose text is read">
+      <!-- Opened without a picture (the command bar): choose, paste or drop one. -->
+      <div class="itpick" id="pick" hidden>
+        <button type="button" class="primary" id="choose">Choose a picture…</button>
+        <p class="hint">or paste one with Ctrl+V, or drop it here</p>
+        <input type="file" id="file" accept="image/*" hidden>
+      </div>
     </div>
     <p class="blockerr" id="picErr" role="alert" hidden>This picture could not be shown.</p>
   </section>

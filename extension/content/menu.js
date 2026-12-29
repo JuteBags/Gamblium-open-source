@@ -83,7 +83,7 @@
       group('Link', destination(ctx.link), items);
     }
     if (ctx.image) {
-      group('Picture', ctx.imageSize || '', [{ id: 'image-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'image-save', label: 'Save picture', icon: 'download' }, { id: 'image-copy', label: 'Copy picture', icon: 'copy' }, { id: 'image-address', label: 'Copy picture address', icon: 'link' }, { id: 'image-ocr', label: 'Extract text', icon: 'ocr' }, ...(isWeb(ctx.image) ? [{ id: 'image-ocr-open', label: 'Open and extract text', icon: 'tab' }] : [])]);
+      group('Picture', ctx.imageSize || '', [{ id: 'image-tab', label: 'Open in new tab', icon: 'tab' }, { id: 'image-save', label: 'Save picture', icon: 'download' }, { id: 'image-copy', label: 'Copy picture', icon: 'copy' }, { id: 'image-address', label: 'Copy picture address', icon: 'link' }, { id: 'image-ocr', label: 'Text from a picture', icon: 'ocr' }, ...(isWeb(ctx.image) ? [{ id: 'image-ocr-open', label: 'Open and read its text', icon: 'tab' }] : [])]);
     }
     // A video under the pointer (players often lay a layer over it): its frame's text, as on a picture.
     if (!ctx.video && ctx.frameVideo) group('Video', '', [{ id: 'video-save', label: 'Download video…', icon: 'download' }, { id: 'video-ocr', label: 'Copy text from this frame', icon: 'ocr' }]);
@@ -918,7 +918,9 @@
     openAt(e);
   }, true);
   // From the toolbar menu, or the browser's own menu on a player in a frame: the page's main video.
-  chrome.runtime.onMessage.addListener((m, sender) => {
+  chrome.runtime.onMessage.addListener((m, sender, reply) => {
+    // The address without its tracking, for the command bar's "Copy clean link" (the list lives here).
+    if (m?.type === 'clean-link' && sender.id === chrome.runtime.id && window === window.top) return void reply(cleanLink(location.href));
     if (m?.type !== 'media-sheet-open' || sender.id !== chrome.runtime.id || window !== window.top) return;
     const area = (n) => { const r = n.getBoundingClientRect(); return Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)); };
     const v = [...document.querySelectorAll('video')].sort((a, b) => area(b) - area(a))[0] || null;

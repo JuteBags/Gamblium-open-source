@@ -5,29 +5,47 @@ import { $, send } from './page.js';
 
 const q = new URLSearchParams(location.search);
 const demo = q.has('demo');
-const src = demo ? DEMO_PICTURE() : String(q.get('src') || '');
+let src = demo ? DEMO_PICTURE() : String(q.get('src') || '');
 
 let zoom = 0; // 0: fit; otherwise the scale of the picture's own pixels
 let pan = { x: 0, y: 0 };
 
 function show() {
   if (!/^(https?:|data:image\/)/i.test(src)) {
-    $('picErr').hidden = false;
-    $('picErr').textContent = 'No picture was given to this page.';
-    return fail('There is no picture to read.', false);
+    $('pick').hidden = false;
+    $('state').textContent = 'The text shows here once there is a picture.';
+    $('choose').focus();
+    return;
   }
+  $('pick').hidden = true;
+  $('picErr').hidden = true;
   try {
     const u = new URL(src);
     $('src').textContent = u.protocol === 'data:' ? '' : u.host + (u.pathname.length > 1 ? u.pathname.replace(/^.*\//, '/…/') : '');
     $('src').title = src;
     const name = decodeURIComponent(u.pathname.split('/').pop() || '');
-    if (name && u.protocol !== 'data:') document.title = `${name} · Extract text · Gamblium`;
+    if (name && u.protocol !== 'data:') document.title = `${name} · Text from a picture · Gamblium`;
   } catch {}
   const img = $('pic');
   img.addEventListener('load', () => { $('dims').textContent = `${img.naturalWidth} × ${img.naturalHeight}`; layout(); read(); }, { once: true });
   img.addEventListener('error', () => { $('picErr').hidden = false; fail('The picture could not be loaded, so its text cannot be read.', true); }, { once: true });
   img.src = src;
 }
+
+// ---- A picture of the person's own: chosen, pasted or dropped -------------------------------
+// Read on this computer only, like every other picture here.
+function take(file) {
+  if (!file) return;
+  if (!/^image\//.test(file.type)) { $('picErr').hidden = false; $('picErr').textContent = 'That is not a picture.'; return; }
+  const r = new FileReader();
+  r.addEventListener('load', () => { src = String(r.result); zoom = 0; document.title = `${file.name || 'Picture'} · Text from a picture · Gamblium`; show(); });
+  r.readAsDataURL(file);
+}
+$('choose').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', () => take($('file').files[0]));
+addEventListener('paste', (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); take(f); } });
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { e.preventDefault(); take(e.dataTransfer?.files?.[0]); });
 
 // ---- Zoom and move ----------------------------------------------------------------------
 function fitScale() {
