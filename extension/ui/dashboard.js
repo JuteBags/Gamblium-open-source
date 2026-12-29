@@ -4,6 +4,7 @@
 // page is showing and not at all while it is hidden, so an open dashboard in
 // a background tab costs nothing.
 import { $, send, el, td, pill, button, whileVisible } from './page.js';
+import { faultLine } from './fault.js';
 import {
   fmtMb, fmtPct, fmtDelay, siteLabel, stateOf, countStates, statesLine, tabPill, sortTabs, meterPct, weightOf, freeLevel, cpuLevel, WEIGHT_MB, kindRows, reasonRows,
   filterTabs, mapBlocks, groupByWindow, GROUP_COLOURS, sleepSaid,
@@ -200,7 +201,7 @@ let iconEditing = null; // the id of the group whose icon is being picked
 function iconPicker(g) {
   const pick = async (icon) => {
     const r = await send({ type: 'group-icon-set', groupId: g.groupId, icon });
-    if (r?.ok === false) $('did').textContent = r.error;
+    if (r?.ok === false) $('did').textContent = faultLine(r, 'That did not work.');
     iconEditing = null;
     read({ keepTable: true });
   };
@@ -226,7 +227,7 @@ function limitEditor(g) {
   const done = () => { limitEditing = null; read({ keepTable: true }); };
   const save = async (memoryMb, cpuPct) => {
     const r = await send({ type: 'group-limit-set', title: g.title, memoryMb, cpuPct });
-    if (r?.ok === false) { $('did').textContent = r.error; return; }
+    if (r?.ok === false) { $('did').textContent = faultLine(r, 'That did not work.'); return; }
     done();
   };
   const form = el('form', { className: 'limitform' }, [
@@ -302,7 +303,7 @@ async function read({ keepTable = false } = {}) {
   cpu = lim?.ok ? { ok: true, limits: lim.limits || {}, capped: lim.capped || {} } : { ok: false, limits: {}, capped: {}, error: lim?.error };
   rows = stats.ok ? stats.tabs : rowsFromTabs(tabs);
   $('helperNote').hidden = !!stats.ok;
-  if (!stats.ok) $('helperNote').textContent = `Memory and processor figures are missing. ${stats.error || ''}`;
+  if (!stats.ok) $('helperNote').textContent = `Memory and processor figures are missing. ${faultLine(stats, '')}`.trim();
   renderFacts(countStates(rows), stats, status);
   renderMap();
   // Do not pull a row out from under someone who is working in the table.
@@ -355,7 +356,7 @@ async function setCpu(host, value) {
   const r = await send({ type: 'cpu-limit-set', host, percent: value === 'off' ? null : Number(value) });
   $('cpuSaid').hidden = false;
   $('cpuSaid').className = `notice ${r?.ok === false ? 'bad' : 'ok'}`;
-  $('cpuSaid').textContent = r?.ok === false ? (r.error || 'The limit could not be set.') : r?.limit ? `${host} is held to ${r.limit}% of a core while none of its tabs is showing.` : `${host} has no limit now.`;
+  $('cpuSaid').textContent = r?.ok === false ? faultLine(r, 'The limit could not be set.') : r?.limit ? `${host} is held to ${r.limit}% of a core while none of its tabs is showing.` : `${host} has no limit now.`;
   document.activeElement?.blur();
   refresh();
 }
@@ -377,7 +378,7 @@ async function go(r) {
 // as done instead of "Cannot discard tab with id: N".
 async function sleepTabs(ids) {
   const r = await send({ type: 'sleep-tabs', tabIds: ids });
-  if (!r || r.ok === false) $('did').textContent = (r && r.error) || 'Could not put that to sleep.';
+  if (!r || r.ok === false) $('did').textContent = faultLine(r, 'Could not put that to sleep.');
   else $('did').textContent = sleepSaid(r);
   refresh();
 }
@@ -452,7 +453,7 @@ document.addEventListener('keydown', (e) => {
 
 $('sleepAll').addEventListener('click', async () => {
   const r = await send({ type: 'sleep-now', scope: 'all' });
-  $('did').textContent = r.ok === false ? r.error : r.slept ? `${plural(r.slept, 'tab')} put to sleep.` : 'Nothing to put to sleep: every hidden tab is asleep, pinned, playing or on your never-sleep list.';
+  $('did').textContent = r.ok === false ? faultLine(r, 'Nothing was put to sleep.') : r.slept ? `${plural(r.slept, 'tab')} put to sleep.` : 'Nothing to put to sleep: every hidden tab is asleep, pinned, playing or on your never-sleep list.';
   refresh();
 });
 

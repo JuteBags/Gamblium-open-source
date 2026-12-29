@@ -8,6 +8,7 @@ import {
   checkup, verdict, portInfo, CHECKS, SEVERITY_WORD,
 } from './security-logic.js';
 import './page.js'; // one read of the stored colour scheme when the page opens
+import { faultLine } from './fault.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -94,7 +95,7 @@ $('scopeAddBtn').addEventListener('click', async () => {
   if (r.ok === false) {
     // The helper refuses entries that cover too much; its words say why.
     $('scope').className = 'notice bad';
-    $('scope').textContent = r.error;
+    $('scope').textContent = faultLine(r, 'The test scope could not be read.');
     return;
   }
   refreshScope();
@@ -229,7 +230,7 @@ function requestRow(r) {
 async function refreshCapture() {
   const st = await send({ type: 'capture-status' });
   if (st.ok === false) {
-    $('capStatus').textContent = st.error;
+    $('capStatus').textContent = faultLine(st, 'Recording could not start.');
     return;
   }
   $('capStatus').textContent = captureLine(st);
@@ -379,7 +380,7 @@ import('../decode.js').then(({ OPS, readJwt, weakSecret }) => {
         const r = OPS[b.dataset.op](input.value);
         show(r.out, r.note || b.textContent);
       } catch (e) {
-        show('', e.message);
+        show('', faultLine(e, 'That could not be decoded.'));
       }
     });
   }

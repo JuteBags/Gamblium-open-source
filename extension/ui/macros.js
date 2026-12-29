@@ -3,6 +3,7 @@
 // Worker messages: macro-list, macro-save, macro-delete, macro-run, macro-run-state, macro-schedule,
 // macro-export (background.js, macros backend #26).
 import { $, send, el, button, say } from './page.js';
+import { faultLine } from './fault.js';
 import { stepLabel, missedLine } from '../macro.js';
 import { demoVideo } from './demo.js';
 
@@ -38,7 +39,7 @@ async function read() {
   const r = await call({ type: 'macro-list' });
   $('down').hidden = r?.ok !== false;
   if (r?.ok === false || !Array.isArray(r?.macros)) {
-    $('downText').textContent = r?.error || 'The macros could not be read.';
+    $('downText').textContent = faultLine(r, 'The macros could not be read.');
     macros = [];
   } else macros = r.macros;
   render();
@@ -253,7 +254,7 @@ function runList(m) {
   const ol = el('ol', { className: 'steps runsteps' }, steps.map((s, i) => {
     const st = i < run.done ? 'done' : failed && i === run.step ? 'failed' : run.state === 'running' && i === run.done ? 'now' : 'todo';
     const li = el('li', { className: st }, [el('i', { className: 'mark', ariaHidden: 'true' }), el('span', { className: 'slabel', textContent: stepLabel(s) })]);
-    if (st === 'failed') li.append(el('p', { className: 'serr', textContent: run.error || 'This step did not work.' }));
+    if (st === 'failed') li.append(el('p', { className: 'serr', textContent: faultLine(run.error, 'This step did not work.') }));
     return li;
   }));
   const line = run.state === 'running' ? `Step ${Math.min(run.done + 1, steps.length)} of ${steps.length}…` : run.state === 'done' ? `Done: all ${plural(steps.length, 'step')} worked.` : `Stopped at step ${(run.step ?? 0) + 1}.`;

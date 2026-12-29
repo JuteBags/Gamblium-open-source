@@ -3,6 +3,7 @@
 // Read on load, after a choice, and when the tab is shown again; no timer.
 // permit.html?demo shows a made-up question, to look at the page.
 import { permitStatus, permitShort, permitParts } from "./pages-logic.js";
+import { faultLine } from "./fault.js";
 
 const demo = new URLSearchParams(location.search).has("demo");
 // settings: agents changing settings; logins: agents using the owner's saved logins.
@@ -82,7 +83,7 @@ async function choose(minutes) {
 }
 function fail(r) {
   document.body.dataset.state = "failed";
-  $("now").textContent = (r && r.error) || "The helper did not answer. Is Gamblium installed?";
+  $("now").textContent = faultLine(r && r.error ? r : "The helper did not answer.", "Your answer was not saved.");
 }
 async function read() {
   const r = await native({ type: "permit-get", what });

@@ -140,6 +140,11 @@ tr.pick[aria-selected="true"] td { background: var(--active); }
 .notice.ok { background: var(--ok-bg); color: var(--ok-ink); }
 .notice.warn { background: var(--warn-bg); color: var(--warn-ink); }
 .notice.bad { background: var(--bad-bg); color: var(--bad-ink); }
+/* A failure's raw text, folded (fault.js); Fix it leads to Settings > Gamblium. */
+.notice .fixit { color: inherit; font-weight: 600; }
+.notice .faultmore { margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+.notice .faultmore summary { cursor: pointer; width: max-content; }
+.notice .faultmore code { display: block; margin-top: 4px; font: 12px/16px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .empty { margin: 0; padding: 12px 14px; border-radius: var(--r-control); background: var(--nested); color: var(--text-muted); }
 pre.code { margin: 0; padding: 10px 12px; border-radius: var(--r-control); background: var(--bg); font: 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 dl.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
