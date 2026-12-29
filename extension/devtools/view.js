@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -363,13 +363,15 @@ function openFuzz(rec) {
     el("div", { className: "row" }, [el("span", { className: "muted", textContent: "Parameter:" }), pick]),
     el("div", { className: "row" }, [el("span", { className: "muted", textContent: "Requests per second:" }), rate]),
     el("label", { className: "row" }, [stopOnHit, el("span", { textContent: " Stop at the first SQL error" })]),
-    el("div", { className: "muted", textContent: `Tries ${FUZZ_PAYLOADS.length} safe payloads (quote-breakers, comments, boolean pairs) one at a time. Nothing time-based, stacked or destructive.` }),
+    el("div", { className: "muted", textContent: `The quick fuzz tries ${FUZZ_PAYLOADS.length} safe payloads (quote-breakers, comments, boolean pairs) one at a time — nothing time-based, stacked or destructive. "Deepen" adds the slower oracles: a timed sleep and a UNION column-count sweep.` }),
   );
-  const run = el("button", { className: "primary", textContent: "Run fuzz" });
+  const run = el("button", { id: "fuzzRun", className: "primary", textContent: "Run fuzz" });
+  const deepen = el("button", { id: "fuzzDeepen", textContent: "Deepen: time + UNION", title: "Slower SQLi oracles: a timed sleep, and a UNION column-count sweep. Run the quick fuzz first." });
   const out = el("div", { style: "margin-top:10px" });
   const rows = el("div", { className: "fuzz-rows" });
-  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out, rows);
+  pane.append(el("div", { className: "row" }, [run, deepen, backBtn(rec)]), out, rows);
   let armed = false, running = false;
+  let lastQuick = {}; // error/boolean results of the most recent quick run, folded into the deep verdict
   run.addEventListener("click", async () => {
     const loc = targets[Number(pick.value)];
     if (!armed) {
@@ -406,8 +408,71 @@ function openFuzz(rec) {
     if (bd && bd.differ) verdicts.push(el("div", { className: "finding", textContent: `Boolean tell: ' OR '1'='1 returned ${bd.trueLen} bytes, ' AND '1'='2 returned ${bd.falseLen} — the parameter changes the query's logic.` }));
     if (!verdicts.length) verdicts.push(el("div", { className: "muted", textContent: "No SQL error or boolean difference this run — not conclusive. Try another parameter or a manual Edit & resend." }));
     out.replaceChildren(...verdicts);
+    lastQuick = { error: { sqlError: !!strongHit }, boolean: bd };
     send({ type: "pentest-log", entry: { action: "fuzz", host, count: plan.length } });
     running = false; run.disabled = false;
+  });
+
+  // Deepen: the slower oracles — a timed sleep, then a UNION column-count sweep. Each payload is
+  // one scope-gated request; the time payloads wait on purpose, so this is opt-in and confirmed.
+  let armed2 = false;
+  deepen.addEventListener("click", async () => {
+    const loc = targets[Number(pick.value)];
+    const UNION_MAX = 10;
+    if (!armed2) {
+      armed2 = true; deepen.className = "danger";
+      deepen.textContent = `Confirm: deep SQLi on ${loc.label} — timed sleeps + up to ${UNION_MAX} UNION probes`;
+      setTimeout(() => { if (armed2) { armed2 = false; deepen.className = ""; deepen.textContent = "Deepen: time + UNION"; } }, 6000);
+      return;
+    }
+    armed2 = false; deepen.className = ""; deepen.textContent = "Deepen: time + UNION";
+    if (running) return;
+    running = true; deepen.disabled = true; run.disabled = true;
+    rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Baseline…" }));
+    const delay = 1000 / Math.max(1, Math.min(10, Number(rate.value) || 1));
+    const baseRes = await send({ type: "pentest-resend", request: base });
+    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; deepen.disabled = false; run.disabled = false; return; }
+    const baseline = { status: baseRes.status, ms: Number(baseRes.ms) || 0 };
+    out.replaceChildren(el("div", { className: "muted", textContent: `Baseline ${baseRes.status}, ${baseline.ms} ms. Timing…` }));
+
+    // Time-based: try each dialect; a slow one is confirmed by a second run before it counts.
+    let timing = null, timeDb = "";
+    for (const p of SQLI_TIME_PAYLOADS) {
+      const res = await send({ type: "pentest-resend", request: setParam(base, loc, p.v) });
+      if (!res || res.ok === false) { rows.append(fuzzRow({ payload: p.v, kind: `time · ${p.db}` }, { error: (res && res.error) || "failed" })); await wait(delay); continue; }
+      const t = timingFinding(baseline, res);
+      rows.append(fuzzRow({ payload: p.v, kind: `time · ${p.db}` }, { status: res.status, lenDelta: t.delta, bigLen: t.slow }));
+      if (t.slow) {
+        const again = await send({ type: "pentest-resend", request: setParam(base, loc, p.v) });
+        if (again && again.ok !== false && timingFinding(baseline, again).slow) { timing = timingFinding(baseline, again); timeDb = p.db; break; }
+        rows.append(el("div", { className: "fuzz-row muted" }, [el("span", { textContent: "  (first delay did not repeat — ignored as jitter)" })]));
+      }
+      await wait(delay);
+    }
+
+    // UNION column-count: grow NULLs until the query balances (error → clean 200).
+    out.append(el("div", { className: "muted", textContent: "UNION column count…" }));
+    const uRows = [];
+    for (const step of unionColumnPlan(base, loc, UNION_MAX)) {
+      let res = await send({ type: "pentest-resend", request: step.req });
+      if (res && (res.status === 429 || res.status === 503)) { await wait(2000); res = await send({ type: "pentest-resend", request: step.req }); }
+      if (!res || res.ok === false) { rows.append(fuzzRow({ payload: step.payload, kind: `union · ${step.columns}` }, { error: (res && res.error) || "failed" })); await wait(delay); continue; }
+      uRows.push({ columns: step.columns, status: res.status, body: res.body || "" });
+      const sqlErr = leakFindings(res.body || "").some((f) => f.kind === "SQL error");
+      rows.append(fuzzRow({ payload: step.payload, kind: `union · ${step.columns} col` }, { status: res.status, sqlError: sqlErr, lenDelta: 0 }));
+      if (unionFindings(uRows).found) break;
+      await wait(delay);
+    }
+    const union = unionFindings(uRows);
+
+    const verdict = sqliVerdict({ error: lastQuick.error, boolean: lastQuick.boolean, timing, union });
+    const lines = [];
+    if (timing) lines.push(el("div", { className: "finding", textContent: `Time-based SQLi (${timeDb}): a sleep payload delayed the response by ${timing.delta} ms (baseline ${timing.baseMs} ms → ${timing.ms} ms), confirmed twice.` }));
+    if (union.found) lines.push(el("div", { className: "finding", textContent: `UNION-based SQLi: the query balances at ${union.columns} columns — a UNION injection point.` }));
+    lines.push(el("div", { className: verdict.injectable ? "finding" : "muted", textContent: verdict.injectable ? `Verdict — ${verdict.label}` : "No time-based delay and no UNION column count this run. Not conclusive; run the quick fuzz too, or try another parameter." }));
+    out.replaceChildren(...lines);
+    send({ type: "pentest-log", entry: { action: "fuzz-deep", host, count: uRows.length + SQLI_TIME_PAYLOADS.length } });
+    running = false; deepen.disabled = false; run.disabled = false;
   });
 }
 

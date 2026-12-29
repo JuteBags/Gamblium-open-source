@@ -278,3 +278,50 @@ test("the boolean pair flags a difference between true and false payloads", () =
   assert.ok(booleanDiff({ status: 200, bodyLen: 900 }, { status: 200, bodyLen: 120 }).differ);
   assert.ok(!booleanDiff({ status: 200, bodyLen: 500 }, { status: 200, bodyLen: 505 }).differ);
 });
+
+import { SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict } from "./lib.js";
+
+test("the time payloads stay out of the quick fuzz wordlist", () => {
+  const quick = FUZZ_PAYLOADS.map((p) => p.v);
+  for (const t of SQLI_TIME_PAYLOADS) assert.ok(!quick.includes(t.v), `time payload must be opt-in: ${t.v}`);
+  assert.ok(SQLI_TIME_PAYLOADS.every((p) => /sleep|waitfor|pg_sleep/i.test(p.v)), "every time payload induces a delay");
+});
+
+test("time-based: a real induced delay flags, jitter does not", () => {
+  // Lab: '; SELECT sleep(5) → ~1500 ms; a benign payload comes back near the baseline.
+  assert.ok(timingFinding({ ms: 6 }, { ms: 1520 }).slow, "a 1.5 s delay over a fast baseline");
+  assert.equal(timingFinding({ ms: 6 }, { ms: 40 }).slow, false, "40 ms is jitter, not a sleep");
+  assert.equal(timingFinding({ ms: 300 }, { ms: 700 }).slow, false, "400 ms over baseline is not enough");
+  assert.equal(timingFinding({ ms: 200 }, { ms: 1400 }).delta, 1200);
+});
+
+test("UNION column-count: the plan grows NULLs, and the error→success transition is the count", () => {
+  const req = { url: "http://h/api/search?q=x", method: "GET", headers: [], body: "" };
+  const plan = unionColumnPlan(req, { where: "query", name: "q" }, 4);
+  assert.equal(plan.length, 4);
+  assert.match(plan[0].payload, /UNION SELECT NULL-- -/);
+  assert.match(plan[1].payload, /UNION SELECT NULL,NULL-- -/);
+  // Lab: 1 col → 500 "different number of columns"; 2 cols → 200 with the secret rows.
+  const hit = unionFindings([
+    { columns: 1, status: 500, body: "The used SELECT statements have a different number of columns" },
+    { columns: 2, status: 200, body: "administrator s3cr3t_hash lab-flag{union}" },
+  ]);
+  assert.deepEqual([hit.found, hit.columns], [true, 2]);
+  // A parameter that just reflects the payload: every count returns 200, no error → not injectable.
+  assert.equal(unionFindings([{ columns: 1, status: 200, body: "results" }, { columns: 2, status: 200, body: "results" }]).found, false);
+});
+
+test("the SQLi verdict names every oracle that fired, and stays silent when none did", () => {
+  const v = sqliVerdict({
+    error: { sqlError: true },
+    boolean: { differ: true, trueLen: 900, falseLen: 120 },
+    timing: { slow: true, delta: 1500 },
+    union: { found: true, columns: 2 },
+  });
+  assert.ok(v.injectable && v.signals.length === 4);
+  assert.match(v.label, /error-based/);
+  assert.match(v.label, /2 columns/);
+  const none = sqliVerdict({ error: { sqlError: false }, union: { found: false } });
+  assert.equal(none.injectable, false);
+  assert.match(none.label, /no SQL-injection tell/);
+});
