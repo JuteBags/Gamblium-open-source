@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -259,8 +259,8 @@ function showScope(rec) {
   }
 }
 function raceFuzzEnabled(rec, on) {
-  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks" };
-  for (const id of ["race", "fuzz", "xss"]) {
+  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF" };
+  for (const id of ["race", "fuzz", "xss", "checks"]) {
     const b = $(id);
     if (!b) continue;
     b.disabled = !on;
@@ -590,6 +590,91 @@ function openXss(rec) {
       running = false; storedBtn.disabled = false; probeBtn.disabled = false;
     });
   }
+}
+
+// Checks: open redirect (probe params with a canary), CORS (one foreign-Origin re-send), and CSRF
+// (a static read of the request). Each send is scope-gated and arm-to-confirm.
+function openChecks(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  const targets = fuzzTargets(base);
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "Checks — open redirect · CORS · CSRF (in-scope target)" }), authBanner(host));
+
+  // CSRF — a static read of the captured request (no send).
+  const csrf = csrfFinding(base);
+  const csrfText = csrf.dangerous
+    ? `CSRF: this ${base.method} changes state, carries a cookie, and has no anti-CSRF token${csrf.sameSiteMissing === null ? " (confirm the session cookie's SameSite) " : " and the session cookie has no SameSite"} — likely forgeable.`
+    : csrf.stateChanging
+      ? `CSRF: ${csrf.hasToken ? "an anti-CSRF token is present" : !csrf.hasCookie ? "not cookie-authenticated" : "looks protected"} — no obvious CSRF.`
+      : "CSRF: not a state-changing request (GET/HEAD).";
+  pane.append(el("h4", { textContent: "CSRF", style: "margin-top:12px" }), el("div", { id: "csrfOut", className: "fuzz-row " + (csrf.dangerous ? "finding" : "muted") }, [el("span", { textContent: csrfText })]));
+
+  // CORS — one re-send with a foreign Origin.
+  const corsBtn = el("button", { id: "corsBtn", textContent: "Test CORS (foreign Origin)" });
+  const corsOut = el("div", { className: "fuzz-row muted" });
+  pane.append(el("h4", { textContent: "CORS", style: "margin-top:12px" }), el("div", { className: "row" }, [corsBtn]), corsOut);
+
+  // Open redirect — probe each parameter with the canary host.
+  const redirBtn = el("button", { id: "redirBtn", textContent: targets.length ? "Test open redirect (probe params)" : "No parameter to redirect", disabled: !targets.length });
+  const redirOut = el("div", { className: "fuzz-row muted" });
+  pane.append(el("h4", { textContent: "Open redirect", style: "margin-top:12px" }), el("div", { className: "row" }, [redirBtn, backBtn(rec)]), redirOut);
+
+  let running = false, armedC = false, armedR = false;
+  corsBtn.addEventListener("click", async () => {
+    if (!armedC) {
+      armedC = true; corsBtn.className = "danger"; corsBtn.textContent = `Confirm: one request to ${host} with Origin evil.example`;
+      setTimeout(() => { if (armedC) { armedC = false; corsBtn.className = ""; corsBtn.textContent = "Test CORS (foreign Origin)"; } }, 6000);
+      return;
+    }
+    armedC = false; corsBtn.className = ""; corsBtn.textContent = "Test CORS (foreign Origin)";
+    if (running) return;
+    running = true; corsBtn.disabled = true; corsOut.textContent = "Sending…";
+    const origin = "https://evil.example";
+    const r = { ...base, headers: [...base.headers.filter((h) => h.name.toLowerCase() !== "origin"), { name: "Origin", value: origin }] };
+    const res = await send({ type: "pentest-resend", request: r });
+    if (!res || res.ok === false) { corsOut.className = "fuzz-row finding"; corsOut.textContent = (res && res.error) || "failed"; running = false; corsBtn.disabled = false; return; }
+    const c = corsFinding(res.headers, origin);
+    corsOut.className = "fuzz-row " + (c.dangerous ? "finding" : "muted");
+    corsOut.textContent = c.dangerous
+      ? `CORS misconfiguration: the server reflected Origin ${origin} in Access-Control-Allow-Origin AND set Allow-Credentials: true — any site could read this origin's authenticated responses.`
+      : c.wildcard ? "CORS: Access-Control-Allow-Origin: * — credentials can't be read this way; informational."
+        : c.reflectsOrigin ? "CORS: the Origin is reflected but Allow-Credentials is not set — low risk."
+          : `CORS: Access-Control-Allow-Origin = ${c.acao || "(none)"} — the foreign Origin was not reflected.`;
+    send({ type: "pentest-log", entry: { action: "cors", host } });
+    running = false; corsBtn.disabled = false;
+  });
+
+  redirBtn.addEventListener("click", async () => {
+    if (!targets.length) return;
+    if (!armedR) {
+      armedR = true; redirBtn.className = "danger"; redirBtn.textContent = `Confirm: probe ${targets.length} parameter(s) at ${host}`;
+      setTimeout(() => { if (armedR) { armedR = false; redirBtn.className = ""; redirBtn.textContent = "Test open redirect (probe params)"; } }, 6000);
+      return;
+    }
+    armedR = false; redirBtn.className = ""; redirBtn.textContent = "Test open redirect (probe params)";
+    if (running) return;
+    running = true; redirBtn.disabled = true; redirOut.textContent = "Probing…";
+    let hit = null;
+    for (const loc of targets) {
+      const res = await send({ type: "pentest-resend", request: setParam(base, loc, `https://${REDIRECT_CANARY}/`) });
+      if (res && res.ok !== false) {
+        const f = openRedirectFinding(res);
+        if (f.dangerous) { hit = { loc, f }; break; }
+      }
+      await wait(300);
+    }
+    redirOut.className = "fuzz-row " + (hit ? "finding" : "muted");
+    redirOut.textContent = hit
+      ? `Open redirect: parameter ${hit.loc.label} controls the redirect target — Location: ${hit.f.location} points off-site. Phishing / token-leak risk.`
+      : "No parameter sent the redirect off-site this run.";
+    send({ type: "pentest-log", entry: { action: "open-redirect", host, count: targets.length } });
+    running = false; redirBtn.disabled = false;
+  });
 }
 
 function addToScopeBtn(host) {
@@ -1220,6 +1305,7 @@ export function initView(a) {
   $("race").addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openRace(rec); });
   $("fuzz").addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openFuzz(rec); });
   $("xss")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openXss(rec); });
+  $("checks")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openChecks(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);

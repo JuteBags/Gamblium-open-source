@@ -722,3 +722,63 @@ export function xssVerdict({ reflected, stored, dom } = {}) {
   if (dom && dom.length) signals.push(`DOM tell (${dom.length} source→sink: ${dom.map((d) => `${d.source}→${d.sink}`).join(", ")})`);
   return { vulnerable: signals.length > 0, signals, label: signals.length ? `XSS — ${signals.join("; ")}` : "no XSS tell this run" };
 }
+
+// ---- Open redirect, CORS, CSRF (owner, Dec 30 2026) --------------------------
+// Three light checks on a request and its response headers. Open-redirect sends one probe through a
+// parameter; CORS re-sends once with a foreign Origin; CSRF is a static read of the request. All go
+// through the scope-gated pentest-send. Header lookups are case-insensitive.
+
+/** The value of a response header by name (first match), case-insensitive. */
+export function headerValue(headers, name) {
+  const n = String(name).toLowerCase();
+  return (headers || []).find((h) => String(h.name).toLowerCase() === n)?.value || "";
+}
+
+// A canary host to drop into a redirect parameter: unlikely to be a real destination, so if it comes
+// back in Location the parameter is an open redirect. Not a real site (nothing is ever fetched from it).
+export const REDIRECT_CANARY = "gxr3dir.example";
+
+/** Open redirect: the probe response is a 3xx whose Location points at the canary host we injected. */
+export function openRedirectFinding(res, canaryHost = REDIRECT_CANARY) {
+  const status = res?.status ?? 0;
+  const location = headerValue(res?.headers, "location");
+  const redirects = status >= 300 && status < 400;
+  // Canary as the host, not merely somewhere in a query string (…?next=//canary is still a break-out,
+  // but a bare substring like …&ref=canary is not). Accept scheme-relative and absolute forms.
+  let host = "";
+  try { host = new URL(location, "http://base.invalid/").host; } catch { host = ""; }
+  const dangerous = redirects && (host === canaryHost || location.includes(`//${canaryHost}`));
+  return { redirects, location, dangerous };
+}
+
+/** CORS: the response reflects the foreign Origin we sent AND allows credentials — an arbitrary site
+ *  could then read authenticated responses. A bare `*` is informational (browsers block it + creds). */
+export function corsFinding(resHeaders, sentOrigin) {
+  const acao = headerValue(resHeaders, "access-control-allow-origin");
+  const acac = headerValue(resHeaders, "access-control-allow-credentials").toLowerCase() === "true";
+  const reflectsOrigin = !!sentOrigin && acao === sentOrigin;
+  const wildcard = acao === "*";
+  return { acao, acac, reflectsOrigin, wildcard, dangerous: reflectsOrigin && acac };
+}
+
+// A field name that carries an anti-CSRF token, in a header, query or body.
+const CSRF_FIELD = /csrf|xsrf|_token\b|authenticity_token|antiforgery|requestverificationtoken/i;
+
+/** CSRF: a state-changing, cookie-authenticated request with no anti-CSRF token. If the Set-Cookie
+ *  that established the session is available, a missing SameSite=Lax/Strict confirms exposure; if it
+ *  is not available, the missing token alone is still flagged (SameSite unknown). */
+export function csrfFinding(request, setCookies = []) {
+  const method = String(request?.method || "GET").toUpperCase();
+  const stateChanging = ["POST", "PUT", "PATCH", "DELETE"].includes(method);
+  const headers = request?.headers || [];
+  const hasCookie = headers.some((h) => String(h.name).toLowerCase() === "cookie" && h.value);
+  let hasToken = headers.some((h) => CSRF_FIELD.test(h.name));
+  try { for (const [k] of new URL(request.url).searchParams) if (CSRF_FIELD.test(k)) hasToken = true; } catch { /* bad url, no query */ }
+  for (const [k] of new URLSearchParams(request?.body || "")) if (CSRF_FIELD.test(k)) hasToken = true;
+  // null = unknown (no Set-Cookie seen); true = a session cookie lacks SameSite=Lax/Strict.
+  const sameSiteMissing = setCookies.length
+    ? setCookies.some((c) => /session|sid|auth|token/i.test(c) && !/samesite\s*=\s*(lax|strict)/i.test(c))
+    : null;
+  const dangerous = stateChanging && hasCookie && !hasToken && sameSiteMissing !== false;
+  return { stateChanging, hasCookie, hasToken, sameSiteMissing, dangerous };
+}
