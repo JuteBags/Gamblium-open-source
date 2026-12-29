@@ -6,6 +6,7 @@
 // Findings, the session Issues list, the exported report) is a projection of it (Fable's review).
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
+import { readJwt, weakSecret } from "../decode.js";
 import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
@@ -422,8 +423,10 @@ function renderDecode(rec) {
   pane.append(el("h4", { textContent: "Decode anything" }));
   const input = el("textarea", { rows: 3, placeholder: "Paste a token, Base64, URL-encoded text…" });
   const out = el("pre", { textContent: "" });
+  const weak = el("div");
   const go = () => {
     const v = input.value.trim();
+    weakLine(v, weak);
     if (!v) { out.textContent = ""; return; }
     const jwt = parseJwt(v);
     if (jwt) { out.textContent = "JWT header:\n" + JSON.stringify(jwt.header, null, 2) + "\n\nJWT payload:\n" + JSON.stringify(jwt.payload, null, 2) + (jwt.warnings.length ? "\n\n! " + jwt.warnings.join("\n! ") : ""); return; }
@@ -431,7 +434,19 @@ function renderDecode(rec) {
     out.textContent = tries.filter(([, r]) => r && r !== v).map(([k, r]) => `${k}:\n${r}`).join("\n\n") || "Not Base64, URL-encoded or a JWT.";
   };
   input.addEventListener("input", go);
-  pane.append(input, out);
+  pane.append(input, out, weak);
+}
+/** Under a token: is it signed with a common secret? Tried on this computer only (decode.js). */
+async function weakLine(tok, box) {
+  const mine = (box.asked = (box.asked || 0) + 1); // a slower answer for the text before is dropped
+  box.replaceChildren();
+  const j = readJwt(tok);
+  if (!j || !/^HS(256|384|512)$/.test(j.alg) || !j.signature) return;
+  const s = await weakSecret(j);
+  if (mine !== box.asked) return;
+  box.replaceChildren(el("div", s
+    ? { className: "warn", textContent: `! Signed with a common secret: "${s}". Anyone can make tokens this server accepts.` }
+    : { className: "muted", textContent: "Not signed with any of the common secrets tried." }));
 }
 function safeDecodeUri(s) {
   try { return decodeURIComponent(s); } catch { return null; }
@@ -442,6 +457,9 @@ function jwtBox(tok) {
   box.append(el("div", { className: "m", textContent: tok.slice(0, 48) + "…" }));
   box.append(el("pre", { textContent: JSON.stringify(p.payload, null, 2) }));
   for (const w of p.warnings) box.append(el("div", { className: "warn", textContent: "! " + w }));
+  const weak = el("div");
+  box.append(weak);
+  weakLine(tok, weak);
   return box;
 }
 
@@ -817,9 +835,15 @@ async function refreshScopeChip() {
   const n = r && r.ok !== false ? (r.entries?.length || 0) : 0;
   const chip = $("scopeChip");
   chip.replaceChildren();
-  if (n === 0) {
+  chip.title = "";
+  if (!r || r.ok === false) {
     chip.className = "scope-chip empty";
-    chip.append(el("span", { textContent: "⚠ No test scope set" }));
+    chip.append(el("span", { textContent: "⚠ Your test scope could not be read" }));
+  } else if (n === 0) {
+    // This computer's own addresses are always in scope, so rows may say "In scope" with an empty list.
+    chip.className = "scope-chip";
+    chip.title = "Audit and resend work on this computer's own addresses. Add a site you may test from one of its requests.";
+    chip.append(el("span", { textContent: "Scope: this computer only" }));
   } else {
     chip.className = "scope-chip";
     chip.append(el("span", { textContent: `${n} host${n === 1 ? "" : "s"} in your test scope` }));
