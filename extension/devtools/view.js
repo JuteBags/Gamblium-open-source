@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -259,11 +259,12 @@ function showScope(rec) {
   }
 }
 function raceFuzzEnabled(rec, on) {
-  for (const id of ["race", "fuzz"]) {
+  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks" };
+  for (const id of ["race", "fuzz", "xss"]) {
     const b = $(id);
     if (!b) continue;
     b.disabled = !on;
-    b.title = on ? (id === "race" ? "Fire many identical requests together to find a race" : "Try a small safe payload set against one parameter") : `${hostOf(rec.har.request?.url || "")} is not in your test scope`;
+    b.title = on ? titles[id] : `${hostOf(rec.har.request?.url || "")} is not in your test scope`;
   }
 }
 
@@ -473,6 +474,71 @@ function openFuzz(rec) {
     out.replaceChildren(...lines);
     send({ type: "pentest-log", entry: { action: "fuzz-deep", host, count: uRows.length + SQLI_TIME_PAYLOADS.length } });
     running = false; deepen.disabled = false; run.disabled = false;
+  });
+}
+
+// XSS: one reflected probe against a chosen parameter (did the break-out survive unescaped?), plus a
+// static DOM-sink scan of the response body. One scope-gated send; the DOM scan sends nothing.
+function openXss(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  const targets = fuzzTargets(base);
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "XSS — reflected probe + DOM-sink scan (in-scope target)" }), authBanner(host));
+  let pick = null;
+  if (targets.length) {
+    pick = el("select", {}, targets.map((t, i) => el("option", { value: String(i), textContent: t.label })));
+    pane.append(el("div", { className: "row" }, [el("span", { className: "muted", textContent: "Parameter:" }), pick]));
+  } else {
+    pane.append(el("div", { className: "muted", textContent: "No query or form parameter here — only the DOM-sink scan of the page runs." }));
+  }
+  const names = () => (targets.length ? "Probe for reflected XSS" : "Scan for DOM sinks");
+  const probeBtn = el("button", { id: "xssProbe", className: "primary", textContent: names() });
+  const out = el("div", { style: "margin-top:10px" });
+  const rows = el("div", { className: "fuzz-rows" });
+  pane.append(el("div", { className: "row" }, [probeBtn, backBtn(rec)]), out, rows);
+  let armed = false, running = false;
+  probeBtn.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true; probeBtn.className = "danger";
+      probeBtn.textContent = targets.length ? `Confirm: send one XSS probe to ${host}` : `Scan the page at ${host} for DOM sinks`;
+      setTimeout(() => { if (armed) { armed = false; probeBtn.className = "primary"; probeBtn.textContent = names(); } }, 6000);
+      return;
+    }
+    armed = false; probeBtn.className = "primary"; probeBtn.textContent = names();
+    if (running) return;
+    running = true; probeBtn.disabled = true;
+    rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Baseline…" }));
+    const baseRes = await send({ type: "pentest-resend", request: base });
+    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; probeBtn.disabled = false; return; }
+    const dom = domXssSinks(baseRes.body || "");
+    let reflected = null;
+    if (pick) {
+      const loc = targets[Number(pick.value)];
+      const marker = xssMarker();
+      const probe = xssProbeValue(marker);
+      const res = await send({ type: "pentest-resend", request: setParam(base, loc, probe) });
+      if (res && res.ok !== false) {
+        reflected = xssFinding(res.body || "", marker);
+        const tell = reflected.dangerous ? "  · broke out" : reflected.reflected ? "  · reflected, encoded" : "  · not reflected";
+        rows.append(el("div", { className: "fuzz-row " + (reflected.dangerous ? "finding" : "") }, [el("code", { textContent: probe }), el("span", { className: "muted", textContent: `  xss · ${loc.label}  ` }), el("span", { textContent: `${res.status}${tell}` })]));
+      } else {
+        rows.append(el("div", { className: "fuzz-row muted" }, [el("code", { textContent: probe }), el("span", { textContent: `  ${(res && res.error) || "failed"}` })]));
+      }
+    }
+    const verdict = xssVerdict({ reflected, dom });
+    const lines = [];
+    if (reflected && reflected.dangerous) lines.push(el("div", { className: "finding", textContent: `Reflected XSS: the probe came back unescaped in a ${reflected.context} context (${reflected.broke.join("+")} survived) — this parameter is injectable.` }));
+    else if (reflected && reflected.reflected) lines.push(el("div", { className: "muted", textContent: "The parameter is reflected, but the dangerous characters came back encoded — not injectable here." }));
+    for (const d of dom) lines.push(el("div", { className: "finding", textContent: `DOM-XSS sink: ${d.source} flows to ${d.sink} in a page script — ${d.snippet}` }));
+    lines.push(el("div", { className: verdict.vulnerable ? "finding" : "muted", textContent: verdict.vulnerable ? `Verdict — ${verdict.label}` : "No reflected break-out and no DOM source→sink this run. Not conclusive; try another parameter, or check stored XSS by hand." }));
+    out.replaceChildren(...lines);
+    send({ type: "pentest-log", entry: { action: "xss", host, count: pick ? 1 : 0 } });
+    running = false; probeBtn.disabled = false;
   });
 }
 
@@ -1103,6 +1169,7 @@ export function initView(a) {
   });
   $("race").addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openRace(rec); });
   $("fuzz").addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openFuzz(rec); });
+  $("xss")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openXss(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);

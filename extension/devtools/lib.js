@@ -637,3 +637,88 @@ export function sqliVerdict({ error, boolean, timing, union } = {}) {
   if (union && union.found) signals.push(`UNION-based (${union.columns} columns)`);
   return { injectable: signals.length > 0, signals, label: signals.length ? `SQL injection — ${signals.join("; ")}` : "no SQL-injection tell this run" };
 }
+
+// ---- XSS classifier: reflected, stored and DOM (owner, Dec 30 2026) ----------
+// A unique marker is injected together with a small break-out probe; detection asks which parts of
+// the probe came back VERBATIM (unescaped). Because the probe carries the marker, nothing on the
+// page can be mistaken for it. Reflected and stored reuse the scope-gated pentest-send; DOM is a
+// static read of the page's own script. Nothing is executed and nothing is written off the target.
+
+let xssSeq = 0;
+/** A unique, markup-inert marker (letters + digits only, so it survives every context unchanged and
+ *  is never itself mistaken for markup). Pass a seed in tests for a stable value. */
+export function xssMarker(seed) {
+  xssSeq = (xssSeq + 1) % 1e6;
+  return `gx${seed != null ? seed : Date.now().toString(36) + xssSeq}z`;
+}
+
+/** The value to inject for a reflected/stored probe: the marker, then both quote break-outs and a
+ *  tag built from the marker. Which of these survive verbatim tells the context and the danger. */
+export function xssProbeValue(marker) {
+  return `${marker}"'<${marker}>`;
+}
+
+/** Where the marker sits in an HTML body: inside a <script>, inside a tag's attribute, inside a tag,
+ *  or ordinary text ("html"). Looks only at the text before the occurrence. */
+function xssContextAt(text, at) {
+  const before = text.slice(Math.max(0, at - 600), at);
+  const low = before.toLowerCase();
+  if (low.lastIndexOf("<script") > low.lastIndexOf("</script")) return "js";
+  const lt = before.lastIndexOf("<"), gt = before.lastIndexOf(">");
+  if (lt > gt) {
+    const seg = before.slice(lt);
+    const dq = (seg.match(/"/g) || []).length, sq = (seg.match(/'/g) || []).length;
+    if (dq % 2 === 1) return "attr-double";
+    if (sq % 2 === 1) return "attr-single";
+    return "tag";
+  }
+  return "html";
+}
+
+/** What a reflected/stored probe response says: did the marker come back, in what context, and did
+ *  the dangerous characters survive unescaped so a break-out is possible? `marker` is the bare
+ *  marker that `xssProbeValue(marker)` was built from. */
+export function xssFinding(body, marker) {
+  const text = String(body || "");
+  const at = text.indexOf(marker);
+  if (at < 0) return { reflected: false, context: "none", dangerous: false, broke: [] };
+  const broke = [];
+  if (text.includes(`<${marker}>`)) broke.push("tag"); // raw < and > survived → HTML injection
+  const after = text.slice(at + marker.length, at + marker.length + 2);
+  if (after.startsWith('"')) broke.push("double-quote");
+  if (after.startsWith("'")) broke.push("single-quote");
+  const context = xssContextAt(text, at);
+  const dangerous =
+    broke.includes("tag") ||
+    (context === "attr-double" && broke.includes("double-quote")) ||
+    (context === "attr-single" && broke.includes("single-quote")) ||
+    (context === "js" && (broke.includes("single-quote") || broke.includes("double-quote")));
+  return { reflected: true, context, dangerous, broke };
+}
+
+// A client-side value an attacker controls (source) and a place that turns a string into live
+// markup or code (sink). A script that has both, with nothing between them, is a DOM-XSS candidate.
+const DOM_SOURCE = /location\s*\.\s*(?:hash|search|href|pathname)|document\s*\.\s*(?:URL|documentURI|referrer|location)|window\s*\.\s*name/;
+const DOM_SINK = /\.\s*(?:innerHTML|outerHTML)\s*=|\.\s*insertAdjacentHTML\s*\(|document\s*\.\s*write(?:ln)?\s*\(|\beval\s*\(|new\s+Function\s*\(/;
+
+/** DOM-XSS tells: inline <script> blocks that read an attacker-controlled source AND write to a
+ *  markup/code sink. A static read of the page's own script — it runs nothing. */
+export function domXssSinks(body) {
+  const out = [];
+  for (const m of String(body || "").matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    const code = m[1] || "";
+    const src = code.match(DOM_SOURCE);
+    const sink = code.match(DOM_SINK);
+    if (src && sink) out.push({ source: src[0].replace(/\s+/g, ""), sink: sink[0].replace(/\s+/g, ""), snippet: code.trim().slice(0, 160) });
+  }
+  return out;
+}
+
+/** One XSS verdict from whichever checks were run (each optional). */
+export function xssVerdict({ reflected, stored, dom } = {}) {
+  const signals = [];
+  if (reflected && reflected.dangerous) signals.push(`reflected (${reflected.context} context; ${reflected.broke.join("+")} survived unescaped)`);
+  if (stored && stored.dangerous) signals.push(`stored (the marker is rendered unescaped by the view endpoint; ${stored.broke.join("+")})`);
+  if (dom && dom.length) signals.push(`DOM tell (${dom.length} source→sink: ${dom.map((d) => `${d.source}→${d.sink}`).join(", ")})`);
+  return { vulnerable: signals.length > 0, signals, label: signals.length ? `XSS — ${signals.join("; ")}` : "no XSS tell this run" };
+}
