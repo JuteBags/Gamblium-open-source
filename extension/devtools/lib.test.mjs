@@ -161,6 +161,15 @@ test("collectIssues, dedup across requests, ranking and report", () => {
   assert.ok(md.includes("## HIGH"));
   // Masked secret, never the raw key.
   assert.ok(!md.includes("AKIAIOSFODNN7EXAMPLE"));
+  // The report must never CLAIM the testing was authorized (observed hosts don't prove it).
+  assert.ok(!/authorized testing of in-scope hosts only/i.test(md), "no false authorization claim");
+  assert.ok(/Observed hosts do not prove authorization/i.test(md));
+  assert.ok(/Scope on file:/.test(md));
+  // With no scope (an unreadable/missing scope file), say so plainly instead of implying authorization.
+  const noScope = reportMarkdown(store, {});
+  assert.ok(/Scope unavailable\. Authorization could not be verified\./.test(noScope));
+  assert.ok(!/Scope on file:/.test(noScope));
+  assert.ok(!/authorized testing of in-scope hosts only/i.test(noScope));
 });
 
 test("credential crypto and DOM sinks", async () => {
