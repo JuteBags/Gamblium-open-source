@@ -1366,7 +1366,7 @@ tr.limitedit td { white-space: normal; }
 .sx .nsess { grid-template-columns: 18px minmax(0, 1fr) 216px; align-items: start; padding: 12px 12px 12px 10px; }
 .sx .nsess .sacts { min-width: 0; justify-content: flex-end; gap: 4px; padding-top: 2px; }
 .sx .nsess .sacts button.reopen { height: 32px; padding: 0 14px; font-weight: 600; }
-.sx .nsess .sacts button.rmore { height: 32px; padding: 0 12px; }
+.sx .nsess .sacts button.rowmenu { height: 32px; padding: 0 12px; }
 .sx .nsess[data-asking] .sacts { flex-wrap: wrap; }
 .sx .nsess[data-asking] { grid-template-columns: 18px minmax(0, 1fr) auto; }
 .sx .nsess .ask { font-size: 13px; color: var(--text); margin-right: 6px; }
@@ -1399,13 +1399,6 @@ tr.limitedit td { white-space: normal; }
 .sx .heresacts button { height: 32px; padding: 0 12px; }
 .sx #nowWins .win + .win { margin-top: 4px; }
 .sx #nowWins .whosts, .sx #nowWins .here { display: none; }
-/* More: a short list under its button; it floats, so it alone has a shadow. */
-.sx .morewrap { position: relative; display: flex; align-items: center; height: 32px; }
-.sx .rmenu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 20; min-width: 236px; display: grid; padding: 6px; border-radius: 12px; background: var(--surface-raised, var(--card)); box-shadow: inset 0 0 0 1px var(--rim), 0 12px 32px rgba(0, 0, 0, .45); }
-.sx .rmenu button { justify-content: flex-start; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; background: none; text-align: left; font-weight: 400; color: var(--text); }
-.sx .rmenu button:hover, .sx .rmenu button:focus-visible { background: color-mix(in srgb, var(--text) 9%, transparent); outline: none; }
-.sx .rmenu button.ending { margin-top: 4px; color: var(--bad-ink); }
-.sx .rmenu button.ending:hover, .sx .rmenu button.ending:focus-visible { background: var(--bad-bg); }
 .sx .rowerr { margin: 8px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font-size: 13px; color: var(--bad-ink); }
 .sx .rowerr button { height: 26px; padding: 0 8px; }
 .sx .blockerr { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 12px 14px; border-radius: var(--r-control); background: var(--nested); font-size: 14px; }
@@ -1691,6 +1684,8 @@ body:not(.popup) > .page { view-transition-name: page; }
 
 /* ==== The ⋯ menu of a row (rowmenu.js) ====
    It floats, so it has the one shadow; it grows from its button in 140 ms (opacity and scale only). */
+/* While its menu is open the button stays, wherever the pointer went. */
+table.tabs td.actions button.rowmenu[aria-expanded="true"], .visits .acts button.rowmenu[aria-expanded="true"], .jacts button.rowmenu[aria-expanded="true"] { opacity: 1; }
 button.rowmenu { min-width: 30px; padding: 0 8px; font-size: 16px; line-height: 1; letter-spacing: 1px; }
 .rowmenu-list { position: fixed; z-index: 50; min-width: 230px; padding: 4px; border-radius: var(--r-card); background: var(--surface-raised, var(--nested)); box-shadow: inset 0 0 0 1px var(--rule), 0 12px 32px rgb(0 0 0 / 0.45); transition: opacity 140ms ease-out, transform 140ms ease-out; }
 @starting-style { .rowmenu-list { opacity: 0; transform: scale(0.96); } }
