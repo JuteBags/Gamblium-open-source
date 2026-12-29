@@ -384,3 +384,41 @@ test("the XSS verdict names each positive check and stays silent otherwise", () 
   assert.match(v.label, /DOM tell/);
   assert.equal(xssVerdict({ reflected: { dangerous: false }, dom: [] }).vulnerable, false);
 });
+
+import { headerValue, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding } from "./lib.js";
+
+test("open redirect: a 3xx Location to the injected canary host is flagged; same-origin is not", () => {
+  const hot = openRedirectFinding({ status: 302, headers: [{ name: "Location", value: `https://${REDIRECT_CANARY}/` }] });
+  assert.ok(hot.redirects && hot.dangerous);
+  // scheme-relative break-out
+  assert.ok(openRedirectFinding({ status: 301, headers: [{ name: "location", value: `//${REDIRECT_CANARY}/x` }] }).dangerous);
+  // a 200 (no redirect), and a redirect that stays on the app's own host
+  assert.equal(openRedirectFinding({ status: 200, headers: [] }).dangerous, false);
+  assert.equal(openRedirectFinding({ status: 302, headers: [{ name: "Location", value: "/dashboard" }] }).dangerous, false);
+  // the canary only as a query value, not the destination host
+  assert.equal(openRedirectFinding({ status: 302, headers: [{ name: "Location", value: `/go?next=${REDIRECT_CANARY}` }] }).dangerous, false);
+});
+
+test("CORS: reflecting a foreign Origin with credentials is dangerous; wildcard alone is not", () => {
+  const origin = "https://evil.example";
+  const bad = corsFinding([{ name: "Access-Control-Allow-Origin", value: origin }, { name: "Access-Control-Allow-Credentials", value: "true" }], origin);
+  assert.ok(bad.reflectsOrigin && bad.acac && bad.dangerous);
+  assert.equal(corsFinding([{ name: "access-control-allow-origin", value: "*" }], origin).dangerous, false);
+  assert.equal(corsFinding([{ name: "Access-Control-Allow-Origin", value: origin }], origin).dangerous, false); // reflects but no creds
+});
+
+test("CSRF: a state-changing cookie request with no token is flagged; a token or SameSite clears it", () => {
+  const base = { url: "http://h/account/email", method: "POST", headers: [{ name: "Cookie", value: "session=abc" }], body: "email=x@y.z" };
+  assert.ok(csrfFinding(base).dangerous); // no token, SameSite unknown → flagged
+  assert.equal(csrfFinding(base).sameSiteMissing, null);
+  // a token in the body clears it
+  assert.equal(csrfFinding({ ...base, body: "email=x@y.z&csrf_token=t" }).hasToken, true);
+  assert.equal(csrfFinding({ ...base, body: "email=x@y.z&csrf_token=t" }).dangerous, false);
+  // a Set-Cookie with SameSite=Lax on the session clears it
+  assert.equal(csrfFinding(base, ["session=abc; HttpOnly; SameSite=Lax"]).dangerous, false);
+  // a Set-Cookie WITHOUT SameSite confirms exposure
+  assert.equal(csrfFinding(base, ["session=abc; HttpOnly"]).dangerous, true);
+  // GET is not state-changing
+  assert.equal(csrfFinding({ ...base, method: "GET" }).dangerous, false);
+  assert.equal(headerValue([{ name: "X-A", value: "1" }], "x-a"), "1");
+});
