@@ -465,3 +465,46 @@ test("the injection verdict names each positive probe and stays silent otherwise
   assert.match(v.label, /SSTI/);
   assert.equal(injectionVerdict({ path: { dangerous: false } }).vulnerable, false);
 });
+
+import { UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding } from "./lib.js";
+
+test("file upload: a multipart request is recognised and its filename + type are swapped cleanly", () => {
+  const body = `------B123\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n\u00ff\u00d8\u00ff<bytes>\r\n------B123--\r\n`;
+  const req = { headers: [{ name: "Content-Type", value: "multipart/form-data; boundary=----B123" }], body };
+  assert.ok(isFileUpload(req));
+  assert.equal(isFileUpload({ headers: [{ name: "Content-Type", value: "application/json" }], body: "{}" }), false);
+  const out = setUploadName(body, "shell.php", "application/x-php");
+  assert.match(out, /filename="shell\.php"/);
+  assert.match(out, /Content-Type: application\/x-php/);
+  assert.ok(out.includes("------B123--"), "the closing boundary is untouched");
+  assert.ok(out.includes("\u00ff\u00d8\u00ff<bytes>"), "the file bytes are untouched");
+  assert.ok(UPLOAD_PAYLOADS.some((p) => /\.php/i.test(p.name)) && UPLOAD_PAYLOADS.length >= 6);
+});
+
+test("file upload: a lab marker or explicit accept is strong; a 2xx with no rejection is weak; a rejection clears it", () => {
+  assert.ok(uploadFinding({ status: 200, body: "lab-flag{upload-rce}" }).strong);
+  assert.ok(uploadFinding({ status: 201, body: `{"dangerous_type_accepted":true}` }).strong);
+  const weak = uploadFinding({ status: 200, body: "Saved to /uploads/shell.php" });
+  assert.ok(weak.accepted && !weak.strong);
+  assert.equal(uploadFinding({ status: 400, body: "Only JPEG images are allowed" }).accepted, false);
+  assert.equal(uploadFinding({ status: 200, body: "Invalid file type, rejected" }).accepted, false);
+});
+
+import { isXmlBody, XXE_FILES, xxePayloads, xxeFinding } from "./lib.js";
+
+test("XXE: an XML body is recognised and the payload declares an external file entity", () => {
+  assert.ok(isXmlBody({ headers: [{ name: "Content-Type", value: "application/xml" }], body: "<a/>" }));
+  assert.ok(isXmlBody({ headers: [], body: "<?xml version=\"1.0\"?><root/>" }));
+  assert.equal(isXmlBody({ headers: [{ name: "Content-Type", value: "application/json" }], body: "{}" }), false);
+  const pays = xxePayloads();
+  assert.equal(pays.length, XXE_FILES.length);
+  assert.match(pays[0].body, /<!DOCTYPE r \[<!ENTITY xxe SYSTEM "file:\/\/\/etc\/passwd">\]>/);
+  assert.match(pays[0].body, /<r>&xxe;<\/r>/);
+});
+
+test("XXE: the resolved file contents (or the lab flag) are a hit; a normal result is not", () => {
+  assert.ok(xxeFinding("<result>root:x:0:0:root:/root:/bin/bash — lab-flag{xxe}</result>").dangerous);
+  assert.ok(xxeFinding("<result>[fonts]\nvga=1</result>").dangerous);
+  assert.ok(xxeFinding("just lab-flag{xxe-blind} here").dangerous);
+  assert.equal(xxeFinding("<result>ok</result>").dangerous, false);
+});
