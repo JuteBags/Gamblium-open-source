@@ -37,14 +37,14 @@
   </div>
 
   <!-- Right now, in one line: how many tabs, what they are doing, the memory free. The line opens Tabs and memory. -->
-  <section class="now" data-widget="status" aria-label="Right now" hidden>
+  <section class="now" data-widget="status" aria-label="Right now">
     <button type="button" id="openDash" class="nowfacts" title="Tabs and memory">
       <b id="sTabs"></b>
       <span class="split" id="sSplit" aria-hidden="true"><i class="awake"></i><i class="frozen"></i><i class="asleep"></i></span>
       <span id="sLine" role="status"></span>
       <span id="sFree" class="free"></span>
     </button>
-    <button type="button" id="sleepAll" class="quiet">Sleep hidden tabs</button>
+    <button type="button" id="sleepAll" class="quiet" disabled>Sleep hidden tabs</button>
   </section>
 
   <!-- Spaces: this window's tab groups, one open at a time (spaces.js). -->
@@ -89,7 +89,7 @@
       <h2 id="closed-title">Pick up where you left off</h2>
       <div class="headbtns">
         <button type="button" id="closedClear" class="headbtn" title="Clear the closed tabs from this list (the pages stay in History)">Clear</button>
-        <button type="button" id="closedManager" class="headbtn" title="Open the Session manager">Session manager</button>
+        <button type="button" id="closedManager" class="headbtn" title="Open the Session manager">Sessions</button>
       </div>
       <ul id="closed" class="rows"></ul>
       <p id="closed-empty" class="empty" hidden>Tabs you close and your other sessions will appear here.</p>

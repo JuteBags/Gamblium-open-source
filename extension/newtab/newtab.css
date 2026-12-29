@@ -86,7 +86,7 @@ main { width: min(100% - 32px, var(--col)); margin: 0 auto; padding-top: clamp(2
 [data-hide~="clock"] main { padding-top: clamp(24px, 14vh, 160px); }
 
 /* Hello on the left, the time and date on the right, one line: the search under it leads. */
-.hero { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 0 6px 18px; }
+.hero { min-height: 57px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 0 6px 18px; }
 .hgroup { display: contents; }
 .hello { margin-right: auto; font: 600 28px/36px var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
 .date { order: 2; font-size: 15px; color: var(--meta); font-variant-numeric: tabular-nums; }
@@ -98,6 +98,7 @@ main { width: min(100% - 32px, var(--col)); margin: 0 auto; padding-top: clamp(2
 
 /* Right now: one line under the search. The line is the way into Tabs and memory. */
 .now { width: min(100%, var(--col)); margin: 14px auto 0; display: flex; align-items: center; gap: 8px; min-height: 38px; }
+[data-now="off"] .now { display: none; }
 .nowfacts { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--meta); font: 400 13px/18px var(--font-ui); font-variant-numeric: tabular-nums; text-align: left; white-space: nowrap; transition: background-color var(--quick); }
 .nowfacts:hover { background: var(--nested); color: var(--text); }
 .nowfacts b { font-weight: 600; color: var(--text); }
@@ -357,6 +358,7 @@ input::placeholder, textarea::placeholder { color: var(--meta); opacity: 1; }
 .card .headbtn { position: absolute; top: 12px; right: 12px; padding: 3px 8px; border: 0; border-radius: var(--r-control); background: none; color: var(--meta); font: 400 12px/16px var(--font-ui); cursor: pointer; }
 .card .headbtns { position: absolute; top: 12px; right: 12px; display: flex; gap: 2px; }
 .card .headbtns .headbtn { position: static; }
+.card:has(> .headbtns) h2 { margin-right: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .headbtn:hover, .card .headbtn:focus-visible { background: var(--nested); color: var(--text); }
 .deck { grid-auto-flow: row dense; } /* a small card later in the order fills a hole left beside a big one */
 .deck[data-pack="off"] { grid-auto-flow: row; }

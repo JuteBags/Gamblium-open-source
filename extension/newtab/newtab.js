@@ -18,6 +18,7 @@ const KEY = 'gamblium.newtab';
 const PICTURE = 'gamblium.newtab.picture';
 const TOP_CACHE = 'gamblium.topSites';
 const EMPTY = 'gamblium.newtab.empty';
+const NOW = 'gamblium.newtab.now';
 const root = document.documentElement;
 const local = {
   get: (k) => {
@@ -509,7 +510,8 @@ async function loadClosed() {
 async function loadStatus() {
   const status = await send({ type: 'status' });
   const now = nowLine(status);
-  document.querySelector('.now').hidden = !now; // no web page open: nothing to say
+  root.dataset.now = now ? 'on' : 'off'; // no web page open: nothing to say
+  local.set(NOW, root.dataset.now);
   if (!now) return;
   $('sTabs').textContent = now.tabs;
   $('sLine').textContent = now.states;
@@ -560,7 +562,7 @@ async function loadSessions() {
   const list = await send({ type: 'session-list' });
   const now = Date.now();
   fill('sessions', (Array.isArray(list) ? list : []).map((s) =>
-    row({ icon: glyph(GLYPH.stack), text: s.name, note: `${s.tabs} tab${s.tabs === 1 ? '' : 's'} · ${ago(s.savedAt, now)}`, title: `Open the session "${s.name}"`, act: () => send({ type: 'session-restore', name: s.name }) })));
+    row({ icon: glyph(GLYPH.stack), text: s.name, note: `${s.tabs} tab${s.tabs === 1 ? '' : 's'} · ${ago(s.savedAt, now)}`, title: `Open the tabs saved as "${s.name}"`, act: () => send({ type: 'session-restore', name: s.name }) })));
 }
 $('openSessions').addEventListener('click', () => openPage('ui/sessions.html'));
 $('browsersManager').addEventListener('click', () => openPage('ui/sessions.html'));

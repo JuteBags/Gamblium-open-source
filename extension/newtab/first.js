@@ -21,6 +21,10 @@
     empty = JSON.parse(localStorage.getItem('gamblium.newtab.empty') || 'null');
   } catch {}
   root.dataset.empty = (Array.isArray(empty) ? empty : ['closed', 'top', 'sessions', 'downloads', 'playing', 'recent', 'marks']).join(' ');
+  // The line of Right now has its place from the first frame when the page before had one, so nothing moves down.
+  try {
+    root.dataset.now = localStorage.getItem('gamblium.newtab.now') === 'on' ? 'on' : 'off';
+  } catch {}
   const backdrop = prefs?.backdrop || 'moon';
   root.dataset.backdrop = backdrop;
   if (backdrop === 'picture') {
