@@ -84,8 +84,15 @@ function harBody(har) {
     try { adapter.getBody(har, (text) => resolve(text || "")); } catch { resolve(""); }
   });
 }
+// At most this much of each response body is kept, so Edit & resend can still diff a request after
+// the page has moved on and the debugger has dropped the live body (the headline BOLA check needs
+// the original). Bodies are fetched once here, for the Issues scan, so keeping them costs no fetch.
+const KEEP_BODY_MAX = 1_000_000;
 async function harvest(rec) {
   const body = await harBody(rec.har);
+  // The snapshot: the text if it is not huge, else just its length (the diff can still say "changed").
+  rec.body = body.length <= KEEP_BODY_MAX ? body : null;
+  rec.bodyLen = body.length;
   mergeIssues(issueStore, collectIssues(rec.har, body, rec.id));
   updateIssuesCount();
   if (view === "issues") renderIssues();
@@ -720,20 +727,24 @@ function openResend(rec) {
     const r = await send({ type: "pentest-resend", request: { url: applied.url, method: applied.method, headers: applied.headers, body: applied.body } });
     sendBtn.disabled = false;
     if (!r.ok) { result.replaceChildren(el("div", { className: "finding cookie", textContent: r.error || "failed" })); return; }
-    const orig = await harBody(rec.har);
+    // The body captured when the request was first seen; the live one is gone once the page moved on.
+    const orig = rec.body != null ? rec.body : (rec.bodyLen ? null : await harBody(rec.har));
+    const origLen = rec.bodyLen ?? (orig ? orig.length : null);
     const origStatus = rec.har.response?.status ?? null;
-    const same = orig && r.body === orig;
-    const delta = orig ? r.body.length - orig.length : null;
+    const haveBody = orig != null && origLen != null; // the length alone is enough to tell "changed"
+    const same = orig != null && r.body === orig;
+    const delta = origLen != null ? r.body.length - origLen : null;
     let verdict = null;
-    if (r.status === 200 && origStatus === 200 && orig) {
+    if (r.status === 200 && origStatus === 200 && haveBody) {
       if (same) verdict = { cls: "muted", text: "Identical body to the original — no access-control difference on this change." };
+      else if (orig == null && delta === 0) verdict = { cls: "muted", text: "Same size as the original (its body was too large to keep for a full comparison)." };
       else verdict = { cls: "finding", text: `Different body for a changed value, both 200 OK (${delta > 0 ? "+" : ""}${delta} bytes). If this is another record's data with your session, that is IDOR/BOLA.` };
     } else if (r.status === 200 && origStatus && origStatus >= 400) {
       verdict = { cls: "finding cookie", text: "The original was refused but the resent one returned 200 — a possible authorisation bypass." };
     }
     result.replaceChildren(
       el("div", { className: "resent" }, [
-        el("div", {}, [el("span", { className: "code " + statusClass(r.status), textContent: `${r.status} ${r.statusText || ""}` }), el("span", { className: "muted", textContent: `  ·  ${r.ms} ms  ·  ${fmtSize(r.body.length)}  ·  original was ${origStatus ?? "?"}${orig ? " / " + fmtSize(orig.length) : ""}` })]),
+        el("div", {}, [el("span", { className: "code " + statusClass(r.status), textContent: `${r.status} ${r.statusText || ""}` }), el("span", { className: "muted", textContent: `  ·  ${r.ms} ms  ·  ${fmtSize(r.body.length)}  ·  original was ${origStatus ?? "?"}${origLen != null ? " / " + fmtSize(origLen) : ""}` })]),
         verdict ? el("div", { className: verdict.cls, textContent: verdict.text, style: "margin-top:8px" }) : null,
         el("h4", { textContent: "Response headers" }),
         kvTable(r.headers.map((h) => ({ name: h.name, value: h.value }))),
