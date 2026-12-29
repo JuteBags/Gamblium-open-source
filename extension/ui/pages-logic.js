@@ -78,9 +78,23 @@ export function stateOf(tab) {
 }
 
 /** tabs: anything with a `state`, or raw browser tabs. */
+/**
+ * A tab a person would count as "open": a real page, not one of Gamblium's own screens
+ * (the dashboard, settings, the command bar, the toolbar menu shown as a page), the empty new tab,
+ * or the small window a popped-out video lives in. So the popup, New Tab and Tabs and memory all
+ * reach the same number. A tab with no url (a test row, a tab still loading) counts.
+ */
+export function countsAsTab(url) {
+  const u = String(url ?? '');
+  if (!u) return true;
+  if (/^chrome-extension:\/\/[a-p]{32}\//.test(u)) return false; // one of our pages
+  if (/^(chrome:\/\/newtab\/?$|about:blank$)/.test(u)) return false;
+  return true;
+}
 export function countStates(tabs) {
   const c = { total: 0, awake: 0, frozen: 0, asleep: 0 };
   for (const t of tabs ?? []) {
+    if (t.poppedOut || !countsAsTab(t.url)) continue;
     c.total += 1;
     c[t.state ?? stateOf(t)] += 1;
   }
