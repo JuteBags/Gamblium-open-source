@@ -107,7 +107,7 @@ Brave has AI browsing in early testing, in a separate profile. Chrome's auto bro
 | Phone drop | Files, links and text both ways by QR code, encrypted; the laptop can make its own Wi-Fi | Only us | Others send tabs through an account |
 | Text from a picture or video frame | Read on this computer | Further | Chrome sends the picture to Google † |
 | Screenshot | Area that scrolls as you drag, visible part, or whole page | Further | Edge captures areas and whole pages † |
-| Command bar (Alt+K) | Actions, open tabs, addresses | Same | Zen |
+| Command bar (Alt+K, or first in the toolbar menu) | Every feature by plain words ("save video", "read text from image"), greyed with the reason when the page can't; open tabs, addresses | Same | Zen |
 | Peek | Shift+click shows a link as a card | Same | Zen's Glance |
 | Split view | Neither half is frozen | Same | Chrome, Brave, Edge, Zen |
 | !bangs with your own | About 45 built in, handled before the search engine | Further | Brave Search and DuckDuckGo do them on their sites † |

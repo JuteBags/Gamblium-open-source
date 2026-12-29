@@ -44,7 +44,7 @@ const failed = (node, text) => show(node, el('div', { className: 'notice bad', t
 // ---- Scope ------------------------------------------------------------------
 
 async function refreshScope() {
-  $('host').textContent = host || 'Security';
+  $('host').textContent = host || 'Security check-up';
   $('target').textContent = targetUrl;
   $('target').hidden = !host;
   // No site given (opened from the sidebar): the page asks for one instead of saying what is missing.

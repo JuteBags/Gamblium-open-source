@@ -2,7 +2,7 @@
 // Over a page (?overlay=1, content/commandbar-host.js) or, where no extension may draw (the
 // browser's own pages), in a small window of its own. Results come in groups: what the text
 // itself is (an address, a bang search), actions, open tabs, the web.
-import { suggest } from '../commandbar.js';
+import { suggest, autoName } from '../commandbar.js';
 import { bangOffer } from '../bangs.js';
 
 const params = new URLSearchParams(location.search);
@@ -14,6 +14,7 @@ const send = (msg) => new Promise((r) => chrome.runtime.sendMessage(msg, (a) => 
 let lines = [];
 let at = 0;
 let tabs = [];
+let ctx = null; // what the page under the bar can do (bar-context), null until it is read
 let bangPrefs = { ownBangs: {}, bangsOn: true };
 
 const GROUP = { go: 'Go to', bang: 'Bangs', hint: 'Bangs', action: 'Actions', tab: 'Open tabs', search: 'Search' };
@@ -54,7 +55,7 @@ function linesFor(text) {
   $('bangtag').hidden = !(bang?.kind === 'bang');
   if (bang?.kind === 'bang') $('bangtag').textContent = `!${bang.bang} · ${bang.name}`;
   if (bang?.kind === 'bangs') return bang.list.map((b) => ({ kind: 'hint', bang: b.bang, title: `!${b.bang}`, note: b.name }));
-  const found = suggest(text, tabs);
+  const found = suggest(text, tabs, 9, ctx);
   if (bang?.kind === 'bang') {
     const plain = found.filter((l) => l.kind !== 'search');
     return [
@@ -83,13 +84,15 @@ function draw() {
     li.setAttribute('role', 'option');
     li.id = `line-${i}`;
     li.setAttribute('aria-selected', String(i === at));
+    if (l.why) li.setAttribute('aria-disabled', 'true');
     const ic = Object.assign(document.createElement('span'), { className: 'ic' });
     ic.append(iconOf(l));
     const t = Object.assign(document.createElement('span'), { className: 't' });
     t.append(Object.assign(document.createElement('b'), { textContent: l.title }));
-    const note = l.kind === 'action' ? '' : l.note || '';
+    const note = l.note || '';
     if (note) t.append(Object.assign(document.createElement('small'), { textContent: note }));
-    li.append(ic, t, Object.assign(document.createElement('kbd'), { className: 'enter', textContent: l.kind === 'hint' ? 'Tab' : '↵' }));
+    li.append(ic, t);
+    if (!l.why) li.append(Object.assign(document.createElement('kbd'), { className: 'enter', textContent: l.kind === 'hint' ? 'Tab' : '↵' }));
     li.addEventListener('mousemove', () => { if (at !== i) { at = i; mark(); } });
     li.addEventListener('mousedown', (e) => e.preventDefault()); // the caret stays in the field
     li.addEventListener('click', () => run(l));
@@ -118,13 +121,44 @@ function close() {
   else window.close();
 }
 
+// One line under the list: what is going on, or why it did not work.
+function say(text, bad = false) {
+  $('said').textContent = text;
+  $('said').hidden = !text;
+  $('said').classList.toggle('bad', bad);
+  fitFrame();
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Runs an action's message. True: done, close the bar. */
+async function ask(d) {
+  const msg = d.on ? { type: 'bar-do', what: d.on, url: d.url, windowId: under }
+    : d.session ? { type: 'session-new', kind: d.session, name: autoName(d.session === 'forked' ? 'Fork' : 'Window') }
+    : { ...d.message, windowId: under, ...(d.tab ? { tabId: ctx?.tabId } : {}) };
+  // These need the page to themselves, or take long and say so elsewhere: the bar goes first.
+  if (d.first === 'close' || d.session || d.quick) { send(msg); return true; }
+  if (d.wait) say(d.wait);
+  busy = true;
+  const r = await send(msg);
+  busy = false;
+  if (!r || r.ok === false) { say(r?.error || 'That did not work here.', true); return false; }
+  if (d.copies) {
+    const ok = await navigator.clipboard.writeText(r.text).then(() => true, () => false);
+    if (!ok) { say('The clipboard was not available.', true); return false; }
+  }
+  if (r.said) { say(r.said); await wait(1100); }
+  return true;
+}
+let busy = false;
+
 async function openUrl(url) {
   await chrome.tabs.create(under ? { windowId: under, url, active: true } : { url, active: true });
   if (under) await chrome.windows.update(under, { focused: true }).catch(() => {});
 }
 
 async function run(l) {
-  if (!l || !allowed) return;
+  if (!l || !allowed || busy) return;
+  if (l.why) return; // the row itself says why
   if (l.kind === 'hint') {
     // The bang goes into the field; the words come next.
     $('q').value = `!${l.bang} `;
@@ -150,24 +184,26 @@ async function run(l) {
     if (d.page) {
       const [name, inner] = d.page.split('#');
       await openUrl(chrome.runtime.getURL(`ui/${PAGE_FILE[name] || name}.html`) + (inner ? '#' + inner : ''));
-    } else if (d.url) await openUrl(d.url);
+    } else if (d.file) await openUrl(chrome.runtime.getURL(d.file));
+    else if (d.on || d.message || d.session) { if (!(await ask(d))) return; }
+    else if (d.url) await openUrl(d.url);
+    else if (d.window) await chrome.windows.create({});
     else if (d.private) await chrome.windows.create({ incognito: true });
     else if (d.sidePanel) {
       // Opened from this keypress (a side panel needs a person's action), in the window below.
       if (under) await chrome.sidePanel.open({ windowId: under }).catch(() => {});
     }
     else if (d.set) await chrome.storage.local.set(d.set);
-    else if (d.message) await send({ ...d.message, windowId: under });
     else if (d.container) {
       const [front] = under ? await chrome.tabs.query({ active: true, windowId: under }) : [];
       if (front && front.groupId !== -1) await send({ type: 'space-container', groupId: front.groupId });
     }
-    if (under && !d.private && !overlay) await chrome.windows.update(under, { focused: true }).catch(() => {});
+    if (under && !d.private && !d.window && !d.on && !d.session && !d.tab && !overlay) await chrome.windows.update(under, { focused: true }).catch(() => {});
   }
   close();
 }
 
-$('q').addEventListener('input', () => { at = 0; draw(); });
+$('q').addEventListener('input', () => { at = 0; say(''); draw(); });
 $('q').addEventListener('keydown', (e) => {
   const rows = lines.length;
   if (e.key === 'ArrowDown') { at = Math.min(at + 1, rows - 1); mark(); e.preventDefault(); }
@@ -195,6 +231,10 @@ let allowed = !framedBySite;
   const all = await chrome.tabs.query({});
   const me = chrome.runtime.getURL('ui/commandbar.html');
   tabs = all.filter((t) => !(t.url || '').startsWith(me)).map((t) => ({ id: t.id, windowId: t.windowId, title: t.title, url: t.url }));
+  draw();
+  // What this page can do: names and greyed rows settle once it is known.
+  ctx = await send({ type: 'bar-context', windowId: under });
+  if (ctx?.ok === false) ctx = null;
   draw();
 })();
 if (allowed) draw();

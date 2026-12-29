@@ -1,6 +1,7 @@
 // The toolbar popup: find a tab and go to it, one button to give memory back,
 // the switches for the site in front of you, and the way into the full pages.
 // It reads once when opened and after each action; nothing runs on a timer.
+import { autoName } from './commandbar.js';
 import { missedLine } from './macro.js';
 import { DEFAULTS, describeTemp } from './rules.js';
 import { $, send, el, openPage } from './ui/page.js';
@@ -110,7 +111,7 @@ async function showSite() {
   host = /^https?:/.test(url) ? cleanHost(url) : '';
   $('site').hidden = !host;
   showView('menu'); // always opens on Menu (owner, Nov 15 2026); This site is one click away
-  $('securityLink').textContent = host ? `Security for ${host}` : 'Security';
+  $('securityLink').textContent = host ? `Security for ${host}` : 'Security check-up';
   if (!host) return;
   $('siteHost').textContent = host;
   const chip = secureChip(url);
@@ -244,7 +245,7 @@ $('actShot').addEventListener('click', async () => {
     siteSay(`No screenshot: ${String(e?.message ?? e)}`);
   }
 });
-for (const [id, text, done] of [['actCopy', () => current.url, 'Address copied.'], ['actMd', () => markdownLink(current.title, current.url), 'Copied as a Markdown link.']]) {
+for (const [id, text, done] of [['actCopy', () => current.url, 'Address copied.'], ['actMd', () => markdownLink(current.title, current.url), 'Copied as Markdown link.']]) {
   $(id).addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(text());
@@ -292,6 +293,7 @@ const say = (text) => { $('menuSaid').textContent = text; };
 const browserTool = (tool) => { send({ type: 'native', request: { type: 'browser-tool', tool, after: 300 } }); };
 const keysOnly = (keys) => () => { say(`Press ${keys} on the page.`); return 'stay'; };
 const GO = {
+  commandbar: () => { send({ type: 'commandbar-open', windowId: current?.windowId }); },
   tab: () => chrome.tabs.create({}),
   window: () => chrome.windows.create({}),
   // A window in a session of its own (owner, Nov 15 2026: a normal new window shares every
@@ -348,7 +350,7 @@ const GO = {
   },
   markdown: async () => {
     await navigator.clipboard.writeText(markdownLink(current?.title, current?.url));
-    say('Copied as a Markdown link.');
+    say('Copied as Markdown link.');
     return 'stay';
   },
   // The page's main video, a player in a frame too (Dailymotion): the same sheet as a right-click.
@@ -376,6 +378,18 @@ const GO = {
   },
   phone: () => openPage('ui/phone.html'),
   watching: () => openPage('ui/watching.html'),
+  watch: async () => {
+    if (!web()) throw new Error('Only web pages can be watched.');
+    say('Reading the page once, to compare with later…');
+    const r = await send({ type: 'bar-do', what: 'watch', windowId: current.windowId });
+    if (!r || r.ok === false) throw new Error(r?.error || 'This page could not be watched.');
+    say(r.said);
+    return 'stay';
+  },
+  shot: async () => {
+    const r = await send({ type: 'bar-do', what: 'screenshot-start', windowId: current?.windowId });
+    if (!r || r.ok === false) throw new Error(r?.error || 'No screenshot of this page.');
+  },
   security: () => openPage('ui/security.html'),
   ours: () => openPage('ui/settings.html'),
   about: () => chrome.tabs.create({ url: 'chrome://settings/help' }),
@@ -386,6 +400,7 @@ const GO = {
   },
 };
 const ICON = {
+  commandbar: 'M8.5 3a5.500 5.500 0 1 1 0 11 5.500 5.500 0 0 1 0-11zM13 13l4 4',
   lyrics: 'M7.5 15.5V5l9-1.7v10.5M7.5 15.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM16.5 13.8a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM7.5 8l9-1.7',
   tab: 'M3 6.5A2.5 2.5 0 0 1 5.5 4h9A2.5 2.5 0 0 1 17 6.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 13.5zM10 7.5v5M7.5 10h5',
   window: 'M3 6.5A2.5 2.5 0 0 1 5.5 4h9A2.5 2.5 0 0 1 17 6.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 13.5zM3 8h14',
@@ -417,11 +432,12 @@ const ICON = {
 };
 // A row: [go, label, keys, icon?]. A flyout: { label, icon, sub: [rows] } (sub may be a function, read when it opens).
 const MENU = [
+  // The door to everything (the command bar): each feature is there by name, and says when a page cannot do it.
+  ['commandbar', 'Search actions and tabs…', 'Alt+K'],
+  null,
   ['tab', 'New tab', 'Ctrl+T'], ['window', 'New window', 'Ctrl+N'], ['isolated', 'New session window', ''], ['forked', 'Forked session window', ''], ['private', 'New private window', 'Ctrl+Shift+N'], ['tor', 'New private window with Tor', 'Alt+Shift+N'],
   // Sessions replace Brave's profiles (owner, Nov 15 2026): each its own sign-ins, forked or cloned.
   { label: 'Sessions', icon: 'profiles', sub: sessionsSub },
-  null,
-  ['sidebar', 'Sidebar settings', ''],
   null,
   { label: 'Passwords and autofill', icon: 'passwords', sub: [['passwords', 'Passwords', ''], ['payments', 'Payment methods', ''], ['addresses', 'Addresses and more', '']] },
   { label: 'History', icon: 'history', sub: recentSub },
@@ -429,7 +445,7 @@ const MENU = [
   ['downloads', 'Downloads', 'Ctrl+J'],
   ['phone', 'Send to phone', ''],
   // Record and replay (owner, Dec 18 2026): record on the page in front, keep, replay or schedule.
-  { label: 'Macros', icon: 'macro', sub: [['record', 'Record steps on this page', ''], ['macros', 'Saved macros', ''], ['watching', 'Watched pages', '']] },
+  { label: 'Macros', icon: 'macro', sub: [['record', 'Record steps on this page', ''], ['macros', 'Saved macros', ''], null, ['watch', 'Watch this page for changes', ''], ['watching', 'Watched pages', '']] },
   { label: 'Extensions', icon: 'extensions', sub: [['extensions', 'Manage extensions', ''], ['store', 'Chrome Web Store', '']] },
   ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'],
   null,
@@ -437,21 +453,15 @@ const MENU = [
   null,
   ['print', 'Print', 'Ctrl+P'],
   { label: 'Find and edit', icon: 'find', sub: [['find', 'Find…', 'Ctrl+F'], null, ['cut', 'Cut', 'Ctrl+X'], ['copy', 'Copy', 'Ctrl+C'], ['paste', 'Paste', 'Ctrl+V']] },
-  { label: 'Save and share', icon: 'share', sub: [['save', 'Save page as…', 'Ctrl+S'], ['link', 'Copy link', ''], ['markdown', 'Copy as a Markdown link', ''], null, ['video', 'Download video…', '']] },
-  { label: 'More tools', icon: 'tools', sub: [['dashboard', 'Tabs and memory', ''], ['taskmanager', 'Task manager', 'Shift+Esc'], ['pentest', 'Pentest', ''], ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'], ['extensions', 'Extensions', ''], null, ['devtools', 'Developer tools', 'Ctrl+Shift+I'], ['inspect', 'Inspect an element', 'Ctrl+Shift+C'], ['console', 'JavaScript console', 'Ctrl+Shift+J']] },
+  { label: 'Save and share', icon: 'share', sub: [['save', 'Save page as…', 'Ctrl+S'], ['link', 'Copy link', ''], ['markdown', 'Copy as Markdown link', ''], null, ['shot', 'Screenshot', ''], ['video', 'Download video…', '']] },
+  { label: 'More tools', icon: 'tools', sub: [['dashboard', 'Tabs and memory', ''], ['taskmanager', 'Task manager', 'Shift+Esc'], ['pentest', 'Pentest', ''], ['clear', 'Delete browsing data', 'Ctrl+Shift+Del'], ['extensions', 'Manage extensions', ''], ['sidebar', 'Sidebar settings', ''], null, ['devtools', 'Developer tools', 'Ctrl+Shift+I'], ['inspect', 'Inspect an element', 'Ctrl+Shift+C'], ['console', 'JavaScript console', 'Ctrl+Shift+J']] },
   null,
-  { label: 'Gamblium', icon: 'ours', sub: [['dashboard', 'Tabs and memory', ''], ['security', 'Security', ''], ['ours', 'Gamblium settings', '']] },
+  { label: 'Gamblium', icon: 'ours', sub: [['dashboard', 'Tabs and memory', ''], ['security', 'Security check-up', ''], ['ours', 'Gamblium settings', '']] },
   { label: 'Help', icon: 'help', sub: [['about', 'About Gamblium', ''], ['shortcuts', 'Keyboard shortcuts', '']] },
-  ['settings', 'Settings', ''],
+  ['settings', "The browser's own settings", ''],
   // Exit closes every window: it asks once, in place.
   ['exit', 'Exit', ''],
 ];
-// A made-up session name: "Window 15 Nov 16.42.07".
-function autoName(word) {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, '0');
-  return `${word} ${d.getDate()} ${d.toLocaleString('en', { month: 'short' })} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
-}
 
 // Sessions' flyout: the page, then each named session (a green dot and its process id while it
 // runs; a click shows it in a window), main ones first with their children under them.
@@ -596,7 +606,7 @@ $('menuRows').replaceChildren(...MENU.map((m) => (m === 'zoom' ? zoomRow : row(m
     if (!res || res.ok === false) { say((res && res.error) || 'No lyrics for this tab.'); return 'stay'; }
   }, lyricsOn ? 'Close the lyrics' : 'Floating lyrics', 'Alt+L']);
   lyr.querySelector('svg')?.replaceWith(icon(ICON.lyrics));
-  $('menuRows').prepend(lyr, b, el('hr', {}));
+  $('menuRows').querySelector('hr').after(lyr, b, el('hr', {})); // under the search row
 })();
 // A downloaded update: a banner at the very top of the popup as soon as it opens (owner: people
 // must see it); it replaces the line that used to head the Menu.

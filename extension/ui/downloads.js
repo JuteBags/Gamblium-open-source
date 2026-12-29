@@ -359,6 +359,8 @@ if (waiting && downloadAddress(waiting).url) {
   $('url').value = waiting;
   say($('addSaid'), 'bad', "Not started: the VPN or a proxy is on, and a torrent's other computers would see your real address. Switch it off, then add it here.");
 }
+// From the command bar's "Download a link or magnet…": straight to the box.
+if (location.hash === '#add') { $('url').focus(); $('url').scrollIntoView({ block: 'center' }); }
 // A complaint about the address goes as soon as it is being corrected.
 $('url').addEventListener('input', () => say($('addSaid'), '', ''));
 

@@ -40,6 +40,11 @@
   kbd { flex: none; font: 11px/1 var(--font-ui, "Segoe UI", system-ui, sans-serif); color: var(--text-muted, #a3a9b7);
     padding: 4px 6px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--text, #e8eaf0) 14%, transparent); }
   .row:not([aria-selected="true"]) .enter { display: none; }
+  .row[aria-disabled="true"] { cursor: default; }
+  .row[aria-disabled="true"] .t b, .row[aria-disabled="true"] .ic { color: var(--text-muted, #a3a9b7); }
+  .row[aria-disabled="true"][aria-selected="true"] { background: color-mix(in srgb, var(--text, #e8eaf0) 7%, transparent); }
+  .said { flex: none; margin: 0; padding: 10px 20px 14px; font-size: 13px; color: var(--text-muted, #a3a9b7); }
+  .said.bad { color: var(--bad, #ff9a8f); }
   .empty { padding: 18px 12px; color: var(--text-muted, #a3a9b7); }
 
 </style>
@@ -52,6 +57,7 @@
     <span id="bangtag" class="bangtag" hidden></span>
   </label>
   <ul id="list" role="listbox" aria-label="Results"></ul>
+  <p id="said" class="said" role="status" hidden></p>
 </div>
 <script type="module" src="commandbar.js"></script>
 </body>

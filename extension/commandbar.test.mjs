@@ -33,3 +33,44 @@ test('what counts as an address', () => {
   assert.equal(fit('dl', 'Downloads files'), 0);
   assert.ok(fit('down', 'Downloads') > fit('load', 'Downloads'));
 });
+
+// Every feature can be found (Dec 29 2026): what a person would type -> what must come first.
+const PHRASES = {
+  'save video': 'video-save', screenshot: 'shot', 'read text from image': 'image-text', 'send to my phone': 'phone', record: 'record',
+  'watch for changes': 'watch-page', 'stay awake': 'awake-tab', tor: 'tor', 'new session': 'isolated', fork: 'forked', pentest: 'pentest',
+  'merge pdf': 'pdf', focus: 'focus', volume: 'mute', 'clean link': 'clean-link', markdown: 'markdown', 'closed group': 'reopen-group',
+  magnet: 'add-download', memory: 'tabs', downloads: 'downloads', settings: 'settings', shortcuts: 'shortcuts', import: 'bring',
+  'delete history': 'clear', agent: 'sessions',
+};
+const page = { web: true, video: true, sound: true, space: false, closedGroups: [], macros: [] };
+
+test('25 plain phrases each find their action first, on a page and before the page is known', () => {
+  for (const [phrase, id] of Object.entries(PHRASES))
+    for (const ctx of [null, page]) assert.equal(suggest(phrase, [], 9, ctx)[0].id, id, phrase);
+});
+
+test('an action the page cannot do is listed greyed, with the reason', () => {
+  const first = (q, ctx) => suggest(q, [], 9, ctx)[0];
+  assert.equal(first('save video', { ...page, video: false }).why, 'No video on this page');
+  assert.equal(first('save video', { ...page, video: undefined }).why, ''); // not known: never greyed by a guess
+  assert.equal(first('save video', page).why, '');
+  assert.equal(first('screenshot', { web: false }).why, "Not on the browser's own pages");
+  assert.equal(first('screenshot', { web: false, ours: true }).why, '');
+  assert.equal(first('record', { web: false, ours: true, newTab: true }).why, '');
+  assert.equal(first('closed group', page).why, 'No group was closed lately');
+  // With nothing typed only what works here shows.
+  assert.ok(suggest('', [], 9, { web: false }).every((l) => !l.why));
+  assert.equal(suggest('', [], 9, page)[0].id, 'shot');
+});
+
+test('names follow the state; closed groups, macros and a pasted magnet link get their own lines', () => {
+  const ctx = { ...page, awakeTab: true, split: true, closedGroups: [{ id: 'g1', title: 'Work', tabs: 4 }], macros: [{ id: 'm1', name: 'Weekly report' }] };
+  assert.equal(suggest('stay awake', [], 9, ctx)[0].title, 'Let this tab rest');
+  assert.ok(suggest('leave split', [], 9, ctx).some((l) => l.id === 'unsplit'));
+  assert.ok(!suggest('leave split', [], 9, page).some((l) => l.id === 'unsplit'));
+  const g = suggest('reopen', [], 9, ctx)[0];
+  assert.deepEqual([g.title, g.note, g.do.message.id], ['Reopen a closed group: Work', '4 tabs', 'g1']);
+  assert.equal(suggest('weekly', [], 9, ctx)[0].do.message.id, 'm1');
+  const m = suggest('magnet:?xt=urn:btih:abc', tabs);
+  assert.deepEqual([m.length, m[0].do.on, m[0].do.url], [1, 'torrent', 'magnet:?xt=urn:btih:abc']);
+});
