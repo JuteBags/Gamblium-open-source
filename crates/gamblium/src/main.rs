@@ -2270,3 +2270,34 @@ mod out_tests {
         std::fs::remove_file(&f).unwrap();
     }
 }
+
+#[cfg(test)]
+mod scope_gate_tests {
+    use super::authorised;
+    use super::scan::parse_scope;
+
+    // The scope gate must fail CLOSED: with no scope (a missing, empty or all-junk scope file parses
+    // to nothing), only the user's own machine/network is reachable and every public target is
+    // refused; a public target is reachable ONLY when it is explicitly listed. All the probes/sends
+    // (pentest_send, pentest_burst, scan, trace, audit, cve) go through authorised(), so this is the
+    // single default-deny guarantee. (Defensive-review request from Codex, Dec 30 2026.)
+    #[test]
+    fn missing_or_invalid_scope_blocks_public_targets_by_default() {
+        let none = parse_scope(""); // what a missing / empty scope file yields
+        assert!(none.is_empty());
+        assert!(authorised("8.8.8.8", &none).is_err(), "a public IP must be refused with no scope");
+        assert!(authorised("127.0.0.1", &none).is_ok(), "loopback is always allowed");
+        assert!(authorised("192.168.1.10", &none).is_ok(), "a private/own-network address is allowed");
+
+        // An invalid scope file still fails closed. parse_scope is permissive — an unparsable line
+        // becomes an inert Host entry rather than being dropped — but an inert host matches no real
+        // target, so junk never widens scope: a public target is still refused.
+        let junk = parse_scope("# just a comment\n   \nbad/99\nnot a valid line!!\n");
+        assert!(authorised("1.1.1.1", &junk).is_err(), "junk scope lines must not let a public target through");
+
+        // A public target passes ONLY when explicitly in scope.
+        let scoped = parse_scope("8.8.8.8\n*.example.com\n");
+        assert!(authorised("8.8.8.8", &scoped).is_ok());
+        assert!(authorised("1.1.1.1", &scoped).is_err(), "a target not listed stays refused");
+    }
+}
