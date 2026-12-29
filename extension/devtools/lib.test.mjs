@@ -325,3 +325,62 @@ test("the SQLi verdict names every oracle that fired, and stays silent when none
   assert.equal(none.injectable, false);
   assert.match(none.label, /no SQL-injection tell/);
 });
+
+import { xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict } from "./lib.js";
+
+test("the XSS marker is markup-inert, and the probe carries the break-outs", () => {
+  const m = xssMarker("1");
+  assert.ok(/^[a-z0-9]+$/i.test(m), "marker must be letters/digits only");
+  assert.equal(xssProbeValue(m), `${m}"'<${m}>`);
+  assert.notEqual(xssMarker("a"), xssMarker("b"));
+});
+
+test("reflected XSS: unescaped reflection is dangerous, escaped is safe", () => {
+  const m = "gx1z";
+  // Lab /xss/reflect echoes the parameter straight into the HTML body.
+  const hot = xssFinding(`<p>Results for ${m}"'<${m}></p>`, m);
+  assert.ok(hot.reflected && hot.dangerous);
+  assert.equal(hot.context, "html");
+  assert.ok(hot.broke.includes("tag") && hot.broke.includes("double-quote"));
+  // A well-behaved app HTML-encodes the same input.
+  const safe = xssFinding(`<p>Results for ${m}&#34;&#39;&lt;${m}&gt;</p>`, m);
+  assert.ok(safe.reflected && !safe.dangerous);
+  assert.deepEqual(safe.broke, []);
+  // Not reflected at all.
+  assert.equal(xssFinding("<p>nothing here</p>", m).reflected, false);
+});
+
+test("reflected XSS: attribute and script contexts are classified, break-out needs the right quote", () => {
+  const m = "gx2z";
+  const attr = xssFinding(`<input value="${m}"'<${m}>">`, m);
+  assert.equal(attr.context, "attr-double");
+  assert.ok(attr.dangerous, "a raw double-quote breaks out of a double-quoted attribute");
+  const js = xssFinding(`<script>var q="${m}"'<${m}>";</script>`, m);
+  assert.equal(js.context, "js");
+  assert.ok(js.dangerous);
+  // Encoded inside an attribute: the quote is neutralised, so not dangerous.
+  const attrSafe = xssFinding(`<input value="${m}&#34;&#39;&lt;${m}&gt;">`, m);
+  assert.equal(attrSafe.dangerous, false);
+});
+
+test("DOM XSS: a source→sink script is flagged, a clean script is not", () => {
+  // Lab /xss/dom: innerHTML = decodeURIComponent(location.hash.slice(1)).
+  const hits = domXssSinks(`<script>el.innerHTML = decodeURIComponent(location.hash.slice(1));</script>`);
+  assert.equal(hits.length, 1);
+  assert.match(hits[0].source, /location\.hash/);
+  assert.match(hits[0].sink, /innerHTML/);
+  // A source with no sink, and a sink with no source: neither flags.
+  assert.equal(domXssSinks(`<script>const x = location.hash; log(x);</script>`).length, 0);
+  assert.equal(domXssSinks(`<script>el.innerHTML = "<b>safe</b>";</script>`).length, 0);
+});
+
+test("the XSS verdict names each positive check and stays silent otherwise", () => {
+  const v = xssVerdict({
+    reflected: { dangerous: true, context: "html", broke: ["tag", "double-quote"] },
+    dom: [{ source: "location.hash", sink: ".innerHTML=" }],
+  });
+  assert.ok(v.vulnerable);
+  assert.match(v.label, /reflected \(html context/);
+  assert.match(v.label, /DOM tell/);
+  assert.equal(xssVerdict({ reflected: { dangerous: false }, dom: [] }).vulnerable, false);
+});
