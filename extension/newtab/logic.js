@@ -87,10 +87,9 @@ export function statusLine(status) {
 export const WIDGETS = [
   { id: 'clock', label: 'Greeting and clock', hint: 'The time, the date and a hello.', on: true },
   { id: 'pins', label: 'Quick access', hint: 'Sites you pinned, in your order.', on: true },
-  // The default cards, first to third (owner, Nov 16 2026): Recently closed, Right now, Recent sessions.
-  { id: 'closed', label: 'Recently closed', hint: 'Tabs and windows you can bring back.', on: true },
-  { id: 'status', label: 'Right now', hint: 'Tabs open, tabs asleep, memory in use.', on: true },
-  { id: 'browsers', label: 'Recent sessions', hint: 'Personal, Work and your other sessions: go to one, or start it.', on: true },
+  { id: 'status', label: 'Right now', hint: 'One line: your tabs, what they are doing, and the memory free.', on: true },
+  { id: 'closed', label: 'Pick up where you left off', hint: 'Tabs, windows and groups you closed, and your other sessions.', on: true },
+  { id: 'browsers', label: 'Recent sessions', hint: 'Your sessions in a card of their own: go to one, or start it.', on: false },
   { id: 'top', label: 'Most visited', hint: 'What you open most, from this browser.', on: false },
   { id: 'sessions', label: 'Saved tabs', hint: 'Tabs you saved to open again later.', on: false },
   { id: 'downloads', label: 'Downloads', hint: 'The last few files.', on: false },
@@ -103,8 +102,10 @@ export const WIDGETS = [
   { id: 'calendar', label: 'Calendar', hint: 'This month, with today marked.', on: false },
   { id: 'zones', label: 'World clocks', hint: 'The time in places you choose.', on: false },
 ];
-/** The cards of the deck: every part except the greeting and quick access, which have their own place. */
-export const CARDS = WIDGETS.map((w) => w.id).filter((id) => id !== 'clock' && id !== 'pins');
+/** The cards of the deck: every part except the greeting, quick access and the line of Right now, which have their own place. */
+export const CARDS = WIDGETS.map((w) => w.id).filter((id) => !['clock', 'pins', 'status'].includes(id));
+/** Cards that are only a list: with nothing in them they are not drawn (first.js has the same ids). */
+export const LISTS = ['closed', 'top', 'sessions', 'downloads', 'playing', 'recent', 'marks'];
 export const MAX_W = 3; // a card is 1, 2 or 3 columns wide (3 = the whole row)
 export const MAX_H = 2; // and 1 or 2 rows tall
 
@@ -113,9 +114,10 @@ export const MAX_H = 2; // and 1 or 2 rows tall
  * `pack` (on unless switched off): a card slides up into a gap left beside a bigger one.
  * Unknown cards are dropped, missing ones go to the end in their usual order, sizes are kept in range.
  */
-/** The layout a new page starts with (owner, Nov 16 2026): Recently closed, Right now, Recent
- *  sessions; then Notes, two columns wide, and To do. */
-export const DEFAULT_LAYOUT = { order: ['closed', 'status', 'browsers', 'notes', 'todo'], size: { notes: { w: 2, h: 1 } }, pack: true };
+/** The layout a new page starts with: one row of what you left, your notes and your list. */
+export const DEFAULT_LAYOUT = { order: ['closed', 'notes', 'todo'], size: {}, pack: true };
+/** The one before it (Nov 16 to Dec 30 2026), to tell a page nobody arranged from one somebody did. */
+const LAYOUT_BEFORE = { order: ['closed', 'browsers', 'notes', 'todo'], size: { notes: { w: 2, h: 1 } }, pack: true };
 
 export function readLayout(raw) {
   const r = raw && typeof raw === 'object' ? raw : DEFAULT_LAYOUT;
@@ -234,12 +236,20 @@ export function readPrefs(raw) {
   }
   // Saved tab sets are off (owner, Nov 16 2026: a session keeps its tabs already).
   if (!r.noTabSets) widgets.sessions = false;
+  // Once (Dec 30 2026): sessions moved into "Pick up where you left off". Someone who had only one
+  // of the two cards keeps exactly that one. The mark is kept inside `widgets`, because a session takes
+  // that whole key from global memory: beside it, old choices would arrive under a mark already set.
+  if (r.widgets?.pickUp !== true && widgets.closed && widgets.browsers) widgets.browsers = false;
+  widgets.pickUp = true;
+  // Cards somebody placed or resized stay as they are; only the untouched old default becomes the new one.
+  let layout = readLayout(r.layout);
+  if (JSON.stringify(layout) === JSON.stringify(readLayout(LAYOUT_BEFORE))) layout = readLayout(null);
   return {
     pins,
     widgets,
     sessionDeck: true,
     noTabSets: true,
-    layout: readLayout(r.layout),
+    layout,
     backdrop: BACKDROPS.includes(r.backdrop) ? r.backdrop : 'moon',
     name: String(r.name ?? '').trim().slice(0, 30),
     notes: String(r.notes ?? '').slice(0, 4000),
@@ -293,6 +303,30 @@ export function openTabFor(pin, tabs) {
 export function greeting(hour, name = '') {
   const part = hour < 5 ? 'Still up' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   return name ? `${part}, ${name}` : part;
+}
+
+/**
+ * What "Pick up where you left off" lists, newest first, at most `max`. closed and sessions:
+ * [{ at, id?, open? }]. Sessions get two places, more when little was closed, so neither pushes
+ * the other out; one open now comes first. A session both lists hold is taken once.
+ */
+export function pickUp(closed, sessions, max) {
+  const had = new Set(closed.map((c) => c.id).filter(Boolean));
+  const others = sessions.filter((s) => !had.has(s.id)).sort((a, b) => (b.open === true) - (a.open === true) || b.at - a.at);
+  const tabs = [...closed].sort((a, b) => b.at - a.at);
+  const forTabs = Math.max(max - Math.min(2, others.length), 0);
+  const kept = tabs.slice(0, forTabs);
+  return [...kept, ...others.slice(0, max - kept.length)].sort((a, b) => (b.open === true) - (a.open === true) || b.at - a.at);
+}
+
+/** Right now, in words: { tabs, states, awake, frozen, asleep }, or null when no web page is open. */
+export function nowLine(status) {
+  if (typeof status?.total !== 'number' || status.total < 1) return null;
+  const asleep = Math.min(status.total, status.reasons?.['already asleep'] ?? 0);
+  const frozen = Math.min(status.total - asleep, typeof status.frozen === 'number' ? status.frozen : 0);
+  const awake = status.total - asleep - frozen;
+  const states = [[awake, 'awake'], [frozen, 'frozen'], [asleep, 'asleep']].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(' · ');
+  return { tabs: `${status.total} tab${status.total === 1 ? '' : 's'}`, states, awake, frozen, asleep };
 }
 
 /** "just now", "12 min ago", "3 h ago", "2 days ago". */

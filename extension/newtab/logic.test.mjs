@@ -59,8 +59,9 @@ test('readPrefs fills in defaults and drops what is wrong', () => {
   assert.equal(p.pins.length, 1);
   assert.equal(p.widgets.notes, true);
   assert.equal(p.widgets.clock, true);
-  // Recent sessions first; saved tab sets and Most visited off (owner, Nov 16 2026).
-  assert.equal(p.widgets.browsers, true);
+  // Sessions are in "Pick up where you left off"; saved tabs and Most visited off.
+  assert.equal(p.widgets.closed, true);
+  assert.equal(p.widgets.browsers, false);
   assert.equal(p.widgets.sessions, false);
   assert.equal(p.widgets.top, false);
   // Once moved over, a person's own choice stays.
@@ -206,11 +207,11 @@ test('starter sites become pins and come off again', () => {
 
 test('the card layout: every card once, sizes in range, rubbish dropped', async () => {
   const { readLayout, CARDS, cardSize, readPrefs } = await import('./logic.js');
-  // A new page: Recently closed, Right now, Recent sessions, Notes (two wide), To do, then the rest.
+  // A new page: Pick up where you left off, Notes, To do, then the rest.
   const plain = readLayout(null);
-  assert.deepEqual(plain.order.slice(0, 5), ['closed', 'status', 'browsers', 'notes', 'todo']);
+  assert.deepEqual(plain.order.slice(0, 5), ['closed', 'notes', 'todo', 'browsers', 'top']);
   assert.equal(plain.order.length, CARDS.length);
-  assert.deepEqual(plain.size, { notes: { w: 2, h: 1 } });
+  assert.deepEqual(plain.size, {});
   assert.equal(plain.pack, true);
   assert.equal(readLayout({ pack: false }).pack, false);
   assert.equal(readLayout({ pack: 0 }).pack, true); // only a plain "off" switches it off
@@ -222,22 +223,22 @@ test('the card layout: every card once, sizes in range, rubbish dropped', async 
   assert.deepEqual(cardSize(l, 'top'), { w: 3, h: 2 });
   assert.deepEqual(cardSize(l, 'notes'), { w: 1, h: 1 });
   assert.deepEqual(readPrefs({}).layout, plain);
-  assert.deepEqual(readPrefs({ layout: { order: ['status'] } }).layout.order[0], 'status');
+  assert.deepEqual(readPrefs({ layout: { order: ['zones'] } }).layout.order[0], 'zones');
 });
 
 test('moving a card: before another, to the end, and one step among the shown cards', async () => {
   const { readLayout, moveCard, nudgeCard } = await import('./logic.js');
-  const l = readLayout({ order: ['top', 'closed', 'status', 'notes'] });
-  assert.deepEqual(moveCard(l, 'status', 'top').order.slice(0, 4), ['status', 'top', 'closed', 'notes']);
+  const l = readLayout({ order: ['top', 'closed', 'downloads', 'notes'] });
+  assert.deepEqual(moveCard(l, 'downloads', 'top').order.slice(0, 4), ['downloads', 'top', 'closed', 'notes']);
   assert.equal(moveCard(l, 'top', null).order.at(-1), 'top');
   assert.equal(moveCard(l, 'top', 'top'), l);
   assert.equal(moveCard(l, 'nope', 'top'), l);
   assert.equal(moveCard(l, 'top', 'nope'), l);
-  const shown = ['top', 'status', 'notes']; // "closed" is switched off: a step jumps over it
-  assert.deepEqual(nudgeCard(l, 'top', 1, shown).order.slice(0, 4), ['closed', 'status', 'top', 'notes']);
-  assert.deepEqual(nudgeCard(l, 'notes', -1, shown).order.slice(0, 4), ['top', 'closed', 'notes', 'status']);
+  const shown = ['top', 'downloads', 'notes']; // "closed" is switched off: a step jumps over it
+  assert.deepEqual(nudgeCard(l, 'top', 1, shown).order.slice(0, 4), ['closed', 'downloads', 'top', 'notes']);
+  assert.deepEqual(nudgeCard(l, 'notes', -1, shown).order.slice(0, 4), ['top', 'closed', 'notes', 'downloads']);
   assert.equal(nudgeCard(l, 'top', -1, shown), l);
-  assert.equal(nudgeCard(l, 'notes', 1, shown).order.indexOf('notes') > l.order.indexOf('status'), true);
+  assert.equal(nudgeCard(l, 'notes', 1, shown).order.indexOf('notes') > l.order.indexOf('downloads'), true);
 });
 
 test('resizing a card: kept in range, 1 x 1 is forgotten, the corner snaps to columns and rows', async () => {
@@ -256,4 +257,59 @@ test('resizing a card: kept in range, 1 x 1 is forgotten, the corner snaps to co
   assert.deepEqual(snapSize(-50, -50, grid), { w: 1, h: 1 });
   assert.deepEqual(snapSize(2000, 100, { ...grid, cols: 2 }), { w: 2, h: 1 });
   assert.deepEqual([rowsFor(1), rowsFor(2)], [5, 11]);
+});
+
+import { pickUp, nowLine, LISTS, DEFAULT_LAYOUT, readLayout } from './logic.js';
+import { readFileSync } from 'node:fs';
+
+test('the move to "Pick up where you left off" keeps what a person chose', () => {
+  const before = { sessionDeck: true, noTabSets: true };
+  const w = (closed, browsers) => { const p = readPrefs({ ...before, widgets: { closed, browsers } }).widgets; return [p.closed, p.browsers]; };
+  assert.deepEqual(w(true, true), [true, false]); // both cards: one list now
+  assert.deepEqual(w(true, false), [true, false]);
+  assert.deepEqual(w(false, true), [false, true]); // only sessions: still only sessions
+  assert.deepEqual(w(false, false), [false, false]);
+  // Once: the sessions card switched on again later stays on, also after it was stored and read.
+  const mine = readPrefs(before);
+  const again = readPrefs(JSON.parse(JSON.stringify({ ...mine, widgets: { ...mine.widgets, browsers: true } })));
+  assert.equal(again.widgets.browsers, true);
+  // Old choices from global memory laid over a page already moved (background.js followGlobal) move too.
+  assert.equal(readPrefs({ ...mine, widgets: { closed: true, browsers: true } }).widgets.browsers, false);
+  // Right now hidden stays hidden.
+  assert.equal(readPrefs({ ...before, widgets: { status: false } }).widgets.status, false);
+});
+
+test('only a layout nobody arranged gets the new one', () => {
+  const stored = (order, size = { notes: { w: 2, h: 1 } }, pack = true) => readPrefs({ layout: { order, size, pack } }).layout;
+  const old = ['closed', 'status', 'browsers', 'notes', 'todo', 'top', 'sessions', 'downloads', 'playing', 'heavy', 'recent', 'marks', 'calendar', 'zones'];
+  assert.deepEqual(stored(old), readLayout(DEFAULT_LAYOUT));
+  const moved = stored(['todo', ...old.filter((x) => x !== 'todo')]);
+  assert.equal(moved.order[0], 'todo');
+  assert.deepEqual(moved.size, { notes: { w: 2, h: 1 } });
+  assert.deepEqual(stored(old, { notes: { w: 3, h: 2 } }).size, { notes: { w: 3, h: 2 } });
+  assert.equal(stored(old, undefined, false).pack, false);
+});
+
+test('pickUp: sessions and closed tabs share the list, neither pushes the other out', () => {
+  const tabs = [5, 9, 7, 3, 1, 8].map((at) => ({ at }));
+  const got = pickUp(tabs, [{ id: 'a', at: 6 }, { id: 'b', at: 2 }, { id: 'c', at: 4, open: true }], 5);
+  assert.deepEqual(got.map((x) => x.id ?? x.at), ['c', 9, 8, 7, 'a']);
+  assert.equal(pickUp([], [{ id: 'a', at: 1 }, { id: 'b', at: 2 }, { id: 'c', at: 3 }], 5).length, 3);
+  assert.equal(pickUp(tabs, [], 5).length, 5);
+  assert.deepEqual(pickUp([{ at: 4, id: 'a' }], [{ id: 'a', at: 4 }], 5).length, 1); // in both lists: once
+});
+
+test('nowLine: counts add up, and nothing is said with no page open', () => {
+  assert.equal(nowLine({ total: 0 }), null);
+  assert.equal(nowLine(undefined), null);
+  assert.equal(nowLine({ total: 31, frozen: 19, reasons: { 'already asleep': 6 } }).states, '6 awake · 19 frozen · 6 asleep');
+  assert.equal(nowLine({ total: 1, frozen: 0, reasons: {} }).states, '1 awake');
+  const n = nowLine({ total: 3, frozen: 3, reasons: { 'already asleep': 2 } });
+  assert.equal(n.awake + n.frozen + n.asleep, 3);
+});
+
+test('the lists not drawn when empty are the same in the page, its styles and its first script', () => {
+  const read = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+  for (const id of LISTS) assert.ok(read('./newtab.css').includes(`[data-empty~="${id}"] [data-widget="${id}"]`), id);
+  assert.deepEqual(JSON.parse(/: (\[[^\]]*\])\)\.join/.exec(read('./first.js'))[1].replaceAll("'", '"')), LISTS);
 });
