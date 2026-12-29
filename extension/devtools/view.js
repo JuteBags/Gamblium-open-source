@@ -365,8 +365,8 @@ function openFuzz(rec) {
     el("label", { className: "row" }, [stopOnHit, el("span", { textContent: " Stop at the first SQL error" })]),
     el("div", { className: "muted", textContent: `The quick fuzz tries ${FUZZ_PAYLOADS.length} safe payloads (quote-breakers, comments, boolean pairs) one at a time — nothing time-based, stacked or destructive. "Deepen" adds the slower oracles: a timed sleep and a UNION column-count sweep.` }),
   );
-  const run = el("button", { className: "primary", textContent: "Run fuzz" });
-  const deepen = el("button", { textContent: "Deepen: time + UNION", title: "Slower SQLi oracles: a timed sleep, and a UNION column-count sweep. Run the quick fuzz first." });
+  const run = el("button", { id: "fuzzRun", className: "primary", textContent: "Run fuzz" });
+  const deepen = el("button", { id: "fuzzDeepen", textContent: "Deepen: time + UNION", title: "Slower SQLi oracles: a timed sleep, and a UNION column-count sweep. Run the quick fuzz first." });
   const out = el("div", { style: "margin-top:10px" });
   const rows = el("div", { className: "fuzz-rows" });
   pane.append(el("div", { className: "row" }, [run, deepen, backBtn(rec)]), out, rows);
