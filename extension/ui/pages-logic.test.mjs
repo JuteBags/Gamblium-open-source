@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  fmtMb, fmtPct, fmtSize, fmtAgo, fmtDelay, clampInt, hostOf, countStates, statesLine, stateShares, tabPill, sortTabs,
+  fmtMb, fmtPct, fmtSize, fmtAgo, fmtDelay, clampInt, hostOf, countStates, countsAsTab, statesLine, stateShares, tabPill, sortTabs,
   meterPct, weightOf, freeLevel, cpuLevel, kindRows, siteLabel, sessionFrom, reasonRows, cleanHost, parseHosts, hostListed, toggleHost, siteScheme, flipSiteScheme, schemeHost, downloadAddress, vpnLook, checkpointName, sessionSize, savedLine,
   restoredLine, exportFileName, downloadView, anyInProgress, ruleFromFields, rulesFromRows, proxyLocked, bridgeLine,
 } from './pages-logic.js';
@@ -39,6 +39,16 @@ test('a typed number is kept inside its limits', () => {
 
 test('tabs are counted by state, from rows or from browser tabs', () => {
   const c = countStates([{ state: 'awake' }, { discarded: true }, { frozen: true }, { frozen: true }]);
+  // Our own pages, the empty new tab and a popped-out video do not count; real pages do.
+  const mixed = countStates([
+    { state: 'awake', url: 'https://a.example/' }, { discarded: true, url: 'https://b.example/' },
+    { state: 'awake', url: 'chrome-extension://abcdefghijklmnopabcdefghijklmnop/ui/dashboard.html' },
+    { state: 'awake', url: 'chrome://newtab/' }, { state: 'awake', url: 'https://c.example/', poppedOut: true },
+    { state: 'awake', url: 'chrome://settings/' },
+  ]);
+  assert.deepEqual([mixed.total, mixed.awake, mixed.asleep], [3, 2, 1]);
+  assert.ok(countsAsTab('https://x.example/') && countsAsTab('chrome://settings/') && countsAsTab(''));
+  assert.ok(!countsAsTab('chrome://newtab/') && !countsAsTab('chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html'));
   assert.deepEqual(c, { total: 4, awake: 1, frozen: 2, asleep: 1 });
   assert.equal(statesLine(c), '4 tabs · 1 awake · 2 frozen · 1 asleep');
   assert.equal(statesLine({ total: 1, awake: 1, frozen: 0, asleep: 0 }), '1 tab · 1 awake');

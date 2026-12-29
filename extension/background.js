@@ -19,7 +19,7 @@ import { lyricsControl, lyricsWatch, ytCaptionLines, ytChapters } from "./lyrics
 import { bangRules, bangTarget, coveredByRules } from "./bangs.js";
 import { linkColours, beforeDarkening } from "./darklinks.js";
 import { CODE_STAMP } from "./code-stamp.js";
-import { siteScheme, flipSiteScheme, schemeHost, markdownLink } from "./ui/pages-logic.js";
+import { siteScheme, flipSiteScheme, schemeHost, markdownLink, countsAsTab } from "./ui/pages-logic.js";
 
 // The browser keeps this extension's background code from a profile's first start and runs that
 // copy ever after: new files, a new version and restarts do not replace it (measured Nov 14 2026;
@@ -723,15 +723,18 @@ async function status() {
   const now = Date.now();
   const reasons = {};
   const ctx = await keepContext(tabs);
-  for (const t of tabs) {
+  // Counts a person sees: real pages only, so the popup, New Tab and Tabs and memory agree
+  // (countsAsTab). Freezing still weighs every tab; only these totals are for showing.
+  const shown = tabs.filter((t) => countsAsTab(t.url));
+  for (const t of shown) {
     const r = (keepReason(t, s, now, ctx) ?? "due to sleep").replace(/hidden only .*/, "hidden, waiting");
     reasons[r] = (reasons[r] || 0) + 1;
   }
   const mb = await availableMb();
   return {
     settings: s,
-    total: tabs.length,
-    frozen: tabs.filter((t) => frozenNow.has(t.id)).length, // frozen by us now (kept in memory, no processor time)
+    total: shown.length,
+    frozen: shown.filter((t) => frozenNow.has(t.id)).length, // frozen by us now (kept in memory, no processor time)
     reasons,
     availableMb: mb === null ? null : Math.round(mb),
     delaySecNow: effectiveDelaySec(s, mb),
