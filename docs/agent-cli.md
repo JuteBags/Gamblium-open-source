@@ -273,6 +273,10 @@ gamblium-cli delete work                 stop it and delete its folder
 - A hidden page is 1280 x 800.
 - Answers are JSON and the exit code is 1 when `ok` is false, as with
   `gamblium ctl`.
+- `gamblium-cli` answers short: what the command was for and what is out of the
+  ordinary, on one line when a program reads it. A field that is missing is
+  empty, false or the usual. `verbose=true` on any command gives all of it.
+  An error is always given whole. `gamblium ctl` always gives everything.
 
 ## Working in a person's own window needs their yes
 

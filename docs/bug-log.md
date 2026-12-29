@@ -152,6 +152,16 @@ Every bug found while reading the whole codebase, old and new code alike.
 | A session could not be reached until its browser was restarted, once the small file with its address was gone; it is put back within 5 s, and is no longer removed after one look | Tested by hand |
 | Git Bash turned `url=/api` into a Windows path | Tested |
 
+## Found with 45 tabs open (Dec 29 2026)
+
+| What was wrong | State |
+| --- | --- |
+| Hidden tabs sometimes stopped being frozen, trimmed and put to sleep for 10 minutes: two of our own checks wanted the same tab at once, and the browser took our own debugger for another program's. In one of three runs 31 of 45 tabs kept running | Tested (`tools/freeze-clash-check.mjs`, which fails on the code before) |
+| Waking a tab could fail for the same reason, when its freeze was still under way; it waits its turn now | Tested (`extension/attachbook.test.mjs`) |
+| Every `gamblium-cli` command read the command line of every program on the computer to find its browser | Tested by timing |
+| `gamblium-cli list` took 2.5 s with 33 sessions: it added up every file of each one (now only with `sizes=true`) and looked at all programs twice per session | Tested by timing |
+| `open` waited 0.3 s after the page was there (0.9 s without `wait=true`) | Tested by timing |
+
 ## Known, left for later
 
 - PDF: new letters in bold Bahnschrift are written in a look-alike (Windows ships it as one variable file, with no separate bold).

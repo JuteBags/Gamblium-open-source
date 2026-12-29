@@ -1,4 +1,5 @@
 import { discardTab } from "./discard.js";
+import { attachBook } from "./attachbook.js";
 import { volumeLevel, volumeInPage } from "./volume.js";
 import { mediaSite, hasSignIn } from "./mediasite.js";
 import { cleanSteps, replaySteps, macroName, macroError, exportSteps, schedulePlan, MACRO_MAX_STEPS } from "./macro.js";
@@ -344,7 +345,7 @@ async function automationActive() {
   let seen = false;
   if (chrome.debugger && chrome.debugger.getTargets) {
     const targets = await chrome.debugger.getTargets().catch(() => []);
-    seen = targets.some((t) => t.attached && t.type === "page" && typeof t.tabId === "number" && !ourAttach.has(t.tabId) && !agentHolds.has(t.tabId));
+    seen = targets.some((t) => t.attached && t.type === "page" && typeof t.tabId === "number" && !ourDebugger.ours(t.tabId) && !agentHolds.has(t.tabId));
   }
   if (seen) {
     await chrome.storage.session.set({ automationAt: now }).catch(() => {});
@@ -353,8 +354,8 @@ async function automationActive() {
   const { automationAt = 0 } = await chrome.storage.session.get({ automationAt: 0 }).catch(() => ({ automationAt: 0 }));
   return now - automationAt < AUTOMATION_HOLD_MS;
 }
-// Tabs our own freezer or wake is attached to at this moment (not another program).
-const ourAttach = new Set();
+// Tabs our own code is attached to at this moment (attachbook.js), not another program.
+let ourDebugger = { ours: () => false };
 // Tabs an agent's rules, trace or video keep attached (agentnet.js). A tab takes one attachment, so
 // whoever wants it for a moment meanwhile works through that one.
 const agentHolds = new Set();
@@ -364,12 +365,12 @@ if (chrome.debugger) {
   const attach = chrome.debugger.attach.bind(chrome.debugger);
   const detach = chrome.debugger.detach.bind(chrome.debugger);
   rawDebugger = { attach, detach };
+  ourDebugger = attachBook({ attach, detach });
   chrome.debugger.attach = (target, version) => {
     if (agentHolds.has(target && target.tabId)) return Promise.resolve();
-    if (target && typeof target.tabId === "number") ourAttach.add(target.tabId);
-    return attach(target, version).catch((e) => { ourAttach.delete(target && target.tabId); throw e; });
+    return ourDebugger.attach(target, version);
   };
-  chrome.debugger.detach = (target) => agentHolds.has(target && target.tabId) ? Promise.resolve(agentNet.returned(target.tabId)) : detach(target).finally(() => ourAttach.delete(target && target.tabId));
+  chrome.debugger.detach = (target) => agentHolds.has(target && target.tabId) ? Promise.resolve(agentNet.returned(target.tabId)) : ourDebugger.detach(target);
 }
 
 async function freezeAllowed(s) {
