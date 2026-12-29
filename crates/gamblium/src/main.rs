@@ -574,7 +574,7 @@ fn main() {
                 if let (Some(browser), Some(profile)) = (rebrand::copy_dir().map(|d| d.join("brave.exe")).filter(|p| p.is_file()), install::profile_dir()) {
                     let _ = launch::spawn_detached(&browser, &[format!("--user-data-dir={}", profile.display()), page]);
                 }
-                println!("not started: the VPN is on, and a torrent would show your real address");
+                println!("not started: Tor is on, and a torrent would show your real address");
                 return;
             }
             // The seeding time the owner chose in Settings is the extension's to

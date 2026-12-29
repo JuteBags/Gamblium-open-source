@@ -1150,16 +1150,16 @@ export function downloadAddress(text) {
 }
 
 /**
- * What the popup's VPN switch shows (Tor). st: the worker's vpn-state answer.
+ * What the popup's Tor switch shows. st: the worker's vpn-state answer.
  * -> { state: 'off' | 'starting' | 'on' | 'error', text, title, renew (show the "new exit" button) }
  */
 export function vpnLook(st) {
   const state = ['on', 'starting', 'error'].includes(st?.state) ? st.state : 'off';
   if (state === 'on') {
     const ip = st.exit?.ip;
-    return { state, text: 'VPN', renew: true, title: `VPN through Tor: on${ip ? `. You appear as ${ip}${st.exit.tor === false ? ' (not seen as Tor!)' : ''}` : ''}. Click to switch off.` };
+    return { state, text: 'Tor', renew: true, title: `Tor: on${ip ? `. You appear as ${ip}${st.exit.tor === false ? ' (not seen as Tor!)' : ''}` : ''}. Click to switch off.` };
   }
-  if (state === 'starting') return { state, text: `${Math.max(0, Math.min(100, Number(st.progress) || 0))}%`, renew: false, title: 'VPN through Tor: connecting… Click to cancel.' };
-  if (state === 'error') return { state, text: 'VPN', renew: false, title: `VPN through Tor did not connect: ${st.error || 'unknown reason'}. Click to try again.` };
-  return { state, text: 'VPN', renew: false, title: 'VPN through Tor: off. Click to switch on (not perfect anonymity: logins and fingerprints still identify you).' };
+  if (state === 'starting') return { state, text: `${Math.max(0, Math.min(100, Number(st.progress) || 0))}%`, renew: false, title: 'Tor: connecting… Click to cancel.' };
+  if (state === 'error') return { state, text: 'Tor', renew: false, title: `Tor did not connect: ${st.error || 'unknown reason'}. Click to try again.` };
+  return { state, text: 'Tor', renew: false, title: 'Tor: off. Click to switch on (routes this session through Tor; not perfect anonymity: logins and fingerprints still identify you).' };
 }
