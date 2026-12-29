@@ -27,6 +27,9 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 # Reading which sites other browsers hold a login for, never the password (bring.rs).
 rusqlite = { version = "0.32", features = ["bundled"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# Last-byte-synced race burst for the Pentest window (race.rs); rustls reuses the version ureq pulls.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Media_Ocr", "Graphics_Imaging", "Storage_Streams", "Foundation", "Foundation_Collections", "Globalization", "Networking_Connectivity", "Networking_NetworkOperators"] }

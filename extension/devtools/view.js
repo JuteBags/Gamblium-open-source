@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -237,16 +237,171 @@ function showScope(rec) {
     state.textContent = "in scope";
     $("resend").disabled = false;
     $("resend").title = "Edit and send this request again";
+    raceFuzzEnabled(rec, true);
   } else if (rec.scope === "out") {
     state.className = "";
     state.replaceChildren(el("span", { className: "oos-banner" }, [el("span", { textContent: `⚠ ${host} is out of scope — resend blocked` }), addToScopeBtn(host)]));
     $("resend").disabled = true;
     $("resend").title = `${host} is not in your test scope`;
+    raceFuzzEnabled(rec, false);
   } else {
     state.className = "muted";
     state.textContent = "checking scope…";
     $("resend").disabled = true;
+    raceFuzzEnabled(rec, false);
   }
+}
+function raceFuzzEnabled(rec, on) {
+  for (const id of ["race", "fuzz"]) {
+    const b = $(id);
+    if (!b) continue;
+    b.disabled = !on;
+    b.title = on ? (id === "race" ? "Fire many identical requests together to find a race" : "Try a small safe payload set against one parameter") : `${hostOf(rec.har.request?.url || "")} is not in your test scope`;
+  }
+}
+
+// ---- Burst / race and guided fuzz (owner, Dec 29 2026) ----------------------
+// Both act on the selected request and only when it is in scope. The helper does the scope check
+// again on every send, so a host that leaves scope between setup and fire is refused there too.
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// The request's headers as the tester would resend them (drop the ones the wire owns).
+function resendHeaders(req) {
+  return (req.headers || []).filter((h) => !String(h.name).startsWith(":") && !/^(host|content-length|connection)$/i.test(h.name)).map((h) => ({ name: h.name, value: h.value }));
+}
+function authBanner(host) {
+  return el("div", { className: "oos-banner", style: "margin:0 0 10px" }, el("span", { textContent: `Authorised targets only — ${host} is in your test scope.` }));
+}
+function backBtn(rec) {
+  const b = el("button", { textContent: "Back" });
+  b.addEventListener("click", () => select(rec.id));
+  return b;
+}
+
+function openRace(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "Burst / race (in-scope target)" }), authBanner(host));
+  pane.append(el("div", { className: "muted", textContent: "Fires N identical requests released together (last-byte sync) to find a check-then-act race — a single-use code redeemed twice, a double-spend." }));
+  const count = el("input", { type: "number", value: "20", min: "1", max: "50", style: "width:80px" });
+  const fire = el("button", { className: "primary", textContent: "Fire burst" });
+  const result = el("div", { style: "margin-top:10px" });
+  pane.append(el("div", { className: "row" }, [el("span", { className: "muted", textContent: "How many:" }), count]), el("div", { className: "row" }, [fire, backBtn(rec)]), result);
+  let armed = false;
+  fire.addEventListener("click", async () => {
+    const n = Math.max(1, Math.min(50, Number(count.value) || 20));
+    if (!armed) {
+      armed = true;
+      fire.className = "danger";
+      fire.textContent = `Confirm: fire ${n} REAL ${req.method || "GET"} requests at ${host}`;
+      result.replaceChildren(el("div", { className: "muted", textContent: (req.method && req.method !== "GET") ? `A burst of a ${req.method} is ${n} real actions on ${host}.` : "" }));
+      setTimeout(() => { if (armed) { armed = false; fire.className = "primary"; fire.textContent = "Fire burst"; } }, 6000);
+      return;
+    }
+    armed = false; fire.className = "primary"; fire.textContent = "Fire burst"; fire.disabled = true;
+    result.replaceChildren(el("div", { className: "muted", textContent: `Firing ${n} together…` }));
+    const r = await send({ type: "pentest-burst", request: { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "", count: n } });
+    fire.disabled = false;
+    if (!r || r.ok === false) { result.replaceChildren(el("div", { className: "finding cookie", textContent: (r && r.error) || "the burst failed" })); return; }
+    renderBurst(result, r);
+  });
+}
+
+function renderBurst(box, r) {
+  const kids = [];
+  if (r.status2xx >= 2) kids.push(el("div", { className: "finding", textContent: `${r.status2xx} of ${r.fired} requests succeeded (2xx). A single-use action accepted more than once is a race condition — the sync beat the check-then-act window.` }));
+  else kids.push(el("div", { className: "muted", textContent: `${r.status2xx} of ${r.sent} answered requests were 2xx. No multiple-success tell this run — try a few more times, or a tighter target.` }));
+  const spread = (r.statusSpread || []).map((s) => `${s.status}×${s.count}`).join("  ·  ");
+  kids.push(el("div", { className: "muted", textContent: `Fired ${r.fired}, ${r.sent} answered  ·  ${spread}  ·  arrivals within ${r.spreadMs} ms` }));
+  const table = el("table", { className: "kv" });
+  table.append(el("tr", {}, [el("th", { textContent: "#" }), el("th", { textContent: "status" }), el("th", { textContent: "ms" }), el("th", { textContent: "bytes" }), el("th", { textContent: "body" })]));
+  (r.results || []).slice(0, 50).forEach((x, i) => {
+    table.append(el("tr", {}, [
+      el("td", { textContent: String(i + 1) }),
+      el("td", {}, el("span", { className: "code " + statusClass(x.status || 0), textContent: x.ok === false ? "—" : String(x.status) })),
+      el("td", { textContent: x.ms != null ? String(x.ms) : "" }),
+      el("td", { textContent: x.bodyLen != null ? fmtSize(x.bodyLen) : "" }),
+      el("td", { textContent: x.ok === false ? (x.error || "failed") : String(x.body || "").replace(/\s+/g, " ").slice(0, 80) }),
+    ]));
+  });
+  kids.push(table);
+  box.replaceChildren(...kids);
+}
+
+function fuzzRow(step, info) {
+  const cls = info.sqlError ? "finding" : info.error ? "muted" : "";
+  const tell = info.error ? info.error : `${info.status}${info.sqlError ? "  · SQL error" : info.bigLen ? `  · ${info.lenDelta > 0 ? "+" : ""}${info.lenDelta} bytes` : ""}`;
+  return el("div", { className: "fuzz-row " + cls }, [el("code", { textContent: step.payload }), el("span", { className: "muted", textContent: `  ${step.kind}  ` }), el("span", { textContent: tell })]);
+}
+
+function openFuzz(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  const targets = fuzzTargets(base);
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "Guided fuzz — one parameter (in-scope target)" }), authBanner(host));
+  if (!targets.length) { pane.append(el("div", { className: "muted", textContent: "No query or form parameter to fuzz here. Pick a request with ?name=… or a urlencoded body." }), backBtn(rec)); return; }
+  const pick = el("select", {}, targets.map((t, i) => el("option", { value: String(i), textContent: t.label })));
+  const rate = el("input", { type: "number", value: "1", min: "1", max: "10", style: "width:70px" });
+  const stopOnHit = el("input", { type: "checkbox" });
+  stopOnHit.checked = true;
+  pane.append(
+    el("div", { className: "row" }, [el("span", { className: "muted", textContent: "Parameter:" }), pick]),
+    el("div", { className: "row" }, [el("span", { className: "muted", textContent: "Requests per second:" }), rate]),
+    el("label", { className: "row" }, [stopOnHit, el("span", { textContent: " Stop at the first SQL error" })]),
+    el("div", { className: "muted", textContent: `Tries ${FUZZ_PAYLOADS.length} safe payloads (quote-breakers, comments, boolean pairs) one at a time. Nothing time-based, stacked or destructive.` }),
+  );
+  const run = el("button", { className: "primary", textContent: "Run fuzz" });
+  const out = el("div", { style: "margin-top:10px" });
+  const rows = el("div", { className: "fuzz-rows" });
+  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out, rows);
+  let armed = false, running = false;
+  run.addEventListener("click", async () => {
+    const loc = targets[Number(pick.value)];
+    if (!armed) {
+      armed = true; run.className = "danger";
+      run.textContent = `Confirm: fuzz ${loc.label} at ${host} — up to ${FUZZ_PAYLOADS.length} real requests`;
+      setTimeout(() => { if (armed) { armed = false; run.className = "primary"; run.textContent = "Run fuzz"; } }, 6000);
+      return;
+    }
+    armed = false; run.className = "primary"; run.textContent = "Run fuzz";
+    if (running) return;
+    running = true; run.disabled = true;
+    rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Baseline…" }));
+    const delay = 1000 / Math.max(1, Math.min(10, Number(rate.value) || 1));
+    const baseRes = await send({ type: "pentest-resend", request: base });
+    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; run.disabled = false; return; }
+    out.replaceChildren(el("div", { className: "muted", textContent: `Baseline ${baseRes.status}, ${fmtSize((baseRes.body || "").length)}. Running…` }));
+    const baseline = { status: baseRes.status, bodyLen: (baseRes.body || "").length };
+    const plan = fuzzPlan(base, loc);
+    let strongHit = null; const byKind = {};
+    for (const step of plan) {
+      let res = await send({ type: "pentest-resend", request: step.req });
+      if (res && (res.status === 429 || res.status === 503)) { await wait(2000); res = await send({ type: "pentest-resend", request: step.req }); }
+      if (!res || res.ok === false) { rows.append(fuzzRow(step, { error: (res && res.error) || "failed" })); await wait(delay); continue; }
+      const f = fuzzFindings(baseline, res);
+      byKind[step.kind] = res;
+      rows.append(fuzzRow(step, { status: res.status, lenDelta: f.lenDelta, sqlError: f.sqlError, bigLen: f.bigLen }));
+      if (f.strong && !strongHit) strongHit = step;
+      if (f.strong && stopOnHit.checked) break;
+      await wait(delay);
+    }
+    const bd = booleanDiff(byKind["bool-true"], byKind["bool-false"]);
+    const verdicts = [];
+    if (strongHit) verdicts.push(el("div", { className: "finding", textContent: `SQL error leaked on ${JSON.stringify(strongHit.payload)} — ${loc.label} reaches a query unescaped. This parameter is injectable.` }));
+    if (bd && bd.differ) verdicts.push(el("div", { className: "finding", textContent: `Boolean tell: ' OR '1'='1 returned ${bd.trueLen} bytes, ' AND '1'='2 returned ${bd.falseLen} — the parameter changes the query's logic.` }));
+    if (!verdicts.length) verdicts.push(el("div", { className: "muted", textContent: "No SQL error or boolean difference this run — not conclusive. Try another parameter or a manual Edit & resend." }));
+    out.replaceChildren(...verdicts);
+    send({ type: "pentest-log", entry: { action: "fuzz", host, count: plan.length } });
+    running = false; run.disabled = false;
+  });
 }
 
 function addToScopeBtn(host) {
@@ -870,6 +1025,8 @@ export function initView(a) {
     $("copyCurl").textContent = "Copied";
     setTimeout(() => ($("copyCurl").textContent = "Copy as curl"), 1200);
   });
+  $("race").addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openRace(rec); });
+  $("fuzz").addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openFuzz(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);

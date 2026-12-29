@@ -217,3 +217,10 @@ textarea { width: 100%; background: var(--surface-raised); color: var(--text); b
 .idlabel { display: flex; align-items: center; gap: 6px; }
 .idlabel .idn { font-family: var(--font-mono); color: var(--accent); font-weight: 700; }
 .idrow input:first-child { min-width: 110px; }
+
+/* Guided fuzz rows: one line per payload, SQL-error rows stand out. */
+.fuzz-rows { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
+.fuzz-row { display: flex; align-items: baseline; gap: 6px; font-size: 12px; padding: 3px 6px; border-radius: 5px; }
+.fuzz-row code { background: var(--nested, #0003); padding: 1px 5px; border-radius: 4px; }
+.fuzz-row.finding { background: color-mix(in srgb, var(--warn, #d08770) 18%, transparent); }
+#race, #fuzz { margin-left: 4px; }

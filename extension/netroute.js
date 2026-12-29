@@ -44,7 +44,7 @@ export const isTorrentAddress = (u) => /^magnet:/i.test(String(u || '')) || /\.t
 
 const DOWNLOADS = new Set(['dl-start', 'dl-resume', 'dl-action', 'media-info', 'media-get']);
 const TOOLS = new Set(['pentest-send', 'audit', 'cve']);
-const DIRECT_ONLY = new Set(['scan', 'trace']);
+const DIRECT_ONLY = new Set(['scan', 'trace', 'pentest-burst']);
 /** Whether this helper request goes to the internet and so needs a route. */
 export function needsRoute(request) {
   const t = request?.type;

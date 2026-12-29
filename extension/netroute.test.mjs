@@ -50,6 +50,18 @@ test('the bypass list is the browser\'s', () => {
   assert.ok(!bypasses('https://acorp.com/', ['*.corp.com']));
   assert.ok(bypasses('https://x.org/', ['https://x.org']));
 });
+test('a race burst uses raw sockets, so a proxy or VPN it cannot follow refuses it off-machine but lets localhost through', () => {
+  // A scoped internet target with the VPN on: raw-socket burst would show the real address, so refused.
+  const off = withRoute({ type: 'pentest-burst', url: 'https://target.example/redeem' }, VPN, true);
+  assert.equal(off.request, undefined);
+  assert.match(off.error, /the VPN/);
+  // The person's own machine is bypassed by the browser anyway, so the burst is allowed direct.
+  assert.equal(withRoute({ type: 'pentest-burst', url: 'http://127.0.0.1:8098/redeem' }, VPN, true).request.proxy, null);
+  // Even a local inspecting proxy: the burst goes straight to the target, past it.
+  const burp = { mode: 'fixed_servers', rules: { singleProxy: { scheme: 'http', host: '127.0.0.1', port: 8080 } } };
+  assert.equal(withRoute({ type: 'pentest-burst', url: 'https://target.example/redeem' }, burp).request.proxy, null);
+  assert.ok(needsRoute({ type: 'pentest-burst', url: 'http://x/y' }));
+});
 test('pausing, removing and listing need no route', () => {
   for (const r of [{ type: 'dl-action', action: 'pause' }, { type: 'dl-list' }, { type: 'ping' }]) assert.ok(!needsRoute(r));
   assert.ok(needsRoute({ type: 'dl-action', action: 'retry' }));

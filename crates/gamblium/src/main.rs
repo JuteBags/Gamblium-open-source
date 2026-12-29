@@ -20,6 +20,7 @@ mod hotspot;
 mod phone;
 mod private;
 mod procs;
+mod race;
 mod rebrand;
 mod scan;
 mod sessions;
@@ -1377,7 +1378,7 @@ fn load_scope(scope_file: &Option<PathBuf>) -> Result<Vec<scan::ScopeEntry>, Str
 
 /// The address of a target we are allowed to touch, or an error. There is no
 /// switch that skips this.
-fn authorised(target: &str, scope: &[scan::ScopeEntry]) -> Result<std::net::IpAddr, String> {
+pub(crate) fn authorised(target: &str, scope: &[scan::ScopeEntry]) -> Result<std::net::IpAddr, String> {
     let ip = scan::resolve(target)?;
     if !scan::is_local(ip) && !scan::in_scope(target, ip, scope) {
         return Err(format!(
