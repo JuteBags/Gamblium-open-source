@@ -76,6 +76,47 @@ pub fn parse_scope(text: &str) -> Vec<ScopeEntry> {
         .collect()
 }
 
+/// A hostname of ASCII labels (letters, digits, hyphens; a label is 1-63 chars and not hyphen-edged).
+fn is_hostname(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 253
+        && s.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        })
+}
+
+/// Malformed scope lines, as (1-based line number, reason). A warning does NOT change what
+/// `parse_scope` returns — every valid entry is parsed exactly as before — it only lets the caller
+/// tell the owner which lines they probably typo'd (a dropped CIDR, or a line that parse_scope keeps
+/// as an inert literal host that matches nothing). Empty lines and `#` comments are fine.
+pub fn scope_warnings(text: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (i, raw) in text.lines().enumerate() {
+        let line = raw.split('#').next().unwrap_or("").trim().to_ascii_lowercase();
+        if line.is_empty() {
+            continue;
+        }
+        let ln = i + 1;
+        if let Some(rest) = line.strip_prefix("*.") {
+            if !is_hostname(rest) {
+                out.push((ln, format!("'{line}' is not a valid *.wildcard domain")));
+            }
+        } else if let Some((ip, bits)) = line.split_once('/') {
+            let ok = ip.parse::<Ipv4Addr>().is_ok() && bits.parse::<u32>().map(|b| b <= 32).unwrap_or(false);
+            if !ok {
+                out.push((ln, format!("'{line}' is not a valid IPv4 CIDR (dropped)")));
+            }
+        } else if line.parse::<IpAddr>().is_err() && !is_hostname(&line) {
+            out.push((ln, format!("'{line}' is not a valid host, IP or *.wildcard (matches nothing)")));
+        }
+    }
+    out
+}
+
 /// Is this target (as typed, plus the address it resolved to) inside the scope?
 pub fn in_scope(target: &str, ip: IpAddr, scope: &[ScopeEntry]) -> bool {
     let t = target.to_ascii_lowercase();
@@ -251,6 +292,24 @@ mod tests {
         assert!(!in_scope("whatever.test", ip("203.0.114.1"), &scope));
         assert!(in_scope("198.51.100.7", ip("198.51.100.7"), &scope));
         assert!(!in_scope("8.8.8.8", ip("8.8.8.8"), &[]));
+    }
+
+    #[test]
+    fn scope_warnings_flag_malformed_lines_and_leave_valid_ones_silent() {
+        let text = "example.com\n*.good.org\n10.0.0.0/8\n# a comment\n\n198.51.100.7\nlocalhost\nbad/99\n*.bad wildcard\nnot a host!!\n";
+        let warns = scope_warnings(text);
+        let lines: Vec<usize> = warns.iter().map(|(n, _)| *n).collect();
+        // Valid: 1 example.com, 2 *.good.org, 3 CIDR, 6 IP, 7 localhost → silent.
+        // Malformed: 8 bad/99 (bad CIDR), 9 "*.bad wildcard" (space), 10 "not a host!!".
+        assert_eq!(lines, vec![8, 9, 10]);
+        // A warning never changes what parse_scope keeps: the valid entries still match, junk and all.
+        let scope = parse_scope(text);
+        let ip = "93.184.216.34".parse().unwrap();
+        assert!(in_scope("example.com", ip, &scope));
+        assert!(in_scope("x.good.org", ip, &scope));
+        assert!(in_scope("whatever", "10.1.2.3".parse().unwrap(), &scope)); // the /8 CIDR
+        // A clean file warns about nothing.
+        assert!(scope_warnings("example.com\n*.api.example.org\n203.0.113.0/24\n# ok\n").is_empty());
     }
 
     #[test]
