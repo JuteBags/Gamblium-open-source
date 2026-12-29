@@ -14,9 +14,18 @@ test('what cannot follow the VPN is not started, and says why', () => {
   for (const r of [{ type: 'dl-start', url: 'magnet:?xt=urn:btih:a' }, { type: 'dl-start', url: 'https://x.org/a.torrent?x=1' }, { type: 'dl-start', url: 'C:\\Users\\me\\a.torrent' }, { type: 'scan', target: 'x.org' }, { type: 'trace', host: 'x.org' }]) {
     const w = withRoute(r, VPN, true);
     assert.equal(w.request, undefined, r.url || r.type);
-    assert.match(w.error, /the VPN/);
+    assert.match(w.error, /Tor/);
   }
   assert.match(withRoute({ type: 'dl-start', url: 'magnet:?x' }, VPN).error, /your proxy/);
+});
+test('a routing refusal is marked route:true, so callers never match the message text', () => {
+  // The torrent-refusal path in background.js keys off this flag, not the wording (which is now "Tor").
+  for (const r of [{ type: 'dl-start', url: 'magnet:?xt=urn:btih:a' }, { type: 'scan', target: 'x.org' }, { type: 'trace', host: 'x.org' }]) {
+    const w = withRoute(r, VPN, true);
+    assert.equal(w.route, true, r.type);
+  }
+  // A request that IS routed carries no refusal flag.
+  assert.equal(withRoute({ type: 'dl-start', url: 'https://x.org/a.iso' }, VPN, true).route, undefined);
 });
 test('with no proxy nothing changes', () => {
   for (const v of [{ mode: 'system' }, { mode: 'direct' }, undefined]) {
@@ -54,7 +63,7 @@ test('a race burst uses raw sockets, so a proxy or VPN it cannot follow refuses 
   // A scoped internet target with the VPN on: raw-socket burst would show the real address, so refused.
   const off = withRoute({ type: 'pentest-burst', url: 'https://target.example/redeem' }, VPN, true);
   assert.equal(off.request, undefined);
-  assert.match(off.error, /the VPN/);
+  assert.match(off.error, /Tor/);
   // The person's own machine is bypassed by the browser anyway, so the burst is allowed direct.
   assert.equal(withRoute({ type: 'pentest-burst', url: 'http://127.0.0.1:8098/redeem' }, VPN, true).request.proxy, null);
   // Even a local inspecting proxy: the burst goes straight to the target, past it.
