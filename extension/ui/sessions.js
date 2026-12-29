@@ -578,7 +578,7 @@ async function readList() {
     return render();
   }
   const r = await send({ type: 'session-list' });
-  if (!Array.isArray(r)) return say($('said'), 'bad', r?.error || 'The tabs put away could not be read.');
+  if (!Array.isArray(r)) return say($('said'), 'bad', r?.error || 'Your saved tabs couldn't be read.');
   list = r;
   render();
 }
@@ -773,7 +773,7 @@ $('file').addEventListener('change', async () => {
   try {
     session = JSON.parse(await file.text());
   } catch {
-    return say($('said'), 'bad', 'That file does not hold tabs put away by Gamblium.');
+    return say($('said'), 'bad', 'That file doesn't hold tabs saved by Gamblium.');
   }
   const r = await send({ type: 'session-import', session });
   say($('said'), r.ok === false ? 'bad' : 'ok', r.ok === false ? r.error : `Imported "${r.name}". It is in the list below.`);

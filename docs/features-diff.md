@@ -73,7 +73,7 @@ Brave has AI browsing in early testing, in a separate profile. Chrome's auto bro
 | Named sessions | Each a full browser: sign-ins, tabs, extensions, proxy | Further | Profiles in Chrome, Edge and Brave; containers in Zen and Brave separate cookies only |
 | Fork and clone | New session with the sign-ins and no tabs, or a full copy | Only us | |
 | Its own proxy | Set per session | Further | Zen and Firefox by extension † |
-| Saved tab sets | Windows, groups, scroll position and typed text; never passwords or card numbers | Further | Edge workspaces keep tabs |
+| Saved tabs | Windows, groups, scroll position and typed text; never passwords or card numbers | Further | Edge workspaces keep tabs |
 | Open a link in another session | Right-click, choose the session; "always open there" per site | Further | Zen and Brave: open in a container |
 | Desktop shortcut per session | Double-click opens it | Same | Chrome and Edge profiles |
 

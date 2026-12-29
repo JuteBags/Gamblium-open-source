@@ -51,3 +51,10 @@ test('Tor is never called a VPN in the command bar, and ids are unique', () => {
   for (const a of ACTIONS) assert.ok(!/vpn/i.test(`${a.title} ${a.about} ${a.words}`), a.id);
   assert.equal(new Set(ACTIONS.map((a) => a.id)).size, ACTIONS.length);
 });
+
+test('one word for each thing: saved tabs, in the background, session', () => {
+  // Visible text only: comments and internal names (space-container) keep the old words.
+  const visible = (f) => read(f).replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*(\*|\/\*).*$/gm, '').replace(/(^|\s)\/\/ .*$/gm, '');
+  for (const f of ['./popup.html', './popup.js', './commandbar.js', './rules.js', './ui/settings.html', './ui/sessions.html', './ui/sessions.js', './ui/dashboard.html', './newtab/index.html', './newtab/logic.js'])
+    assert.doesNotMatch(visible(f), /tab sets?\b|saved sessions?\b|put away|background level|frozen while hidden|own container|a container of|In the container|textContent: 'Container'/i, f);
+});

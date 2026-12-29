@@ -69,7 +69,7 @@
     <button type="button" data-filter="all" aria-pressed="true">All</button>
     <button type="button" data-filter="named" aria-pressed="false">Named</button>
     <button type="button" data-filter="unnamed" aria-pressed="false">Unnamed</button>
-    <button type="button" data-filter="sets" aria-pressed="false">Saved tab sets</button>
+    <button type="button" data-filter="sets" aria-pressed="false">Saved tabs</button>
   </div>
 
   <section class="panel sxlist" aria-label="Sessions">
@@ -114,17 +114,17 @@
     <div id="listDown" class="blockerr" role="alert" hidden><span>Couldn't reach Gamblium's helper, so other sessions can't be listed.</span> <button type="button" class="quiet" id="listRetry">Retry</button></div>
   </section>
 
-  <!-- Saved tab sets ("Tabs put away") are snapshots of tabs, not browsers: their own list
+  <!-- Saved tab sets ("Saved tabs") are snapshots of tabs, not browsers: their own list
        (owner, Nov 16 2026: one under "Inactive sessions" read as a session). -->
   <section class="panel sesspanel retired" aria-labelledby="sets-title">
     <header>
-      <h2 id="sets-title">Saved tab sets <span id="count" class="n num"></span></h2>
+      <h2 id="sets-title">Saved tabs <span id="count" class="n num"></span></h2>
       <div class="row">
-        <input id="sq" type="search" placeholder="Find a tab: an address, a title, a name" aria-label="Find in saved tab sets" autocomplete="off" spellcheck="false" hidden>
+        <input id="sq" type="search" placeholder="Find a tab: an address, a title, a name" aria-label="Find in saved tabs" autocomplete="off" spellcheck="false" hidden>
       </div>
     </header>
-    <p id="none" class="empty" hidden>No saved tab sets.</p>
-    <p id="nomatch" class="empty" hidden>No saved tab set holds a tab like that.</p>
+    <p id="none" class="empty" hidden>No saved tabs.</p>
+    <p id="nomatch" class="empty" hidden>None of your saved tabs match.</p>
     <p id="foundLine" class="lead num" hidden></p>
     <ul id="rows" class="sesslist"></ul>
     <ul id="mirrorRows" class="sesslist"></ul>

@@ -81,8 +81,8 @@ export function tempPlan(kelvin) {
 export function describeTemp(kelvin) {
   const p = tempPlan(kelvin);
   const k = Math.max(0, Math.min(MAX_TEMP, Math.round(Number(kelvin) || 0)));
-  if (!p.freeze) return `Always awake, never frozen · ${k} K`;
-  if (p.wakeEveryMin === null) return `Frozen while hidden · ${k} K`;
+  if (!p.freeze) return `Always awake · ${k} K`;
+  if (p.wakeEveryMin === null) return `Frozen · ${k} K`;
   return `Frozen, wakes for ${p.wakeForSec} s every ${p.wakeEveryMin} min · ${k} K`;
 }
 

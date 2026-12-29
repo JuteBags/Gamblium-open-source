@@ -37,7 +37,7 @@ export const ACTIONS = [
   { id: 'reopen-group', title: 'Reopen a closed group', about: 'Bring it back with its tabs', words: 'restore undo space', needs: 'closedGroup', do: {} },
   { id: 'space-new', title: 'New space', words: 'group workspace', do: { message: { type: 'space-new' } } },
   { id: 'space-next', title: 'Next space', words: 'switch group workspace', do: { message: { type: 'space-next' } } },
-  { id: 'container', title: 'Move this space into its own container', words: 'cookies logins separate profile', needs: 'space', do: { container: true } },
+  { id: 'container', title: 'Move this space into its own session', words: 'container cookies logins separate profile', needs: 'space', do: { container: true } },
   // Pages and places.
   { id: 'tabs', title: 'Tabs and memory', about: 'What each tab uses', words: 'dashboard ram cpu processor processes heavy', do: { page: 'tabs' } },
   { id: 'downloads', title: 'Downloads', words: 'files', do: { page: 'downloads' } },
