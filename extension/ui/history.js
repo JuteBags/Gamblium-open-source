@@ -53,10 +53,11 @@ function where(h) {
   }
   const names = saved[key] ?? [];
   if (names.length) {
-    chips.push(el('a', {
-      className: 'chip', href: `sessions.html?q=${encodeURIComponent(h.url.replace(/#.*$/, ''))}`,
-      textContent: names.length === 1 ? `In ${names[0]}` : `In ${names.length} sessions`,
-      title: `Saved in: ${names.join(', ')}. Show where.`,
+    // Saved tab sets are separate from named browsers. Their old search panel is retired.
+    const label = `Saved in ${names.join(', ')}`;
+    chips.push(el('span', {
+      className: 'chip', title: label, ariaLabel: label,
+      textContent: names.length === 1 ? label : `In ${names.length} saved sets`,
     }));
   }
   return chips;
@@ -64,11 +65,21 @@ function where(h) {
 
 // Remove has an Undo: the row goes at once, the page leaves the history only when the note goes (6 s),
 // or when this page is left. A timer only while a removal waits.
-const leaving = new Map(); // url -> timer
-function forget(url) {
+const leaving = new Map(); // url -> timer, or null while the browser commits the removal
+async function forget(url, refresh = true) {
+  if (leaving.get(url) == null) return;
   clearTimeout(leaving.get(url));
+  leaving.set(url, null);
+  let failure = '';
+  try {
+    await chrome.history.deleteUrl({ url });
+  } catch (e) {
+    failure = `Could not remove this page from history. ${e?.message ?? e}`;
+  }
   leaving.delete(url);
-  return chrome.history.deleteUrl({ url });
+  if (!refresh) return;
+  await read();
+  if (failure) say($('said'), 'bad', failure);
 }
 function showToast(text, undo) {
   let t = $('toast');
@@ -85,7 +96,7 @@ function hideToast() {
 }
 function remove(h) {
   for (const url of leaving.keys()) forget(url); // one Undo at a time: an earlier one is done now
-  leaving.set(h.url, setTimeout(() => { hideToast(); forget(h.url).then(read); }, 6000));
+  leaving.set(h.url, setTimeout(() => { hideToast(); forget(h.url); }, 6000));
   showToast(`Removed ${h.title || siteLabel(h.url)} from history.`, () => {
     clearTimeout(leaving.get(h.url));
     leaving.delete(h.url);
@@ -93,7 +104,7 @@ function remove(h) {
   });
   read();
 }
-addEventListener('pagehide', () => { for (const url of [...leaving.keys()]) forget(url); });
+addEventListener('pagehide', () => { hideToast(); for (const url of leaving.keys()) forget(url, false); });
 
 function row(h) {
   const icon = guardIcon(el('img', { className: 'fav', alt: '', width: 16, height: 16, loading: 'lazy', src: chrome.runtime.getURL(`_favicon/?pageUrl=${encodeURIComponent(h.url)}&size=32`) }));
@@ -125,6 +136,10 @@ async function read() {
   try {
     found = await chrome.history.search({ text: $('hq').value.trim(), startTime, endTime, maxResults: limit + 1 });
   } catch (e) {
+    if (mine !== turn) return;
+    $('days').replaceChildren();
+    $('line').textContent = '';
+    $('none').hidden = $('more').hidden = true;
     return say($('said'), 'bad', `History could not be read: ${String(e?.message ?? e)}`);
   }
   if (mine !== turn) return; // a later keystroke already answered
@@ -158,7 +173,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) readWhere().then(read);
+  if (!document.hidden) readWhere().catch(() => {}).then(read);
 });
 
 renderWhens();
