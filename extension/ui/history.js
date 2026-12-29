@@ -1,6 +1,7 @@
 // History: what this browser remembers, by day, with a search box and a
 // choice of when. Read when the page opens and when a filter changes;
 // nothing runs on a timer.
+import { rowMenu } from './rowmenu.js';
 import { $, el, button, say, send } from './page.js';
 import { urlKey } from '../sessions.js';
 import { WHENS, whenRange, groupByDay, siteLabel } from './pages-logic.js';
@@ -101,9 +102,12 @@ function row(h) {
   const open = button('New tab', () => chrome.tabs.create({ url: h.url, active: false }), 'quiet');
   open.title = 'Open in a new tab behind this one';
   open.setAttribute('aria-label', `Open ${h.title || h.url} in a new tab`);
-  const gone = button('Remove', () => remove(h), 'danger');
-  gone.title = 'Remove from history (Undo for a few seconds)';
-  gone.setAttribute('aria-label', `Remove ${h.title || h.url} from history`);
+  // Remove and the rarer actions live in the row's ⋯ menu (quiet rows).
+  const gone = rowMenu(h.title || h.url, () => [
+    { label: 'Copy address', run: () => navigator.clipboard.writeText(h.url).catch(() => {}) },
+    null,
+    { label: 'Remove from history', hint: 'Undo for a few seconds', danger: true, run: () => remove(h) },
+  ]);
   return el('li', {}, [
     el('span', { className: 'at num', textContent: new Date(h.lastVisitTime).toLocaleTimeString([], timeOptions(clock)) }),
     icon,
