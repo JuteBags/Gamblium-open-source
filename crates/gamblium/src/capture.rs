@@ -291,6 +291,8 @@ pub fn join_pngs(parts: &[Vec<u8>], out: impl std::io::Write) -> Result<(u32, u3
         }
     }
     stream.finish().map_err(|e| e.to_string())?;
+    // Report errors writing the PNG trailer and flushing the underlying writer.
+    wr.finish().map_err(|e| e.to_string())?;
     Ok((width, height))
 }
 

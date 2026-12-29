@@ -1243,7 +1243,29 @@ fn save_out(answer: &mut serde_json::Value, out: &str) -> Result<(), String> {
     Ok(())
 }
 
+// Stage beside the destination so a failed encode, flush or rename leaves the old export intact.
+fn write_export<T>(out: &str, write: impl FnOnce(&mut std::fs::File) -> Result<T, String>) -> Result<T, String> {
+    let mut nonce = [0; 8];
+    getrandom::getrandom(&mut nonce).map_err(|e| e.to_string())?;
+    let tmp = std::path::Path::new(out).with_file_name(format!(".gamblium-{:016x}.tmp", u64::from_le_bytes(nonce)));
+    let mut file = std::fs::File::create_new(&tmp).map_err(|e| format!("{out}: {e}"))?;
+    let result = write(&mut file);
+    drop(file);
+    let result = result.and_then(|value| {
+        std::fs::rename(&tmp, out).map_err(|e| format!("{out}: {e}"))?;
+        Ok(value)
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(tmp);
+    }
+    result
+}
+
 fn save_out_file(answer: &mut serde_json::Value, out: &str) -> Result<(), String> {
+    use std::io::Write;
+    if answer["ok"] == false {
+        return Ok(());
+    }
     if let Some(parts) = answer["parts"].as_array() {
         // A long page comes in slices; they become one picture here.
         let mut pngs = Vec::new();
@@ -1251,8 +1273,7 @@ fn save_out_file(answer: &mut serde_json::Value, out: &str) -> Result<(), String
             let data = p.as_str().unwrap_or_default();
             pngs.push(host::decode_base64(data.split_once(',').map(|x| x.1).unwrap_or(data)).ok_or("the browser sent a broken image")?);
         }
-        let file = std::fs::File::create(out).map_err(|e| format!("{out}: {e}"))?;
-        let (w, h) = capture::join_pngs(&pngs, std::io::BufWriter::new(file))?;
+        let (w, h) = write_export(out, |file| capture::join_pngs(&pngs, std::io::BufWriter::new(file)))?;
         answer["parts"] = serde_json::Value::Null;
         answer["slices"] = serde_json::json!(pngs.len());
         answer["width"] = serde_json::json!(w);
@@ -1262,13 +1283,14 @@ fn save_out_file(answer: &mut serde_json::Value, out: &str) -> Result<(), String
     } else if let Some(data) = answer["dataUrl"].as_str() {
         let b64 = data.split_once(',').map(|x| x.1).unwrap_or(data);
         let bytes = host::decode_base64(b64).ok_or("the browser sent a broken image")?;
-        std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+        write_export(out, |file| file.write_all(&bytes).map_err(|e| format!("{out}: {e}")))?;
         answer["dataUrl"] = serde_json::Value::Null;
         answer["bytes"] = serde_json::json!(bytes.len());
         answer["saved"] = serde_json::json!(out);
     } else if answer["ok"] == true {
         let body = if answer["session"].is_object() { answer["session"].clone() } else { answer.clone() };
-        std::fs::write(out, serde_json::to_string_pretty(&body).unwrap()).map_err(|e| format!("{out}: {e}"))?;
+        let bytes = serde_json::to_vec_pretty(&body).map_err(|e| e.to_string())?;
+        write_export(out, |file| file.write_all(&bytes).map_err(|e| format!("{out}: {e}")))?;
         *answer = serde_json::json!({ "ok": true, "saved": out });
     }
     Ok(())
@@ -2257,6 +2279,45 @@ mod chain_tests {
 
 #[cfg(test)]
 mod out_tests {
+    #[test]
+    fn failed_stitch_preserves_old_export_and_leaves_no_partial_file() {
+        let dir = std::env::temp_dir().join(format!("gamblium-stitch-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let f = dir.join("screen.png");
+        let path = f.to_str().unwrap();
+        let broken = || serde_json::json!({ "ok": true, "parts": ["data:image/png;base64,iVBORw0KGgo="] });
+        std::fs::write(&f, b"original").unwrap();
+        assert!(super::save_out(&mut broken(), path).is_err());
+        assert_eq!(std::fs::read(&f).unwrap(), b"original");
+        std::fs::remove_file(&f).unwrap();
+        assert!(super::save_out(&mut broken(), path).is_err());
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_exports_do_not_replace_a_good_json_file() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("gamblium-export-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let f = dir.join("session.json");
+        let path = f.to_str().unwrap();
+        let mut answer = serde_json::json!({ "ok": true, "session": { "name": "qa" } });
+        super::save_out(&mut answer, path).unwrap();
+        let original = std::fs::read(&f).unwrap();
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&original).unwrap(), serde_json::json!({"name":"qa"}));
+        let result = super::write_export(path, |file| {
+            file.write_all(b"partial").unwrap();
+            Err::<(), _>("write failed".to_string())
+        });
+        assert_eq!(result.unwrap_err(), "write failed");
+        let mut failed = serde_json::json!({ "ok": false, "dataUrl": "YWJj" });
+        super::save_out(&mut failed, path).unwrap();
+        assert!(failed.get("saved").is_none());
+        assert_eq!(std::fs::read(&f).unwrap(), original);
+        std::fs::remove_file(&f).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
     #[test]
     fn out_replaces_a_file_and_says_so() {
         let f = std::env::temp_dir().join(format!("gamblium-out-{}.png", std::process::id()));
