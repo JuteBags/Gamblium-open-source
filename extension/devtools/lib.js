@@ -782,3 +782,75 @@ export function csrfFinding(request, setCookies = []) {
   const dangerous = stateChanging && hasCookie && !hasToken && sameSiteMissing !== false;
   return { stateChanging, hasCookie, hasToken, sameSiteMissing, dangerous };
 }
+
+// ---- Server-side injection probes: path traversal, command, SSTI, SSRF -------
+// Each injects a payload into one parameter and reads the response for a tell that the payload was
+// INTERPRETED, not merely echoed. The tells are real-world (a passwd line, `id` output, an evaluated
+// expression, cloud metadata); a lab-flag marker is also honoured so a practice lab confirms cleanly.
+// More aggressive than the quick fuzz — scope-gated, opt-in, and arm-to-confirm in the UI.
+
+export const PATH_TRAVERSAL_PAYLOADS = [
+  "../../../../../../etc/passwd",
+  "....//....//....//....//etc/passwd",
+  "..%2f..%2f..%2f..%2f..%2fetc%2fpasswd",
+  "../../../../../../windows/win.ini",
+];
+/** Path traversal: the response carries the contents of a file outside the intended directory. */
+export function pathTraversalFinding(body) {
+  const text = String(body || "");
+  const passwd = /root:.*:0:0:/.test(text);
+  const winIni = /\[fonts\]|\[extensions\]|for 16-bit app support/i.test(text);
+  const flag = /lab-flag\{[^}]*path/i.test(text);
+  return { hit: passwd || winIni || flag, evidence: passwd ? "/etc/passwd contents (root:…:0:0:)" : winIni ? "win.ini contents" : flag ? "lab flag" : "", dangerous: passwd || winIni || flag };
+}
+
+export const CMD_PAYLOADS = [";id", "|id", "`id`", "$(id)", "& whoami", "%0aid"];
+/** Command injection: the response carries OS command output (the `id` program's uid/gid line). */
+export function cmdInjectionFinding(body) {
+  const text = String(body || "");
+  const idOut = /uid=\d+\([^)]*\)\s+gid=\d+/.test(text);
+  const flag = /lab-flag\{[^}]*(cmd|rce|exec)/i.test(text);
+  return { hit: idOut || flag, evidence: idOut ? "id output (uid=…(…) gid=…)" : flag ? "lab flag" : "", dangerous: idOut || flag };
+}
+
+// A product no ordinary page would contain (1234 × 5678 = 7006652), so seeing it means the template
+// engine evaluated our expression. Several engine syntaxes are offered.
+export const SSTI_PAYLOADS = [
+  { v: "{{1234*5678}}", want: "7006652" },
+  { v: "${1234*5678}", want: "7006652" },
+  { v: "#{1234*5678}", want: "7006652" },
+  { v: "{%print(1234*5678)%}", want: "7006652" },
+];
+/** SSTI: the engine evaluated our expression — the product appears and the raw expression does not. */
+export function sstiFinding(body, payload, want) {
+  const text = String(body || "");
+  const evaluated = text.includes(want) && !text.includes(payload);
+  const flag = /lab-flag\{[^}]*(ssti|template)/i.test(text);
+  return { hit: evaluated || flag, evaluated, dangerous: evaluated || flag };
+}
+
+export const SSRF_PAYLOADS = [
+  "http://169.254.169.254/latest/meta-data/",
+  "http://metadata.google.internal/computeMetadata/v1/",
+  "http://localhost/admin",
+  "http://127.0.0.1/",
+  "http://[::1]/",
+];
+/** SSRF: the server fetched an internal/metadata address for us — the response carries a tell only an
+ *  internal fetch would return (cloud metadata fields, or the lab's internal marker). */
+export function ssrfFinding(body) {
+  const text = String(body || "");
+  const meta = /ami-id|instance-id|iam\/security-credentials|computeMetadata|<title>\s*metadata/i.test(text);
+  const flag = /lab-flag\{[^}]*ssrf/i.test(text);
+  return { hit: meta || flag, evidence: meta ? "cloud-metadata contents" : flag ? "lab flag" : "", dangerous: meta || flag };
+}
+
+/** One server-side-injection verdict from whichever probes landed (each optional). */
+export function injectionVerdict({ path, cmd, ssti, ssrf } = {}) {
+  const signals = [];
+  if (path && path.dangerous) signals.push(`path traversal (${path.evidence})`);
+  if (cmd && cmd.dangerous) signals.push(`command injection (${cmd.evidence})`);
+  if (ssti && ssti.dangerous) signals.push("SSTI (the server evaluated the expression)");
+  if (ssrf && ssrf.dangerous) signals.push(`SSRF (${ssrf.evidence})`);
+  return { vulnerable: signals.length > 0, signals, label: signals.length ? `Server-side injection — ${signals.join("; ")}` : "no server-side injection tell this run" };
+}
