@@ -465,3 +465,22 @@ test("the injection verdict names each positive probe and stays silent otherwise
   assert.match(v.label, /SSTI/);
   assert.equal(injectionVerdict({ path: { dangerous: false } }).vulnerable, false);
 });
+
+import { isXmlBody, XXE_FILES, xxePayloads, xxeFinding } from "./lib.js";
+
+test("XXE: an XML body is recognised and the payload declares an external file entity", () => {
+  assert.ok(isXmlBody({ headers: [{ name: "Content-Type", value: "application/xml" }], body: "<a/>" }));
+  assert.ok(isXmlBody({ headers: [], body: "<?xml version=\"1.0\"?><root/>" }));
+  assert.equal(isXmlBody({ headers: [{ name: "Content-Type", value: "application/json" }], body: "{}" }), false);
+  const pays = xxePayloads();
+  assert.equal(pays.length, XXE_FILES.length);
+  assert.match(pays[0].body, /<!DOCTYPE r \[<!ENTITY xxe SYSTEM "file:\/\/\/etc\/passwd">\]>/);
+  assert.match(pays[0].body, /<r>&xxe;<\/r>/);
+});
+
+test("XXE: the resolved file contents (or the lab flag) are a hit; a normal result is not", () => {
+  assert.ok(xxeFinding("<result>root:x:0:0:root:/root:/bin/bash — lab-flag{xxe}</result>").dangerous);
+  assert.ok(xxeFinding("<result>[fonts]\nvga=1</result>").dangerous);
+  assert.ok(xxeFinding("just lab-flag{xxe-blind} here").dangerous);
+  assert.equal(xxeFinding("<result>ok</result>").dangerous, false);
+});

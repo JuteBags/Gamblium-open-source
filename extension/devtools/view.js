@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, isXmlBody, xxePayloads, xxeFinding } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -259,8 +259,8 @@ function showScope(rec) {
   }
 }
 function raceFuzzEnabled(rec, on) {
-  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF" };
-  for (const id of ["race", "fuzz", "xss", "checks", "inject"]) {
+  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", xxe: "Re-send a captured XML request with an external-entity payload (XXE)" };
+  for (const id of ["race", "fuzz", "xss", "checks", "inject", "xxe"]) {
     const b = $(id);
     if (!b) continue;
     b.disabled = !on;
@@ -740,6 +740,52 @@ function openInject(rec) {
     lines.push(el("div", { className: verdict.vulnerable ? "finding" : "muted", textContent: verdict.vulnerable ? `Verdict — ${verdict.label}` : "No path/command/SSTI/SSRF tell on this parameter this run. Try another parameter." }));
     out.replaceChildren(...lines);
     send({ type: "pentest-log", entry: { action: "inject", host, count: PATH_TRAVERSAL_PAYLOADS.length + CMD_PAYLOADS.length + SSTI_PAYLOADS.length + SSRF_PAYLOADS.length } });
+    running = false; run.disabled = false;
+  });
+}
+
+// XXE: re-send a captured XML request as a document declaring an external file entity, and flag the
+// response if the file's contents come back. A read only; one scope-gated send per payload.
+function openXxe(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "XXE — XML external-entity probe (in-scope target)" }), authBanner(host));
+  if (!isXmlBody({ headers: base.headers, body: base.body })) {
+    pane.append(el("div", { className: "muted", textContent: "This request has no XML body. XXE applies to requests that POST XML (Content-Type …/xml, or a body that starts with <?xml / <element>)." }), backBtn(rec));
+    return;
+  }
+  pane.append(el("div", { className: "muted", textContent: "Re-sends this request as an XML document declaring an external entity that reads a local file (file:///etc/passwd, win.ini). In-band read only — a blind/OOB variant needs your own http listener (use Edit & resend)." }));
+  const run = el("button", { id: "xxeRun", className: "primary", textContent: "Run XXE probes" });
+  const out = el("div", { style: "margin-top:10px" });
+  const rows = el("div", { className: "fuzz-rows" });
+  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out, rows);
+  let armed = false, running = false;
+  run.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true; run.className = "danger"; run.textContent = `Confirm: send XXE payloads to ${host}`;
+      setTimeout(() => { if (armed) { armed = false; run.className = "primary"; run.textContent = "Run XXE probes"; } }, 6000);
+      return;
+    }
+    armed = false; run.className = "primary"; run.textContent = "Run XXE probes";
+    if (running) return;
+    running = true; run.disabled = true;
+    rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Running…" }));
+    let hit = null;
+    for (const p of xxePayloads()) {
+      const res = await send({ type: "pentest-resend", request: { ...base, body: p.body } });
+      if (!res || res.ok === false) { rows.append(el("div", { className: "fuzz-row muted" }, [el("code", { textContent: p.note }), el("span", { textContent: `  ${(res && res.error) || "failed"}` })])); await wait(400); continue; }
+      const f = xxeFinding(res.body || "");
+      rows.append(el("div", { className: "fuzz-row " + (f.dangerous ? "finding" : "") }, [el("code", { textContent: p.note }), el("span", { className: "muted", textContent: `  ${res.status}` }), el("span", { textContent: f.dangerous ? "  · RESOLVED" : "  · no entity resolved" })]));
+      if (f.dangerous) { hit = { p, f }; break; }
+      await wait(400);
+    }
+    out.replaceChildren(el("div", { className: hit ? "finding" : "muted", textContent: hit ? `XXE: the parser resolved an external entity and returned ${hit.f.evidence} (${hit.p.note}) — this endpoint reads local files via XML.` : "No external entity resolved this run. The parser may block entities, or need a blind/OOB payload (Edit & resend with your own listener)." }));
+    send({ type: "pentest-log", entry: { action: "xxe", host, count: xxePayloads().length } });
     running = false; run.disabled = false;
   });
 }
@@ -1374,6 +1420,7 @@ export function initView(a) {
   $("xss")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openXss(rec); });
   $("checks")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openChecks(rec); });
   $("inject")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openInject(rec); });
+  $("xxe")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openXxe(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);
