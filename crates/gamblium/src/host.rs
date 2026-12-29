@@ -1178,7 +1178,15 @@ fn start_bridge(browser_pid: Option<u32>, out: &Out, pending: &Pending) -> Resul
         "userDataDir": user_data_dir,
         "startedAt": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
     });
-    std::fs::write(&file, serde_json::to_string(&info).unwrap()).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string(&info).unwrap();
+    std::fs::write(&file, &text).map_err(|e| e.to_string())?;
+    // Put back when it is gone: without it no command finds this browser again (Dec 29 2026).
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(5));
+        if matches!(file.try_exists(), Ok(false)) {
+            let _ = std::fs::write(&file, &text);
+        }
+    });
     let (out, pending) = (out.clone(), pending.clone());
     let who = user_data_dir.as_deref().map(profile_label).unwrap_or_else(|| "the main profile".into());
     // A person's own browser (a person's session, or the owner's own Gamblium): its folder and name.
@@ -1364,8 +1372,15 @@ pub fn live_bridges() -> Vec<BridgeInfo> {
         let Ok(text) = std::fs::read_to_string(&path) else { continue };
         match serde_json::from_str::<BridgeInfo>(&text) {
             Ok(info) if procs::is_running(info.host_pid) => out.push(info),
-            Ok(_) => {
-                let _ = std::fs::remove_file(&path);
+            // Looked at twice before it goes: a helper that took over writes its file under this
+            // same name, and one look at a busy machine can miss a process that is there.
+            Ok(info) => {
+                std::thread::sleep(Duration::from_millis(60));
+                if std::fs::read_to_string(&path).is_ok_and(|now| now == text) && !procs::is_running(info.host_pid) {
+                    let _ = std::fs::remove_file(&path);
+                } else if let Some(now) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<BridgeInfo>(&t).ok()) {
+                    out.push(now);
+                }
             }
             // Unreadable: perhaps being written this moment, so only an old one goes.
             Err(_) => {
@@ -1409,9 +1424,13 @@ pub fn pick_bridge(mut bridges: Vec<BridgeInfo>, which: Option<&str>) -> Result<
     Ok(bridges.remove(0))
 }
 
-/// Sends one command and returns the extension's answer.
-pub fn ctl(bridge: &BridgeInfo, cmd: &Value, timeout_ms: u64) -> Result<Value, String> {
-    ctl_as(bridge, cmd, timeout_ms, false)
+/// An answer as it is printed: of the tab a command worked on, only what is set. Its ten "false",
+/// "null" and "" lines were a third of the text a model reads after every open and navigate.
+pub fn shorter(mut answer: Value) -> Value {
+    if let Some(tab) = answer.get_mut("tab").and_then(Value::as_object_mut) {
+        tab.retain(|k, v| k == "loading" || !(v.is_null() || *v == json!(false) || *v == json!("")));
+    }
+    answer
 }
 
 /// `own`: a request of Gamblium's own (sessions.rs), not an agent's; see person_gate.
@@ -1576,7 +1595,7 @@ pub fn parse_ctl_args(op: &str, pairs: &[String]) -> Result<Value, String> {
         };
         // Git Bash turns url=/api into url=C:/Program Files/Git/api before we see it.
         let unmade;
-        let v = if matches!(k, "url" | "q") {
+        let v = if matches!(k, "url" | "q" | "frame") {
             unmade = undo_git_bash_path(v);
             unmade.as_str()
         } else {

@@ -141,6 +141,17 @@ Every bug found while reading the whole codebase, old and new code alike.
 | Reels and posts were saved under long or meaningless titles; now `<username>_<date>_<time>` of the post (Instagram, X, TikTok, Facebook) | Tested on X; Instagram's fields checked by hand |
 | Videos from X could be saved as .mkv, which phones do not play; now MP4 | Tested |
 
+## Found while building the agent features (Dec 29 2026)
+
+| What was wrong | State |
+| --- | --- |
+| A picture of a tab that is not showing could wait 8 s and fail (105 of 336 taken one right after another); it is asked for again after 0.3 s now | Tested |
+| A ref to an element inside a web component could not be clicked or filled | Tested (`tools/agentnet-check.mjs`) |
+| `frame=` took only a full address, and `tree` did not show what frames hold | Tested (same) |
+| `text` left out what web components show, and gave a page's script when it had no text | Tested (same) |
+| A session could not be reached until its browser was restarted, once the small file with its address was gone; it is put back within 5 s, and is no longer removed after one look | Tested by hand |
+| Git Bash turned `url=/api` into a Windows path | Tested |
+
 ## Known, left for later
 
 - PDF: new letters in bold Bahnschrift are written in a look-alike (Windows ships it as one variable file, with no separate bold).

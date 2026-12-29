@@ -52,14 +52,14 @@ export const OPS = {
   elements: ["read", "[tab=<id>] selector=<css> [max=<count>]", "matching elements with text, attributes and a selector for each"],
   forms: ["read", "[tab=<id>]", "every form field with its label, type, value and a selector"],
   find: ["read", "[tab=<id>] text=<text> | query=<what it is> [max=<count>]", "text=: elements whose own text contains the text; query=: elements by what they are for (\"search box\", \"add to cart button\"), best 20 first, each with a ref"],
-  tree: ["read", "[tab=<id>] [filter=interactive] [depth=<15>] [ref=<ref>] [max=<chars>]", "the page as a tree of roles and names, each element with a ref (ref_12) that every selector= command takes as ref=; filter=interactive lists only what can be clicked or filled; ref= reads one part"],
+  tree: ["read", "[tab=<id>] [filter=interactive] [depth=<15>] [ref=<ref>] [max=<chars>]", "the page and its frames as a tree of roles and names, each element with a ref (ref_12, or f3_ref_12 inside a frame) that every selector= command takes as ref=; filter=interactive lists only what can be clicked or filled; ref= reads one part"],
   console: ["read", "[tab=<id>] [pattern=<regex>] [errors=true] [limit=<n>] [clear=true] [stop=true]", "the page's console messages and uncaught errors; the first call starts watching the tab (kept across its navigations), later calls read; stop=true ends it"],
   attr: ["read", "[tab=<id>] selector=<css> name=<attribute>", "one attribute of one element"],
   storage: ["read", "[tab=<id>] [kind=local|session]", "the page's localStorage or sessionStorage"],
   pdf: ["read", "[tab=<id>] out=<file.pdf> [format=A4|Letter|Legal|A3|A5] [landscape=true] [pages=1-3] [scale=<0.1..2>] [margin=<cm>] [background=false]", "the page as a PDF file, as printing it would give"],
   screenshot: ["read", "[tab=<id>] [full=true | x= y= width= height= | selector=<css> | scroller=<css> [y=] [height=]] [scroll=<px>|bottom] [scrollx=<px>] [viewport=<w>x<h>] [mobile=true] [scale=<0.1..4>] [format=png|jpeg|webp] [quality=<1..100>] [delay=<ms>] [until=<css> | untiltext=<text> [ms=<timeout>]] [out=<file>]", "until= / untiltext= take it once that is on the page; picture of the visible part, the whole page, an area, one element or a box that scrolls on its own; scroll, page size, picture scale and format chosen; in the agent profile the tab need not be showing"],
 
-  click: ["act", "[tab=<id>] selector=<css> | ref=<ref> | text=<visible text> | x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<address of a frame>]", "click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile"],
+  click: ["act", "[tab=<id>] selector=<css> | ref=<ref> | text=<visible text> | x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<part of a frame's address>]", "click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile"],
   mouse: ["act", "[tab=<id>] x=<px> y=<px> | selector=<css> | ref=<ref> [action=click|double|triple|right|move|down|up] [modifiers=ctrl+shift]", "real mouse input at a point of the page or an element's centre; move hovers (agent profile)"],
   drag: ["act", "[tab=<id>] from=<x,y> to=<x,y> [moves=<12>] [modifiers=shift]", "drag with the real mouse from one point of the page to another (agent profile)"],
   fill: ["act", "[tab=<id>] selector=<css> | ref=<ref> value=<value> [frame=<address>]", "set a form field, whatever its kind: text, textarea, select (value or label), checkbox or radio (true/false)"],
@@ -189,9 +189,20 @@ function pageInfo() {
 }
 
 function pageText(selector, max) {
-  const el = selector ? document.querySelector(selector) : document.body;
+  const deep = (s) => s.split(" >>> ").reduce((r, p) => (r ? (r.shadowRoot || r).querySelector(p) : null), document);
+  const el = selector ? deep(selector) : document.body;
   if (!el) return { ok: false, error: "nothing matches " + selector };
-  const text = el.innerText || el.textContent || "";
+  let text = el.innerText || (selector ? el.textContent : "") || "";
+  // innerText leaves out what a web component draws: its words come after the page's own.
+  const inside = (root) => {
+    for (const host of root.querySelectorAll("*")) {
+      if (!host.shadowRoot) continue;
+      const own = [...host.shadowRoot.children].filter((k) => !["STYLE", "SCRIPT", "LINK", "TEMPLATE"].includes(k.tagName)).map((k) => (k.innerText || "").trim()).filter(Boolean).join("\n");
+      if (own) text += (text ? "\n" : "") + own;
+      inside(host.shadowRoot);
+    }
+  };
+  inside(el);
   return { ok: true, title: document.title, url: location.href, text: text.slice(0, max), truncated: text.length > max, length: text.length };
 }
 
@@ -328,13 +339,20 @@ function pageClick(selector, text, pointOnly, x, y, nth) {
   } else if (text) {
     // Exact text first, else text that contains it; nth= picks among them in page order.
     const want = text.trim().toLowerCase();
-    const candidates = document.querySelectorAll("a, button, [role=button], [role=link], [role=tab], [role=menuitem], input[type=submit], input[type=button], summary, label");
     const exact = [];
     const part = [];
-    for (const c of candidates) {
-      const t = (c.innerText || c.value || c.getAttribute("aria-label") || "").trim().toLowerCase();
-      if (t === want) exact.push(c);
-      else if (t.includes(want)) part.push(c);
+    const look = (root) => {
+      for (const c of root.querySelectorAll("a, button, [role=button], [role=link], [role=tab], [role=menuitem], input[type=submit], input[type=button], summary, label")) {
+        const t = (c.innerText || c.value || c.getAttribute("aria-label") || "").trim().toLowerCase();
+        if (t === want) exact.push(c);
+        else if (t.includes(want)) part.push(c);
+      }
+    };
+    look(document);
+    // Nothing on the page itself: inside its web components.
+    if (!exact.length && !part.length) {
+      const into = (root) => { for (const h of root.querySelectorAll("*")) if (h.shadowRoot) { look(h.shadowRoot); into(h.shadowRoot); } };
+      into(document);
     }
     const list = exact.length ? exact : part;
     matches = list.length;
@@ -471,7 +489,37 @@ function pageHas(selector, text) {
 // A page that re-renders drops the attribute with the element: the command then says the ref is
 // gone and to read the page again. Password values are never listed.
 export const REF_ATTR = "data-gamblium-ref";
-export const refSelector = (ref) => (/^ref_\d+$/.test(String(ref)) ? `[${REF_ATTR}="${ref}"]` : null);
+export const refSelector = (ref) => { const m = /^(?:f\d+_)?(ref_\d+)$/.exec(String(ref)); return m ? `[${REF_ATTR}="${m[1]}"]` : null; };
+/** The frame a ref is in: "f12_ref_3" was listed inside frame 12. */
+export const refFrame = (ref) => { const m = /^f(\d+)_ref_\d+$/.exec(String(ref)); return m ? Number(m[1]) : null; };
+// The commands that work inside a frame.
+const FRAME_OPS = new Set(["click", "fill", "press", "type", "wait", "text", "html", "links", "elements", "forms", "find", "attr", "select", "check", "hover", "focus", "submit", "tree"]);
+
+// In the page: the way to a ref inside a web component ("host >>> element"), null when the plain
+// selector finds it or nothing does.
+function pageRefPath(attr, ref) {
+  const sel = (r) => `[${attr}="${r}"]`;
+  if (document.querySelector(sel(ref))) return null;
+  const html = document.documentElement;
+  const look = (root) => {
+    for (const host of root.querySelectorAll("*")) {
+      if (!host.shadowRoot) continue;
+      const rest = host.shadowRoot.querySelector(sel(ref)) ? [sel(ref)] : look(host.shadowRoot);
+      if (!rest) continue;
+      let r = host.getAttribute(attr);
+      if (!r) {
+        const n = (Number(html.getAttribute("data-gamblium-ref-next")) || 0) + 1;
+        html.setAttribute("data-gamblium-ref-next", String(n));
+        r = "ref_" + n;
+        host.setAttribute(attr, r);
+      }
+      return [sel(r), ...rest];
+    }
+    return null;
+  };
+  const way = look(document);
+  return way && way.join(" >>> ");
+}
 
 // The page as a tree of roles and names (Claude in Chrome's read_page). filter: "all" | "interactive".
 function pageTree(filter, depth, rootRef, max) {
@@ -1028,7 +1076,7 @@ function realText(tabId, text, submit) {
   });
 }
 
-function realEval(tabId, code) {
+function realEval(tabId, code, limitMs = 8000) {
   return withDebugger(tabId, async (send) => {
     const r = await send("Runtime.evaluate", { expression: code, returnByValue: true, awaitPromise: true, userGesture: true });
     if (r.exceptionDetails) {
@@ -1036,7 +1084,7 @@ function realEval(tabId, code) {
       return { ok: false, error: (ex && (ex.description || ex.value)) || r.exceptionDetails.text || "the code threw" };
     }
     return { ok: true, real: true, value: r.result.value === undefined ? null : r.result.value };
-  });
+  }, limitMs);
 }
 
 // A drag with the real mouse: pressed at one point, moved in steps, let go at the other.
@@ -1506,7 +1554,7 @@ async function waitLoaded(tabId, ms = 20000) {
     const t = await tabNow(tabId);
     if (t.status === "complete") return t;
     tabId = t.id;
-    await sleepMs(150);
+    await sleepMs(50);
   }
   return tabNow(tabId);
 }
@@ -1569,12 +1617,13 @@ function pageLogin(user, pass, submit, site) {
 /** The tab, aimed at one of its frames when a command names it (frame=<address>): the exact
  *  address, else the same page with other parameters, else the only frame of that site. */
 async function inFrame(tab, address) {
-  if (!address) return tab;
+  if (address === undefined || address === null || address === "") return tab;
+  if (typeof address === "number") return { ...tab, inFrame: address };
   const frames = ((await chrome.webNavigation.getAllFrames({ tabId: tab.id }).catch(() => null)) || []).filter((f) => f.frameId !== 0);
   const cut = (u, n) => { try { const x = new URL(u); return n ? x.origin : x.origin + x.pathname; } catch { return ""; } };
   const only = (list) => (list.length === 1 ? list[0] : null);
-  const f = frames.find((x) => x.url === address) || only(frames.filter((x) => cut(x.url) === cut(address))) || only(frames.filter((x) => cut(x.url, 1) === cut(address, 1)));
-  if (!f) throw new Error("the page has no frame " + String(address).slice(0, 120));
+  const f = frames.find((x) => x.url === address) || only(frames.filter((x) => cut(x.url) === cut(address))) || only(frames.filter((x) => cut(address, 1) && cut(x.url, 1) === cut(address, 1))) || only(frames.filter((x) => x.url.includes(address)));
+  if (!f) throw new Error("the page has no frame " + String(address).slice(0, 120) + (frames.length ? "; its frames: " + frames.slice(0, 8).map((x) => x.url.slice(0, 120)).join(", ") : "") + ". Any part of the address that fits one frame will do, and tree gives refs inside frames");
   return { ...tab, inFrame: f.frameId };
 }
 
@@ -1968,25 +2017,25 @@ export function makeCtl(deps) {
     },
 
     // ---- read
-    page: async (c) => inPage(await resolveTab(c.tab), pageInfo, []),
-    text: async (c) => inPage(await resolveTab(c.tab), pageText, [c.selector || null, Number(c.max) || 50000]),
-    html: async (c) => inPage(await resolveTab(c.tab), pageHtml, [c.selector || null, Number(c.max) || 200000]),
-    links: async (c) => inPage(await resolveTab(c.tab), pageLinks, [Number(c.max) || 300]),
+    page: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageInfo, []),
+    text: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageText, [c.selector || null, Number(c.max) || 50000]),
+    html: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageHtml, [c.selector || null, Number(c.max) || 200000]),
+    links: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageLinks, [Number(c.max) || 300]),
     elements: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageElements, ["selector", c.selector, Number(c.max) || 50]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageElements, ["selector", c.selector, Number(c.max) || 50]);
     },
-    forms: async (c) => inPage(await resolveTab(c.tab), pageElements, ["forms", null, Number(c.max) || 200]),
+    forms: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageElements, ["forms", null, Number(c.max) || 200]),
     find: async (c) => {
-      if (c.query !== undefined) return inPage(await resolveTab(c.tab), pageFind, [String(c.query), Math.max(1, Math.min(50, Number(c.max) || 20))]);
+      if (c.query !== undefined) return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageFind, [String(c.query), Math.max(1, Math.min(50, Number(c.max) || 20))]);
       if (c.text === undefined) return { ok: false, error: "find needs text=<text it shows> or query=<what it is, e.g. \"search box\">" };
-      return inPage(await resolveTab(c.tab), pageElements, ["text", String(c.text), Number(c.max) || 30]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageElements, ["text", String(c.text), Number(c.max) || 30]);
     },
     attr: async (c) => {
       need(c, "selector", "name");
-      return inPage(await resolveTab(c.tab), pageAttr, [c.selector, String(c.name)]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAttr, [c.selector, String(c.name)]);
     },
-    storage: async (c) => inPage(await resolveTab(c.tab), pageStorage, [c.kind === "session" ? "session" : "local"]),
+    storage: async (c) => inPage(await inFrame(await resolveTab(c.tab), c.frame), pageStorage, [c.kind === "session" ? "session" : "local"]),
     screenshot: async (c) => {
       // until=<css> (or untiltext=<text>): a page drawn by its scripts is pictured once that is there.
       if (c.until !== undefined || c.untiltext !== undefined) {
@@ -2066,7 +2115,7 @@ export function makeCtl(deps) {
       }
       need(c, "selector");
       needGiven(c, "text");
-      const t = await resolveTab(c.tab);
+      const t = await inFrame(await resolveTab(c.tab), c.frame);
       if (c.real !== true) return inPage(t, pageType, [c.selector, String(c.text), !!c.submit]);
       const focused = await inPage(t, pageAct, ["focus", c.selector, null]);
       if (!focused || focused.ok === false) return focused;
@@ -2130,23 +2179,23 @@ export function makeCtl(deps) {
     select: async (c) => {
       need(c, "selector");
       needGiven(c, "value");
-      return inPage(await resolveTab(c.tab), pageAct, ["select", c.selector, String(c.value)]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["select", c.selector, String(c.value)]);
     },
     check: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageAct, ["check", c.selector, c.on !== false]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["check", c.selector, c.on !== false]);
     },
     hover: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageAct, ["hover", c.selector, null]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["hover", c.selector, null]);
     },
     focus: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageAct, ["focus", c.selector, null]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["focus", c.selector, null]);
     },
     submit: async (c) => {
       need(c, "selector");
-      return inPage(await resolveTab(c.tab), pageAct, ["submit", c.selector, null]);
+      return inPage(await inFrame(await resolveTab(c.tab), c.frame), pageAct, ["submit", c.selector, null]);
     },
     scroll: async (c) => {
       const t = await resolveTab(c.tab);
@@ -2196,15 +2245,15 @@ export function makeCtl(deps) {
         if (!json || !r || r.ok === false || typeof r.value !== "string") return r;
         try { return { ...r, value: JSON.parse(r.value) }; } catch (e) { return { ok: false, error: "json=true: the value is not JSON (" + String(e.message || e) + ")" }; }
       };
-      if (c.real === true) return parsed(await realEval(t.id, String(c.code)));
       // limit=<seconds>: longer than the page's usual 10 s, for this one eval (at most 120; give the
       // command a --timeout above it). `wait` already means "wait for the page" elsewhere.
       const limitS = Math.min(120, Math.max(10, Number(c.limit) || 10));
+      if (c.real === true) return parsed(await realEval(t.id, String(c.code), limitS * 1000));
       const r = await inPage(t, pageEval, [String(c.code), json], "MAIN", false, limitS * 1000);
       if (r && r.timedOut) return { ok: false, error: `the code ran longer than ${limitS} s and was left running in the page; give it limit=<seconds> (up to 120) and a --timeout above that, or log progress with console.log` };
       // A site that forbids eval: in the agent profile, run it the other way.
       if (r && r.ok === false && chrome.debugger && /unsafe-eval|Content Security Policy|Trusted ?Type|EvalError/i.test(r.error || "")) {
-        return parsed(await realEval(t.id, String(c.code)));
+        return parsed(await realEval(t.id, String(c.code), limitS * 1000));
       }
       return r;
     },
@@ -2212,7 +2261,29 @@ export function makeCtl(deps) {
     // ---- Claude in Chrome parity (owner, Nov 29 2026) -------------------------------------------
     tree: async (c) => {
       const filter = c.filter === "interactive" ? "interactive" : "all";
-      return inPage(await resolveTab(c.tab), pageTree, [filter, Math.max(1, Math.min(60, Number(c.depth) || 15)), c.ref ? String(c.ref) : null, Math.max(1000, Number(c.max) || 50000)]);
+      const tab = await resolveTab(c.tab);
+      const max = Math.max(1000, Number(c.max) || 50000);
+      const read = (at, ref, left) => inPage(at, pageTree, [filter, Math.max(1, Math.min(60, Number(c.depth) || 15)), ref, left]);
+      const mark = (r, id) => (r && r.tree ? { ...r, tree: r.tree.replace(/\[(ref_\d+)\]/g, `[f${id}_$1]`) } : r);
+      const from = c.ref ? refFrame(c.ref) : null;
+      if (from !== null) return mark(await read(await inFrame(tab, from), String(c.ref).replace(/^f\d+_/, ""), max), from);
+      if (c.frame) {
+        const at = await inFrame(tab, c.frame);
+        return mark(await read(at, null, max), at.inFrame);
+      }
+      const page = await read(tab, c.ref ? String(c.ref) : null, max);
+      if (c.ref || !page || page.ok === false || typeof page.tree !== "string") return page;
+      // What its frames hold comes after the page, each element with a ref that says its frame.
+      const frames = ((await chrome.webNavigation.getAllFrames({ tabId: tab.id }).catch(() => null)) || []).filter((f) => f.frameId !== 0 && /^(https?:|about:srcdoc)/.test(f.url)).slice(0, 12);
+      for (const f of frames) {
+        const left = max - page.tree.length;
+        if (left < 1000) break;
+        const r = mark(await read({ ...tab, inFrame: f.frameId }, null, left).catch(() => null), f.frameId);
+        if (!r || !r.tree) continue;
+        page.tree += `${page.tree ? "\n" : ""}- frame ${JSON.stringify(f.url.slice(0, 160))}\n` + r.tree.split("\n").map((l) => "  " + l).join("\n");
+        page.nodes += r.nodes || 0;
+      }
+      return page;
     },
     fill: async (c) => {
       need(c, "selector");
@@ -2630,6 +2701,11 @@ export function makeCtl(deps) {
       const sel = refSelector(asked);
       if (!sel) return { ok: false, error: `ref=${asked} is not a ref: refs look like ref_12 and come from tree, find, elements or forms` };
       if (cmd.selector === undefined) cmd = { ...cmd, selector: sel };
+      const inside = refFrame(asked);
+      if (inside !== null) {
+        if (!FRAME_OPS.has(cmd.op) || cmd.real === true || cmd.modifiers) return { ok: false, error: `${asked} is inside a frame: click, fill, press, type, select, check and the reading commands work there, without real=true or modifiers` };
+        cmd = { ...cmd, frame: inside };
+      }
     }
     if (cmd.tab !== undefined && typeof cmd.tab !== "number") {
       const n = Number(cmd.tab);
@@ -2650,6 +2726,11 @@ export function makeCtl(deps) {
       const began = Date.now();
       if (net && typeof touched === "number") await net.ensure(touched).catch(() => {});
       let answer;
+      if (asked !== undefined && cmd.op !== "tree" && cmd.selector === refSelector(asked)) {
+        const at = await resolveTab(cmd.tab).catch(() => null);
+        const way = at ? await inPage(typeof cmd.frame === "number" ? { ...at, inFrame: cmd.frame } : at, pageRefPath, [REF_ATTR, String(asked).replace(/^f\d+_/, "")]).catch(() => null) : null;
+        if (typeof way === "string" && way.includes(" >>> ")) cmd = { ...cmd, selector: way };
+      }
       try {
         answer = await handler(cmd);
       } catch (e) {

@@ -29,7 +29,7 @@ small patch. **Build** = we write it (extension, helper or Rust).
 | # | Feature | From | Status | What it takes |
 |---|---|---|---|---|
 | 12 | Full-page reading mode with read-aloud | Chrome 146, Edge (Immersive Reader) | Brave Speedreader exists but is off by policy | Turn Speedreader on, or build ours |
-| 13 | **PDF editor**: highlight, notes, draw, fill forms, sign, rotate/reorder pages, save | Edge (strongest), Chrome (highlights and notes) | Reader only | **Build**: the Rust engine below |
+| 13 | **PDF editor**: highlight, notes, draw, fill forms, sign, rotate/reorder pages, save | Edge (strongest), Chrome (highlights and notes) | Reader only | **Built**: the Rust engine below |
 | 14 | Web capture: a picture of an area or the whole page, then mark it up | Edge | **Have** the capture (#155-#177); markup is missing | Small: pen, arrow, box, blur on the result card |
 | 15 | Translate a page | Chrome, Edge | **Have** (Brave's translate, #137) | - |
 | 16 | Math solver / Lens: select an area and search it | Chrome (Lens), Edge | No | Build on our screenshot area picker |
@@ -38,7 +38,7 @@ small patch. **Build** = we write it (extension, helper or Rust).
 
 | # | Feature | From | Status | What it takes |
 |---|---|---|---|---|
-| 17 | !bangs in the address bar (`!w moon` searches Wikipedia) | Helium (10,700 bangs, offline) | No | **Build**: small, offline list in the extension |
+| 17 | !bangs in the address bar (`!w moon` searches Wikipedia) | Helium (10,700 bangs, offline) | No | **Built** |
 | 18 | Fingerprinting noise (canvas, audio, hardware) | Helium, Brave | **Have** (Brave's farbling) | - |
 | 19 | Built-in content blocker | Helium (uBlock Origin), Brave | **Have** (Brave Shields, our Gamblide panel) | - |
 | 20 | Nothing contacts the maker unless opted in; services self-hostable | Helium | Partly: telemetry off, Brave still checks updates and lists | Larger: needs a fork for some parts |

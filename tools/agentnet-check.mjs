@@ -37,6 +37,8 @@ const server = http.createServer((q, r) => {
   if (u.pathname === '/me') return send('text/html', `<title>Me</title><p id=c>${/sid=abc123/.test(q.headers.cookie || '') ? 'signed in' : 'signed out'}</p><p id=l></p><script>l.textContent=localStorage.getItem("token")</script>`, { 'Cache-Control': 'no-store' });
   if (u.pathname === '/frame') return send('text/html', '<title>f</title><p id=o></p><script>fetch("/api/users").then(r=>r.json()).then(j=>{o.textContent=j[0].name;parent.postMessage(j[0].name,"*")})</script>');
   if (u.pathname === '/outer') return send('text/html', `<title>Outer</title><p id=o>-</p><script>onmessage=(e)=>{o.textContent=e.data}</script><iframe src="http://localhost:${port}/frame"></iframe>`);
+  if (u.pathname === '/pay') return send('text/html', `<title>Pay</title><x-box></x-box><iframe src="http://localhost:${port}/card"></iframe><p id=o></p><p id=s></p><script>onmessage=(e)=>{o.textContent=e.data};customElements.define("x-box",class extends HTMLElement{constructor(){super();const h=this.attachShadow({mode:"open"});h.innerHTML="<button>Accept offer</button>";h.querySelector("button").onclick=()=>{s.textContent="Offer accepted"}}})</script>`);
+  if (u.pathname === '/card') return send('text/html', '<title>Card</title><label>Voucher <input id=v></label><button onclick="parent.postMessage(`Paid with ${v.value}`,`*`)">Pay now</button>');
   if (u.pathname === '/moving') return send('text/html', '<title>Moving</title><style>body{margin:0;background:#fff}#b{position:absolute;top:100px;width:80px;height:80px;background:#c33}</style><div id=b></div><script>let n=0;(function f(){n++;b.style.left=(n*4%600)+"px";requestAnimationFrame(f)})()</script>');
   if (u.pathname === '/') return send('text/html', '<title>Home</title><h1>Users</h1><p id=out>-</p><button onclick="load()">Load</button><button onclick="console.log(\'hello from page\');throw new Error(\'broken on purpose\')">Break</button><script>async function load(){try{const r=await fetch("/api/users");out.textContent=r.status+" "+JSON.stringify(await r.json())}catch(e){out.textContent="failed "+e.message}}</script>');
   r.writeHead(404, { 'Content-Type': 'text/html' }); r.end('nothing here');
@@ -105,6 +107,26 @@ try {
   v = (await ctl('text', `tab=${r.tab.id}`, 'selector=#o')).text;
   check('a frame from another site is covered, with a file as the answer', v === 'From a file', v);
   await ctl('route-remove');
+  // ---- Frames and web components
+  r = await ctl('open', `url=${site}/pay`, 'wait=true');
+  const P = `tab=${r.tab.id}`;
+  r = await ctl('tree', P, 'filter=interactive');
+  const refTo = (name) => new RegExp(`"${name}" \\[(\\w+)\\]`).exec(r.tree || '')?.[1];
+  const [voucher, pay, offer] = [refTo("Voucher"), refTo("Pay now"), refTo("Accept offer")];
+  check('tree: refs inside a frame of another site and inside a web component', /^f\d+_ref_/.test(voucher || '') && !!pay && /^ref_/.test(offer || ''), r);
+  await ctl('fill', P, `ref=${voucher}`, 'value=SAVE10');
+  await ctl('click', P, `ref=${pay}`);
+  r = await ctl('click', P, `ref=${offer}`);
+  await sleep(200);
+  v = (await ctl('text', P)).text;
+  check('they are filled and clicked by ref', r.ok && /Paid with SAVE10/.test(v) && /Offer accepted/.test(v), v);
+  check('text has a web component\'s words and no script', /Accept offer/.test(v) && !/attachShadow/.test(v), v);
+  r = await ctl('click', P, `ref=${voucher}`, 'real=true');
+  check('real input inside a frame is refused, not misplaced', r.ok === false && /inside a frame/.test(r.error), r);
+  r = await ctl('text', P, 'frame=/card');
+  check('frame= takes a part of its address', r.ok && /Voucher/.test(r.text), r);
+  r = await ctl('text', P, 'frame=/nope');
+  check('an unknown frame: the ones there are named', r.ok === false && /localhost/.test(r.error), r);
   r = await ctl('route', 'url=/x', 'block=true', 'status=200');
   check('two actions in one rule are refused', r.ok === false && /pick one/.test(r.error), r);
 

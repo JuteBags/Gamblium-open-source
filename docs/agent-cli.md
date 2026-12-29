@@ -17,10 +17,12 @@ gamblium ctl screenshot out=page.png
 gamblium ctl  ->  helper (local, token-protected)  ->  Gamblium extension  ->  browser
 ```
 
-- **No debugger is held.** Commands go through the extension, so tabs still
-  freeze and sleep as usual and no "being debugged" banner appears. Only the
-  `real=true` commands of the agent profile attach one, to one tab, for the
-  length of that one command.
+- **No debugger is held, unless you ask for something that needs one.** Commands
+  go through the extension, so tabs still freeze and sleep as usual and no
+  "being debugged" banner appears. The `real=true` commands of the agent profile
+  attach one, to one tab, for the length of that one command. Network rules
+  (`route`), kept bodies, `trace-start` and `video-start` hold one until you end
+  them, in an agent's browser only.
 - **Never in front.** No command needs the window to be showing, apart from
   `activate` and `window-focus`, whose job is to show it. See
   [Working in the background](#working-in-the-background).
@@ -116,8 +118,11 @@ gamblium close --agent
   https addresses (and `about:blank`). Files on this computer and the
   browser's own pages are refused.
 - **Cookies** can be read and set only in the agent profile.
-- **Not available:** response bodies of captured requests (use a proxy with
-  `gamblium launch --pentest --proxy ...`), a tab's back/forward list, the
+- **Frames and web components.** `tree` lists what is inside frames too, with
+  refs such as `f3_ref_2`; `click`, `fill`, `press`, `type`, `select`, `check` and
+  the reading commands take them. `frame=<part of its address>` does the same.
+  `real=true` does not work inside a frame.
+- **Not available:** a tab's back/forward list, the
   browser's own settings pages, file uploads in a person's window (`upload
   files=` works only in an agent's browser), and anything in another profile.
 
@@ -153,6 +158,44 @@ gamblium ctl navigate url=https://example.com wait=true
 gamblium ctl capture-list errors=true
 gamblium ctl capture-get id=<request id>   # full headers and a curl command
 gamblium ctl capture-stop
+```
+
+Test a page against an answer of your own, or with a request blocked:
+```
+gamblium-cli qa route url=/api/users status=503 body='{"error":"down"}'
+gamblium-cli qa open url=http://localhost:3000 wait=true
+gamblium-cli qa route-remove
+```
+In Git Bash write `url=api/users` or a full address: it rewrites arguments that
+start with a slash (Gamblium undoes the usual case).
+
+Keep what a page's requests answered, and save them as a HAR file:
+```
+gamblium-cli qa capture-start bodies=true
+gamblium-cli qa navigate url=https://example.com wait=true
+gamblium-cli qa capture-save out=run.har
+gamblium-cli qa capture-stop
+```
+
+Show what you did: a trace is one HTML page with every step, its picture, its
+requests and its console messages; a video is a `.webm` film of one tab.
+```
+gamblium-cli qa trace-start
+gamblium-cli qa click text="Pay" then wait text="Thank you"
+gamblium-cli qa trace-stop out=run.html
+```
+
+Carry a sign-in to another machine or a CI job. **The file signs in as you:**
+treat it like a password and never commit it.
+```
+gamblium-cli qa state-save out=state.json domain=example.com
+gamblium-cli ci state-load file=state.json
+```
+
+An agent that has no terminal can use the same browser as an MCP server, with
+six tools (any command is reachable through `browser_command`):
+```
+gamblium-cli mcp            # or: gamblium-cli mcp <session>
 ```
 
 Check a site you are authorised to test:
@@ -312,7 +355,7 @@ once, and runs as soon as they allow it.
 | `elements` | `[tab=<id>] selector=<css> [max=<count>]` | matching elements with text, attributes and a selector for each |
 | `forms` | `[tab=<id>]` | every form field with its label, type, value and a selector |
 | `find` | `[tab=<id>] text=<text> \| query=<what it is> [max=<count>]` | text=: elements whose own text contains the text; query=: elements by what they are for ("search box", "add to cart button"), best 20 first, each with a ref |
-| `tree` | `[tab=<id>] [filter=interactive] [depth=<15>] [ref=<ref>] [max=<chars>]` | the page as a tree of roles and names, each element with a ref (ref_12) that every selector= command takes as ref=; filter=interactive lists only what can be clicked or filled; ref= reads one part |
+| `tree` | `[tab=<id>] [filter=interactive] [depth=<15>] [ref=<ref>] [max=<chars>]` | the page and its frames as a tree of roles and names, each element with a ref (ref_12, or f3_ref_12 inside a frame) that every selector= command takes as ref=; filter=interactive lists only what can be clicked or filled; ref= reads one part |
 | `console` | `[tab=<id>] [pattern=<regex>] [errors=true] [limit=<n>] [clear=true] [stop=true]` | the page's console messages and uncaught errors; the first call starts watching the tab (kept across its navigations), later calls read; stop=true ends it |
 | `attr` | `[tab=<id>] selector=<css> name=<attribute>` | one attribute of one element |
 | `storage` | `[tab=<id>] [kind=local\|session]` | the page's localStorage or sessionStorage |
@@ -323,7 +366,7 @@ once, and runs as soon as they allow it.
 
 | Command | Arguments | What it does |
 |---|---|---|
-| `click` | `[tab=<id>] selector=<css> \| ref=<ref> \| text=<visible text> \| x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<address of a frame>]` | click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile |
+| `click` | `[tab=<id>] selector=<css> \| ref=<ref> \| text=<visible text> \| x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<part of a frame's address>]` | click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile |
 | `mouse` | `[tab=<id>] x=<px> y=<px> \| selector=<css> \| ref=<ref> [action=click\|double\|triple\|right\|move\|down\|up] [modifiers=ctrl+shift]` | real mouse input at a point of the page or an element's centre; move hovers (agent profile) |
 | `drag` | `[tab=<id>] from=<x,y> to=<x,y> [moves=<12>] [modifiers=shift]` | drag with the real mouse from one point of the page to another (agent profile) |
 | `fill` | `[tab=<id>] selector=<css> \| ref=<ref> value=<value> [frame=<address>]` | set a form field, whatever its kind: text, textarea, select (value or label), checkbox or radio (true/false) |

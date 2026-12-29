@@ -46,7 +46,7 @@ A stopped session starts by itself, hidden, when you send it a command.
 
 | What you get | Why it matters to an agent |
 |---|---|
-| No debugger attached | Sites see an ordinary browser; tabs still sleep and freeze; no "being debugged" bar |
+| No debugger attached (rules, kept bodies, traces and films hold one while they are on) | Sites see an ordinary browser; tabs still sleep and freeze; no "being debugged" bar |
 | No window needed | Works while the person uses their machine; never steals focus or the keyboard |
 | Load, then stop | A hidden page is frozen once it has loaded; nothing runs or redraws between your commands, so 9 tabs idle at about 2% of one core |
 | Lean pages | Hidden sessions skip pictures and web fonts: an 8-site job peaked at about 630 MB instead of 1.2 GB |
@@ -202,8 +202,24 @@ Everything Claude in Chrome does and the command for it:
 Picture: `gamblium-cli s screenshot tab=12 full=true out=page.png` (a file already
 there is replaced; the answer then says `overwrote: true`).
 
-What did the page request? `capture-start`, act, `capture-list errors=true`,
-`capture-get id=<n>` (headers and a ready curl command), `capture-stop`.
+What did the page request? `capture-start bodies=true`, act, `capture-list errors=true`,
+`capture-get id=<n>` (headers, the answer's body, a ready curl command),
+`capture-save out=run.har`, `capture-stop`.
+
+Test data or a failure instead of the real answer: `route url=/api/users status=503
+body='{"error":"down"}'` (or `block=true`, `file=`, `to=`, `headers=`, `delay=`,
+`times=1`), act, then `route-remove`.
+
+A frame or a web component: `tree` lists what is inside, with refs such as
+`f3_ref_2`; click and fill them like any other ref.
+
+A report of the run: `trace-start`, act, `trace-stop out=run.html` (every step with
+its picture, requests and console). A film: `video-start tab=12`, act, `video-stop
+out=run.webm`. A page on paper: `pdf tab=12 out=page.pdf`.
+
+A sign-in as a file, for CI or another session: `state-save out=state.json
+domain=example.com`, then `state-load file=state.json`. It signs in as the person:
+only when they asked for it, never committed or sent anywhere.
 
 Download: `gamblium-cli s download url=https://example.com/f.zip wait=true`,
 or straight from a terminal: `gamblium-dl <url> -d <folder>`. Torrents,

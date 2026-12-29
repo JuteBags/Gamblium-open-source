@@ -74,7 +74,7 @@ gamblium-cli <session> help                       # this list as JSON, from the 
 | `elements` | `[tab=<id>] selector=<css> [max=<count>]` | matching elements with text, attributes and a selector for each |
 | `forms` | `[tab=<id>]` | every form field with its label, type, value and a selector |
 | `find` | `[tab=<id>] text=<text> \| query=<what it is> [max=<count>]` | text=: elements whose own text contains the text; query=: elements by what they are for ("search box", "add to cart button"), best 20 first, each with a ref |
-| `tree` | `[tab=<id>] [filter=interactive] [depth=<15>] [ref=<ref>] [max=<chars>]` | the page as a tree of roles and names, each element with a ref (ref_12) that every selector= command takes as ref=; filter=interactive lists only what can be clicked or filled; ref= reads one part |
+| `tree` | `[tab=<id>] [filter=interactive] [depth=<15>] [ref=<ref>] [max=<chars>]` | the page and its frames as a tree of roles and names, each element with a ref (ref_12, or f3_ref_12 inside a frame) that every selector= command takes as ref=; filter=interactive lists only what can be clicked or filled; ref= reads one part |
 | `console` | `[tab=<id>] [pattern=<regex>] [errors=true] [limit=<n>] [clear=true] [stop=true]` | the page's console messages and uncaught errors; the first call starts watching the tab (kept across its navigations), later calls read; stop=true ends it |
 | `attr` | `[tab=<id>] selector=<css> name=<attribute>` | one attribute of one element |
 | `storage` | `[tab=<id>] [kind=local\|session]` | the page's localStorage or sessionStorage |
@@ -85,7 +85,7 @@ gamblium-cli <session> help                       # this list as JSON, from the 
 
 | Command | Arguments | What it does |
 |---|---|---|
-| `click` | `[tab=<id>] selector=<css> \| ref=<ref> \| text=<visible text> \| x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<address of a frame>]` | click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile |
+| `click` | `[tab=<id>] selector=<css> \| ref=<ref> \| text=<visible text> \| x=<px> y=<px> [nth=<n>] [real=true] [modifiers=ctrl+shift] [frame=<part of a frame's address>]` | click an element or a point of the page; nth= picks the nth of several matches (1 = first); modifiers: real input, agent profile |
 | `mouse` | `[tab=<id>] x=<px> y=<px> \| selector=<css> \| ref=<ref> [action=click\|double\|triple\|right\|move\|down\|up] [modifiers=ctrl+shift]` | real mouse input at a point of the page or an element's centre; move hovers (agent profile) |
 | `drag` | `[tab=<id>] from=<x,y> to=<x,y> [moves=<12>] [modifiers=shift]` | drag with the real mouse from one point of the page to another (agent profile) |
 | `fill` | `[tab=<id>] selector=<css> \| ref=<ref> value=<value> [frame=<address>]` | set a form field, whatever its kind: text, textarea, select (value or label), checkbox or radio (true/false) |

@@ -2324,7 +2324,7 @@ pub fn run(args: &[String]) -> i32 {
                     if let (Some(g), Some(obj)) = (granted.filter(|g| !g.is_null()), answer.as_object_mut()) {
                         obj.insert("permission".into(), g);
                     }
-                    println!("{}", serde_json::to_string_pretty(&answer).unwrap());
+                    println!("{}", serde_json::to_string_pretty(&crate::host::shorter(answer.clone())).unwrap());
                     if answer["ok"] == false { 1 } else { 0 }
                 }
                 Err(e) => {

@@ -87,11 +87,13 @@ checksum, and shows **Restart to update** in its menu; your windows and tabs com
 ![Torrent view](docs/design/torrent-view-dark.png)
 
 ### Made to be driven by AI agents
-- **`gamblium ctl`** and named sessions (**`gamblium-cli`**): about 90 commands for tabs, pages,
-  forms, input, downloads, cookies, network capture and screenshots, from any terminal or script.
+- **`gamblium ctl`** and named sessions (**`gamblium-cli`**): 113 commands for tabs, pages,
+  forms, input, downloads, cookies, network rules and capture, traces, video and screenshots, from any terminal or script.
   Reference: [docs/agent-cli.md](docs/agent-cli.md).
 - Sessions run **hidden** (no window) and **lean**: a page loads, the agent acts, the page freezes
-  again. An 8-site agent job peaked at ~715 MB and idled at 0.2 % of one core.
+  again. An 8-site agent job peaked at ~715 MB and a hidden session
+  with up to 7 pages idles at about 2 % of one core.
+- **An MCP server** (`gamblium-cli mcp`) for agents without a terminal: six tools.
 - **Full-page screenshots of any length** (a 54,000 px article in ~4 s), stitched by the helper.
 - **Honest about bot walls**: a Cloudflare or captcha check is recognised and reported, never
   evaded. A person opens the session in a window and passes it.

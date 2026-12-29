@@ -918,7 +918,7 @@ fn main() {
             };
             match run() {
                 Ok(answer) => {
-                    println!("{}", serde_json::to_string_pretty(&answer).unwrap());
+                    println!("{}", serde_json::to_string_pretty(&host::shorter(answer.clone())).unwrap());
                     if answer["ok"] == false {
                         std::process::exit(1);
                     }
@@ -1911,6 +1911,8 @@ fn run_launch(mut a: LaunchArgs) -> Result<(), String> {
     }
     if a.hidden {
         extra.push("--headless=new".into());
+        // A browser nobody sees is not heard either (a video an agent opened played aloud).
+        extra.push("--mute-audio".into());
         println!("hidden: no window will open. Control it with `gamblium ctl`, end it with `gamblium close --agent`.");
     }
     if a.pentest {
