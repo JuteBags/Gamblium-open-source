@@ -724,17 +724,17 @@ async function paintSpaceRow() {
     b.addEventListener('click', async () => { await send({ type: 'space-switch', groupId: s.id }); window.close(); });
     return el('li', {}, b);
   }));
-  // The space in view can move into a container of its own: its own cookies and logins, in its
+  // The space in view can move into a session of its own: its own cookies and logins, in its
   // own window (a named session).
   const here = r.spaces.find((s) => s.active);
   if (here) {
-    const c = el('button', { type: 'button', className: 'containerbtn', textContent: 'Container', title: `Move "${here.title || 'Untitled space'}" into a container of its own: its own logins and cookies, in its own window` });
+    const c = el('button', { type: 'button', className: 'containerbtn', textContent: 'Own session', title: `Move "${here.title || 'Untitled space'}" into its own session: its own logins and cookies, in its own window` });
     c.addEventListener('click', async () => {
       c.disabled = true;
       c.textContent = 'Moving…';
       const a = await send({ type: 'space-container', groupId: here.id });
       c.textContent = a?.ok ? `Moved ${a.moved}` : 'Failed';
-      c.title = a?.ok ? `In the container "${a.session}"` : (a?.error || 'Failed');
+      c.title = a?.ok ? `Now in the session "${a.session}"` : (a?.error || 'Failed');
       if (a?.ok) setTimeout(() => window.close(), 900);
     });
     $('spaceChips').append(el('li', {}, c));

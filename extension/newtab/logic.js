@@ -92,7 +92,7 @@ export const WIDGETS = [
   { id: 'status', label: 'Right now', hint: 'Tabs open, tabs asleep, memory in use.', on: true },
   { id: 'browsers', label: 'Recent sessions', hint: 'Personal, Work and your other sessions: go to one, or start it.', on: true },
   { id: 'top', label: 'Most visited', hint: 'What you open most, from this browser.', on: false },
-  { id: 'sessions', label: 'Saved tab sets', hint: 'Sets of tabs you saved.', on: false },
+  { id: 'sessions', label: 'Saved tabs', hint: 'Tabs you saved to open again later.', on: false },
   { id: 'downloads', label: 'Downloads', hint: 'The last few files.', on: false },
   { id: 'notes', label: 'Notes', hint: 'A few lines kept on this computer.', on: true },
   { id: 'todo', label: 'To do', hint: 'A short list you can tick off.', on: true },

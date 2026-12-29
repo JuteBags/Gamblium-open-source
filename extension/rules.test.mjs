@@ -120,8 +120,8 @@ test("the background level runs from 0 K (frozen solid) to 273 K (never frozen)"
   // Warmer means woken more often and for longer.
   const cold = tempPlan(39), warm = tempPlan(234);
   assert.ok(warm.wakeEveryMin < cold.wakeEveryMin && warm.wakeForSec > cold.wakeForSec);
-  assert.match(describeTemp(0), /^Frozen while hidden · 0 K$/);
-  assert.match(describeTemp(273), /^Always awake, never frozen · 273 K$/);
+  assert.match(describeTemp(0), /^Frozen · 0 K$/);
+  assert.match(describeTemp(273), /^Always awake · 273 K$/);
   assert.match(describeTemp(137), /^Frozen, wakes for 7 s every 15 min · 137 K$/);
 });
 
