@@ -1,6 +1,6 @@
 # "One click, one result": Gamblium demo film
 
-**Version 3, wide, 105.5 s** (1920x1080, 28 shots). Every feature's name is on top of its shot. The vertical is being remade as a film of its own; `?fmt=v` still holds pieces of the old one.
+**Version 3, wide, 105.5 s** (1920x1080, 28 shots). Every feature's name is on top of its shot. The vertical is being remade as a film of its own; `vertical.js` (`?fmt=v`) holds a rough of its bars 17 to 28.
 30 fps, music and sound, no voice, readable with the sound off. Style: Dark Tech Keynote, in Gamblium's black and white.
 
 The first cut (60 s) spent all its time on memory and its middle was slow. The owner asked for many features, faster,
