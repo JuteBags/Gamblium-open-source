@@ -60,7 +60,7 @@ import {
 } from "./sessions.js";
 import { attribute, proxyConfig, proxySummary, groupTotals, groupLimitPlan, withGroupIcon, splitGroupIcon } from "./tabstats.js";
 import { makeNet } from "./agentnet.js";
-import { adoptIds, consoleWatch, emptyIdMaps, firstId, makeCtl, noteReplaced } from "./agent.js";
+import { adoptIds, consoleWatch, emptyIdMaps, firstId, makeCtl, noteReplaced, recordingTabReplaced } from "./agent.js";
 import { pack, unpack } from "./pack.js";
 import { freeColour, listSpaces, nextSpace, switchPlan } from "./spaces.js";
 import { saveShot, screenshot, withDebugger } from "./shot.js";
@@ -881,6 +881,8 @@ chrome.tabs.onReplaced.addListener((added, removed) => {
     const maps = (await chrome.storage.session.get({ tabIdMaps: emptyIdMaps() })).tabIdMaps;
     await chrome.storage.session.set({ tabIdMaps: noteReplaced(maps, added, removed) });
   });
+  // A GIF recording follows the tab across a discard (its id changes), so it does not silently stop.
+  recordingTabReplaced(added, removed).catch(() => {});
   windowOf.set(added, windowOf.get(removed));
   windowOf.delete(removed);
   loadingNow.delete(removed);
