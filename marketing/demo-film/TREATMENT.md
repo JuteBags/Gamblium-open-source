@@ -1,6 +1,6 @@
 # "One click, one result": Gamblium demo film
 
-**Version 3, wide, 98.5 s** (1920x1080, 28 shots). Every feature's name is on top of its shot. **The vertical, 60.0 s**, is a film of its own (`vertical.js`, `?fmt=v`): 35 bars at 140 BPM, 19 shots, every cut on a bar. No words or buttons past x = 920 below y = 850, and nothing to read below y = 1500: phone apps put their own buttons there.
+**Version 3, wide, 98.5 s** (1920x1080, 28 shots). Every feature's name is on top of its shot. **The vertical, 60.0 s**, is a film of its own (`vertical.js`, `?fmt=v`): 35 bars at 140 BPM, 19 shots (freeze bar 15, question 17, test 18-19, empty tracks 20, drop 21), every cut on a bar. No words or buttons past x = 920 below y = 850, and nothing to read below y = 1500: phone apps put their own buttons there.
 30 fps, music and sound, no voice, readable with the sound off. Style: Dark Tech Keynote, in Gamblium's black and white.
 
 The first cut (60 s) spent all its time on memory and its middle was slow. The owner asked for many features, faster,

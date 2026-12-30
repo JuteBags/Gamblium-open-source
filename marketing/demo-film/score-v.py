@@ -20,7 +20,7 @@ for e in EV:
     t, k, n = e['t'], e['type'], e.get('n', 0)
     if k == 'shot' and e['k'] in SWEEP: sweep(t, SWEEP[e['k']]); swept.append(round(t, 3))
     if k == 'shot' and e.get('comes'): sweep(t, .24 if e['comes'] == 'whip' else .34, .16); swept.append(round(t, 3))
-    if k == 'click': add(out, tick(1.0), t, .8 * G); add(out, knock(210, .012), t, .5 * G)
+    if k == 'click': add(out, tick(1.0), t, .5 * G); add(out, knock(210, .012), t, .35 * G)
     if k == 'key': add(out, lp(tick(.9 + .04 * (n % 3)), 4500), t, .45 * G)
     if k == 'done': add(out, lp(tick(.8), 4000), t, .6 * G); add(out, lp(tick(1.1), 5000), t + .07, .6 * G)
     if k == 'gulp': add(out, knock(82, .045), t, .9 * G); add(out, lp(noise(.05), 900) * env_exp(.05, .015), t, .5 * G)

@@ -57,11 +57,11 @@ function dusty(u, fat) { // an old tab, eating memory: a cartoon, nobody's real 
 const chip = (x, y, z, a) => { X.save(); X.translate(x, y); X.rotate(a); X.scale(z, z); X.fillStyle = '#2F6B4C'; rr(-105, -42, 210, 84, 12); X.fill(); X.fillStyle = '#D6B45A'; for (let i = 0; i < 9; i++) X.fillRect(-92 + i * 21, 42, 12, 14); X.fillStyle = '#17191D'; for (const q of [-78, 38]) { rr(q, -26, 40, 46, 5); X.fill(); } say(null, 'RAM', 0, -2, 34, '#fff'); X.restore(); };
 
 /* ---------- the freeze ---------- */
-const frostAt = (i) => (i === CLICK ? .02 : BEAT * 2 + Math.floor(i / COLS) * BEAT / 2 + hash(i) * .1);           // the recipe tab, then a row every half beat
+const frostAt = (i) => (i === CLICK ? .02 : BEAT + Math.floor(i / COLS) * BEAT / 4 + hash(i) * .06);           // the recipe tab, then a row every quarter beat
 const napping = [...Array(N).keys()].filter((i) => !used.has(i) && i !== CLICK).sort((a, b) => hash(a + 5) - hash(b + 5)).slice(0, 28).sort((a, b) => a - b), sleepAt = {};
-napping.forEach((i, n) => { sleepAt[i] = (7 + Math.floor(n / 5)) * BEAT; });   // five neighbours together on every beat, the last three behind the question
-const wallAt = (u, z = 1) => wall({ x: CX, y: H / 2, z }, (i) => { const f = used.has(i) ? 0 : ss(seg(u, frostAt(i), frostAt(i) + .12)), big = i === CLICK ? .5 * (1 - eio(seg(u, BEAT, 2 * BEAT))) : 0; return { white: used.has(i), clock: f > .2 ? 6 + frostAt(i) : 6 + u, frost: f, sleep: sleepAt[i] !== undefined ? ss(seg(u, sleepAt[i], sleepAt[i] + .14)) : 0, s: 1 + big - .1 * Math.sin(Math.PI * seg(u, frostAt(i), frostAt(i) + .18)) * !used.has(i) + .16 * Math.sin(Math.PI * seg(u, (sleepAt[i] ?? 99) - .06, (sleepAt[i] ?? 99) + .14)) }; });
-const slow = (u) => 1 + .03 * seg(u, 0, 4 * BAR);
+napping.forEach((i, n) => { sleepAt[i] = (4 + Math.floor(n / 7)) * BEAT; });   // seven neighbours together on every beat of the second bar
+const wallAt = (u, z = 1) => wall({ x: CX, y: H / 2, z }, (i) => { const f = used.has(i) ? 0 : ss(seg(u, frostAt(i), frostAt(i) + .12)), big = i === CLICK ? .5 * (1 - eio(seg(u, BEAT / 2, BEAT))) : 0; return { white: used.has(i), clock: f > .2 ? 6 + frostAt(i) : 6 + u, frost: f, sleep: sleepAt[i] !== undefined ? ss(seg(u, sleepAt[i], sleepAt[i] + .14)) : 0, s: 1 + big - .1 * Math.sin(Math.PI * seg(u, frostAt(i), frostAt(i) + .18)) * !used.has(i) + .16 * Math.sin(Math.PI * seg(u, (sleepAt[i] ?? 99) - .06, (sleepAt[i] ?? 99) + .14)) }; });
+const slow = (u) => 1 + .03 * seg(u, 0, 3 * BAR);
 
 /* ---------- the test and its figures ---------- */
 const conditions = (n, light) => { for (let i = 0; i < n; i++) say('cond' + i, TEST.lines[i], CX, 390 + i * 64, fit(TEST.lines[i], 48, 930, 600, 'Inter'), light ? '#3A3F4A' : i ? '#C3C8D2' : COL.white, { wt: 600, fam: 'Inter' }); };
@@ -77,8 +77,8 @@ const names = (light) => TEST.gb.forEach(([who], n) => say('who' + n, who, BX, r
 const track = (n, inset, fill, line) => { rr(BX + inset, rowY(n) + inset * .1, BW - 2 * inset, BH - inset * .2, BH / 2); if (fill) { X.fillStyle = fill; X.fill(); } if (line) { X.strokeStyle = line; X.lineWidth = 4; X.stroke(); } };
 const SILENT = 3.5 * BEAT;   // the music stops for half a beat before the drop
 // Two laptops, alike, standing where the two tracks will be.
-const LAP = (n) => ({ x: BX + BW / 2 - 260, y: rowY(n) - 285, w: 520, h: 520 * .66 }), lands = (i) => (i % 15) * .005 + Math.floor(i / 15) * .03;
-const bothLaptops = (n, u, push) => { const L = LAP(n), cx = L.x + L.w / 2; grow(cx, L.y + L.h / 2, 1 + push * .03 * seg(u, 0, BAR), () => laptop(cx, L.y, L.w, .87 * eo(seg(u, BEAT, BEAT + .3)), (i) => seg(u, lands(i), lands(i) + .1), u + .01)); }
+const LAP = (n) => ({ x: BX + BW / 2 - 260, y: rowY(n) - 285, w: 520, h: 520 * .66 }), lands = (i) => (i % BC) * .008 + Math.floor(i / BC) * BEAT / 2;
+const bothLaptops = (n, u, push) => { const L = LAP(n), cx = L.x + L.w / 2; grow(cx, L.y + L.h / 2, 1 + push * .03 * seg(u, 0, 2 * BAR), () => laptop(cx, L.y, L.w, .87 * eo(seg(u, BAR, BAR + .3)), (i) => seg(u, lands(i), lands(i) + .1), u + .01)); }
 
 /* ---------- where things happen in the features ---------- */
 const VA = { x: 300, y: 380, z: 1.68 }, VB = { x: 343, y: 420, z: 1.9 }, RC = [311, 278], videoV = (u) => lerpV(VA, VB, eio(seg(u, BEAT, BEAT + .24))), onVideo = (p) => (u) => frame(IMG['video-v'], PIC, videoV(u)).at(p);
@@ -122,11 +122,11 @@ const SHOTS = [
     stage(true); page(IMG['inbox-asha'], PIC, { x: 300, y: 330, z: 1.75 }); title('Floating lyrics', true, 124); note('Illustration. An invented song', true);
     const n = Math.min(2, Math.floor(u / BAR)), q = u - n * BAR, im = IMG['song' + n], sw = [1240, 1240, 1340][n], w = 860, h = w * im.height / sw, x = CX - 40 - w / 2, y = 1100 - h / 2; grow(CX - 40, 1100, (1 + .03 * Math.exp(-((u % BEAT) * 10))) * lerp(.86, 1, back(seg(q, 0, .14), 1.4)), () => { card(x, y, w, h, 40, '#2A2C31', 'rgba(0,0,0,.5)'); X.save(); rr(x, y, w, h, 40); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(im, (im.width - sw) / 2, 0, sw, im.height, x, y, w, h); X.restore(); });
   }],
-  ['frost', 3, (u) => { stage(false); wallAt(u, slow(u)); ripple('name', 'Tab pausing', 290, 136, COL.white, u);
-    if (u > BEAT * 2) ripple('line', 'Unused tabs pause, then sleep', 408, 64, '#C9D3E6', u - BEAT * 2); if (u > BAR) say('nap', 'Sleeping tabs reload', CX, 480, 38, '#AEB4C0', { wt: 500, fam: 'Inter' }); }],
-  ['question', 1, (u) => { stage(false); wallAt(3 * BAR + u, slow(3 * BAR + u)); X.fillStyle = `rgba(3,3,4,${.74 * eo(seg(u, 0, .12))})`; X.fillRect(0, 0, W, H); ripple('q1', 'Does it', 710, 180, COL.white, u + .08); ripple('q2', 'save RAM?', 905, 180, COL.white, u + .04); if (u > BEAT * 2) ripple('q3', 'We measured.', 1130, 124, '#8FA3C4', u - BEAT * 2 + .02); }],
-  ['test', 1, (u) => { // the same laptop twice, one line of the conditions a beat; the gauge is how full it was once the tabs had loaded, about 2 of 16 GB free
-    stage(false); say('how', 'How we measured', CX, 280, 104, COL.white, { pass: true }); conditions(Math.min(3, 1 + Math.floor((u + .02) / BEAT))); [0, 1].forEach((n) => bothLaptops(n, u, 1));
+  ['frost', 2, (u) => { stage(false); wallAt(u, slow(u)); ripple('name', 'Tab pausing', 290, 136, COL.white, u);
+    if (u > BEAT) ripple('line', 'Unused tabs pause, then sleep', 408, 64, '#C9D3E6', u - BEAT); if (u > BAR) say('nap', 'Sleeping tabs reload', CX, 480, 38, '#AEB4C0', { wt: 500, fam: 'Inter' }); }],
+  ['question', 1, (u) => { stage(false); wallAt(2 * BAR + u, slow(2 * BAR + u)); X.fillStyle = `rgba(3,3,4,${.74 * eo(seg(u, 0, .12))})`; X.fillRect(0, 0, W, H); ripple('q1', 'Does it', 710, 180, COL.white, u + .08); ripple('q2', 'save RAM?', 905, 180, COL.white, u + .04); if (u > BEAT * 2) ripple('q3', 'We measured.', 1130, 124, '#8FA3C4', u - BEAT * 2 + .02); }],
+  ['test', 2, (u) => { // the same laptop twice: the tabs in the first bar, the laptop and the runs in the second; the gauge is how full it was once the tabs had loaded, about 2 of 16 GB free
+    stage(false); say('how', 'How we measured', CX, 280, 104, COL.white, { pass: true }); conditions(u < BAR ? 1 : u < BAR + BEAT ? 2 : 3); [0, 1].forEach((n) => bothLaptops(n, u, 1));
   }],
   ['tension', 1, (u) => { // each laptop flattens into its own empty track; the tracks are squeezed on every beat, never filled; black for the half beat the music is silent
     const k = Math.min(3, Math.floor(u / BEAT)), q = u - k * BEAT, inset = 38 * [1, 2, 3].reduce((a, n) => a + back(seg(u, n * BEAT, n * BEAT + .16), 2), 0), p = eio(seg(u, 0, .26)); if (u >= SILENT) { X.fillStyle = COL.black; X.fillRect(0, 0, W, H); return; } stage(false);
@@ -201,8 +201,8 @@ window.TEXTS = () => texts;
 const on = (k, type, beats, o) => beats.map((b, n) => ({ t: S[k] + b * BEAT, type, n, ...o }));
 window.EV = [...CUT.map((c) => ({ t: c.t0, type: 'shot', k: c.k, d: c.d, bar: c.bar, comes: COMES[c.k] })),
   ...on('hook', 'land', [1, 2, 3]), ...[0, 1, 2, 3, 4, 5].map((n) => ({ t: S.six + n * .07, type: 'light', n })), ...on('roast', 'gulp', [1, 2, 3, 4, 5, 6, 7]), ...on('video', 'click', [1, 3, 5]), ...on('video', 'done', [5.3]), ...on('words', 'click', [.5, 2]), ...on('words', 'step', [2.5, 3, 3.5, 4]), ...on('volume', 'click', [.25]), ...on('lyrics', 'step', [4, 8]),
-  { t: S.frost + .02, type: 'freeze', n: 9 }, ...on('frost', 'freeze', [...Array(9).keys()].map((n) => 2 + n / 2)), ...on('frost', 'sleep', [7, 8, 9, 10, 11, 12]),
-  ...on('test', 'land', [0]), ...on('test', 'light', [.1]), ...on('test', 'step', [1]), ...on('test', 'step', [2]), ...on('tension', 'tighten', [0, 1, 2, 3]), ...on('figures', 'drop', [0]),
+  { t: S.frost + .02, type: 'freeze', n: 9 }, ...on('frost', 'freeze', [...Array(9).keys()].map((n) => 1 + n / 4)), ...on('frost', 'sleep', [4, 5, 6, 7]),
+  ...on('test', 'step', [0, .5, 1, 1.5, 2, 4, 5]), ...on('tension', 'tighten', [0, 1, 2, 3]), ...on('figures', 'drop', [0]),
   ...on('pdf', 'click', [.05, 6]), ...[1, 2, 3, 4, 5, 6].map((n) => ({ t: S.pdf + BEAT + n * .1, type: 'key', n })), ...on('phone', 'done', [2]), ...on('phone', 'step', [4]), ...on('macro', 'click', [.5, 1.5, 2.5, 3.25, 4]), ...on('macro', 'step', [5, 6, 7, 7.5]), ...on('macro', 'done', [8]), ...on('agent', 'click', [5]), ...on('grid', 'land', [0, 1])].sort((a, b) => a.t - b.t);
 await Promise.all([...FILES.map(([k, f]) => load(k, f)), document.fonts.load('700 40px InterTight'), document.fonts.load('600 40px InterTight'), document.fonts.load('500 40px Inter'), document.fonts.load('600 40px Inter')]);
 window.render(0); window.READY = true;
