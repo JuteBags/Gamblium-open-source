@@ -73,7 +73,7 @@
 
   const CSS = `
     :host { all: initial; position: fixed; inset: 0; z-index: 2147483647; font: 400 13px/1.3 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; color: #E9EBF0;
-      --panel: rgba(34,44,64,.96); --rim: rgba(255,255,255,.1); --muted: #C9CED8; --hi: #7FA6F0; --go-bg: #E4E6EB; --go-ink: #182030; --bad: #FF8A80; --shade: 0 10px 30px rgba(0,0,0,.5); }
+      --panel: rgba(20,21,26,.94); --rim: rgba(255,255,255,.1); --muted: #C9CED8; --hi: #8FA3C4; --go-bg: #E4E6EB; --go-ink: #030304; --bad: #FF8A80; --shade: 0 10px 30px rgba(0,0,0,.5); }
     @media (prefers-color-scheme: light) { :host { color: #121316; --panel: rgba(250,250,252,.97); --rim: rgba(0,0,0,.1); --muted: #3A3F4A; --hi: #3F5A85; --go-bg: #121316; --go-ink: #fff; --bad: #B3261E; --shade: 0 10px 30px rgba(0,0,0,.18); } }
     [hidden] { display: none !important; }
     .veil { position: fixed; inset: 0; cursor: crosshair; background: rgba(3,3,4,.42); }

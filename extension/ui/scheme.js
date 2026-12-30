@@ -14,7 +14,7 @@
   window.gambliumColours = (c) => {
     const s = document.documentElement.style;
     s.removeProperty('color-scheme');
-    for (const p of ['--accent', '--accent-strong', '--on-accent', '--bg', '--text', '--text-muted', '--surface', '--surface-raised', '--border']) s.removeProperty(p);
+    for (const p of ['--accent', '--accent-strong', '--on-accent', '--bg', '--text', '--text-muted']) s.removeProperty(p);
     if (!c) return;
     if (ok(c.accent)) {
       s.setProperty('--accent', c.accent);
@@ -26,11 +26,6 @@
       s.setProperty('--bg', c.bg);
       s.setProperty('--text', dark ? '#e6e8ec' : '#121316');
       s.setProperty('--text-muted', dark ? '#a3a7b0' : '#50555f');
-      // The surfaces are steps up from that ground, so cards never keep the scheme's own hue.
-      const step = (n) => `color-mix(in oklab, #fff ${n}%, ${c.bg})`;
-      s.setProperty('--surface', step(dark ? 6 : 60));
-      s.setProperty('--surface-raised', step(dark ? 11 : 30));
-      s.setProperty('--border', `color-mix(in oklab, ${dark ? '#fff' : '#000'} ${dark ? 18 : 14}%, ${c.bg})`);
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
     }
   };
