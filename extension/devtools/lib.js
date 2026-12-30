@@ -1009,3 +1009,29 @@ export function graphqlFinding(res) {
   const flag = /lab-flag\{[^}]*graphql/i.test(body);
   return { hit: schema || flag, introspectionEnabled: schema, flag, dangerous: schema || flag };
 }
+
+// ---- Prototype pollution (owner, Dec 30 2026) -------------------------------
+// Adds a __proto__ key to a JSON body (a merge/update endpoint) and flags a server that merges it —
+// a polluted prototype can grant admin, bypass checks, or reach RCE via a gadget. The payload only
+// sets a marker property; it changes nothing on this side.
+
+/** A copy of a JSON body with a __proto__ pollution key inserted (other fields kept). The key is
+ *  injected by string surgery because `__proto__` in an object literal is the prototype setter, not
+ *  an own property. A non-object body is replaced by a standalone pollution payload. */
+export function protoInject(body) {
+  const text = String(body || "").trim();
+  const inject = `"__proto__":{"gxpolluted":true}`;
+  if (text.startsWith("{")) {
+    const inner = text.slice(1).replace(/^\s+/, "");
+    return inner.startsWith("}") ? `{${inject}${inner}` : `{${inject},${inner}`;
+  }
+  return `{${inject}}`;
+}
+
+/** The server merged our __proto__ key (prototype pollution), by an explicit tell or the lab flag. */
+export function protoPollutionFinding(res) {
+  const body = String(res?.body || "");
+  const merged = /dangerous_key_merged"?\s*:\s*true|"polluted"\s*:\s*true|__proto__.*merged/i.test(body);
+  const flag = /lab-flag\{[^}]*proto/i.test(body);
+  return { hit: merged || flag, merged, flag, dangerous: merged || flag };
+}
