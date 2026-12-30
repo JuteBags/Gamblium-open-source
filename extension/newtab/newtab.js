@@ -2,10 +2,10 @@
 // the page only reacts to the person using it. The one timer is the clock:
 // one tick a minute, and only while the page is showing.
 import {
-  classify, siteLabel, pickSites, sameSites, statusLine, readPrefs, cleanPin, addPin, movePin, isPinned,
+  classify, siteLabel, pickSites, sameSites, readPrefs, cleanPin, addPin, movePin, isPinned,
   greeting, ago, suggest, hostOf, fillSites, openTabFor, WIDGETS, MAX_PINS,
   searchUrl, cleanTodos, monthGrid, zoneName, timeOptions, heaviest, recentPages, MAX_TODOS, MAX_ZONES,
-  CARDS, cardSize, moveCard, nudgeCard, sizeCard, snapSize, rowsFor, readLayout,
+  CARDS, cardSize, moveCard, nudgeCard, sizeCard, snapSize, rowsFor, readLayout, LISTS, pickUp, nowLine,
 } from './logic.js';
 import { $, el, send, openPage } from '../ui/page.js';
 import { showUpdateBanner } from '../ui/update-banner.js';
@@ -17,6 +17,8 @@ import { resolve, suggestRoutes } from '../routes.js'; // also brings the stored
 const KEY = 'gamblium.newtab';
 const PICTURE = 'gamblium.newtab.picture';
 const TOP_CACHE = 'gamblium.topSites';
+const EMPTY = 'gamblium.newtab.empty';
+const NOW = 'gamblium.newtab.now';
 const root = document.documentElement;
 const local = {
   get: (k) => {
@@ -218,6 +220,7 @@ function runClock() {
 }
 document.addEventListener('visibilitychange', () => {
   runClock();
+  if (document.visibilityState === 'visible' && prefs.widgets.status) loadStatus(); // the counts moved on meanwhile
   if (document.visibilityState === 'hidden') keepNotes();
 });
 
@@ -388,6 +391,14 @@ function row({ icon, text, note = '', href, title, act }) {
 function fill(id, items, known = true) {
   $(id).replaceChildren(...items.slice(0, rowsOf(id)).map((item) => (item instanceof Node && item.tagName === 'LI' ? item : el('li', {}, item))));
   $(`${id}-empty`).hidden = !(known && items.length === 0);
+  if (!known || !LISTS.includes(id)) return;
+  // A list with nothing in it is not drawn, and the next page starts knowing that (first.js).
+  // While Customise is open every card shows, so a card just switched on is seen.
+  const empty = new Set((root.dataset.empty ?? '').split(' ').filter(Boolean));
+  if (items.length) empty.delete(id);
+  else empty.add(id);
+  root.dataset.empty = [...empty].join(' ');
+  local.set(EMPTY, JSON.stringify([...empty]));
 }
 
 function paintTop() {
@@ -438,12 +449,11 @@ async function loadClosed() {
     const { closedClearedAt = 0 } = await chrome.storage.local.get({ closedClearedAt: 0 });
     const closed = (await chrome.sessions.getRecentlyClosed({ maxResults: 25 })).filter((c) => (c.lastModified ?? 0) * 1000 > closedClearedAt && (c.tab ? web(c.tab) : (c.window?.tabs ?? []).some(web)));
     const now = Date.now();
-    const items = [];
     // Closed tab groups (kept by the extension; the browser's list has none), in time order with the rest.
     const groups = ((await send({ type: 'closed-groups' }))?.groups ?? []).filter((g) => g.at > closedClearedAt);
     // A closed group's own tabs are not listed again under it (closing the group closed them).
     const inGroup = (c) => c.tab && groups.some((g) => Math.abs(g.at - (c.lastModified ?? 0) * 1000) < 10_000 && g.tabs.some((t) => t.url === c.tab.url));
-    const rows = [...closed.filter((c) => !inGroup(c)).map((c) => ({ at: (c.lastModified ?? 0) * 1000, c })), ...groups.map((g) => ({ at: g.at, g }))].sort((a, b) => b.at - a.at).slice(0, 11);
+    const rows = [...closed.filter((c) => !inGroup(c)).map((c) => ({ at: (c.lastModified ?? 0) * 1000, c })), ...groups.map((g) => ({ at: g.at, g }))].sort((a, b) => b.at - a.at);
     // The default No session window: everything, across sessions (owner, Nov 20 2026). A session
     // closed whole is listed by its name; what other sessions closed, with their name.
     const all = await send({ type: 'native', request: { type: 'closed-all' } }).catch(() => null);
@@ -451,13 +461,18 @@ async function loadClosed() {
       const open = (p) => (p.id === 'default' ? send({ type: 'native', request: { type: 'start-main' } }) : send({ type: 'native', request: { type: 'named-sessions', args: [p.open ? 'focus' : 'open', `#${p.id}`] } }));
       const openUrl = (p, url) => (p.id === 'default' ? send({ type: 'native', request: { type: 'open-in-main', url } }) : send({ type: 'native', request: { type: 'named-sessions', args: ['open-url', `#${p.id}`, url] } }));
       for (const p of all.profiles) {
-        if (!p.open && p.closedAt && p.closedAt > closedClearedAt) rows.push({ at: p.closedAt, s: p });
+        if (!p.open && p.closedAt && p.closedAt > closedClearedAt) rows.push({ at: p.closedAt, id: p.id, s: p });
         for (const it of p.items || []) if (it.at > closedClearedAt) rows.push({ at: it.at, other: { p, it, open, openUrl } });
       }
-      rows.sort((a, b) => b.at - a.at);
-      rows.splice(11);
     }
-    for (const { at, c, g, s, other } of rows) {
+    // Your other sessions are in the same list, unless they have a card of their own.
+    const others = prefs.widgets.browsers ? [] : ((await readSessions())?.list ?? []).filter((s) => !s.here && (s.open || s.closedAt)).map((s) => ({ at: s.closedAt, id: s.id, open: s.open, session: s }));
+    const items = [];
+    for (const { at, c, g, s, other, session } of pickUp(rows, others, rowsOf('closed'))) {
+      if (session) {
+        items.push(sessionRow(session, now, loadClosed));
+        continue;
+      }
       if (s) {
         items.push(row({ icon: glyph(GLYPH.window), text: s.name, note: `closed ${ago(at, now)}`, title: `Open ${s.name} again`, act: () => (s.id === 'default' ? send({ type: 'native', request: { type: 'start-main' } }) : send({ type: 'native', request: { type: 'named-sessions', args: ['open', `#${s.id}`] } })) }));
         continue;
@@ -486,7 +501,7 @@ async function loadClosed() {
       }
     }
     fill('closed', items);
-    $('closedClear').hidden = items.length === 0;
+    $('closedClear').hidden = rows.length === 0;
   } catch {
     fill('closed', []);
   }
@@ -494,68 +509,64 @@ async function loadClosed() {
 
 async function loadStatus() {
   const status = await send({ type: 'status' });
-  if (typeof status?.total !== 'number') return void ($('sLine').textContent = 'Gamblium did not answer.');
-  const asleep = status.reasons?.['already asleep'] ?? 0;
-  $('sTabs').textContent = status.total;
-  $('sAsleep').textContent = asleep;
-  $('sFrozen').textContent = typeof status.frozen === 'number' ? status.frozen : '–';
-  if (typeof status.availableMb === 'number') $('sFree').textContent = `${(status.availableMb / 1024).toFixed(1)} GB`;
-  try {
-    const { capacity, availableCapacity } = await chrome.system.memory.getInfo();
-    const used = Math.round(((capacity - availableCapacity) / capacity) * 100);
-    $('sUsed').style.width = `${used}%`;
-    $('sMeter').ariaLabel = `Memory in use: ${used}%`;
-    $('sLine').textContent = `${used}% of ${(capacity / 2 ** 30).toFixed(0)} GB memory in use on this computer`;
-  } catch {
-    $('sLine').textContent = statusLine(status);
-  }
-  $('sleepAll').disabled = status.total - asleep <= 1;
+  const now = nowLine(status);
+  root.dataset.now = now ? 'on' : 'off'; // no web page open: nothing to say
+  local.set(NOW, root.dataset.now);
+  if (!now) return;
+  $('sTabs').textContent = now.tabs;
+  $('sLine').textContent = now.states;
+  $('sFree').textContent = typeof status.availableMb === 'number' ? `${(status.availableMb / 1024).toFixed(1)} GB free` : '';
+  for (const k of ['awake', 'frozen', 'asleep']) $('sSplit').querySelector(`.${k}`).style.flexGrow = now[k];
+  $('sleepAll').disabled = now.awake + now.frozen === 0;
 }
 $('sleepAll').addEventListener('click', async () => {
   $('sleepAll').disabled = true;
   const answer = await send({ type: 'sleep-now' });
   await loadStatus();
   const n = answer?.slept ?? 0;
-  $('sLine').textContent = n ? `Put ${n} tab${n === 1 ? '' : 's'} to sleep.` : 'Nothing to put to sleep: the other tabs are playing, pinned awake or already asleep.';
+  $('sLine').textContent = n ? `Put ${n} tab${n === 1 ? '' : 's'} to sleep.` : 'Nothing to sleep: the rest are playing, showing or kept awake.';
 });
 $('openDash').addEventListener('click', () => openPage('ui/dashboard.html'));
 
-// Recent sessions: the owner's own Gamblium (Personal) and every named session, open ones first,
-// then the one closed last. A click goes to an open one, or starts a closed one in its window.
-async function loadBrowsers() {
+/** The owner's own Gamblium (Personal) and every named session, open ones first, then the one
+ *  closed last: { list }, or null when they could not be read. */
+async function readSessions() {
   const r = await send({ type: 'native', request: { type: 'named-sessions', args: ['list'] } });
-  if (!r || r.ok === false || !Array.isArray(r.sessions)) {
-    $('browsers-empty').textContent = 'The sessions could not be read.';
-    return fill('browsers', []);
-  }
-  $('browsers-empty').textContent = 'No sessions yet: make one in the Session manager.';
+  if (!r || r.ok === false || !Array.isArray(r.sessions)) return null;
   const me = (await send({ type: 'native', request: { type: 'ping' } }))?.browserPid ?? null;
   const all = [];
   const d = r.default;
   if (d) all.push({ name: d.named ? d.name : 'Personal', id: 'default', open: d.state === 'running', closedAt: d.closedAt ?? 0, pid: d.pid });
   for (const s of r.sessions) if (!s.test && !s.temp) all.push({ name: s.name, id: s.id, open: s.state !== 'stopped', closedAt: s.closedAt ?? 0, pid: s.pid });
+  for (const s of all) s.here = !!me && s.pid === me;
   all.sort((a, b) => (b.open - a.open) || (b.closedAt - a.closedAt));
-  const now = Date.now();
-  let lastShown = false;
-  fill('browsers', all.slice(0, 8).map((s) => {
-    const here = me && s.pid === me;
-    let note = here ? 'this window' : s.open ? 'open' : s.closedAt ? `closed ${ago(s.closedAt, now)}` : 'not started yet';
-    if (!s.open && !lastShown && s.closedAt) { note = `continue · ${note}`; lastShown = true; }
-    const act = here ? null
-      : s.id === 'default' ? () => send({ type: 'native', request: { type: 'start-main' } })
-      : () => send({ type: 'native', request: { type: 'named-sessions', args: [s.open ? 'focus' : 'open', `#${s.id}`] } }).then(() => setTimeout(loadBrowsers, 1500));
-    return row({ icon: glyph(GLYPH.window), text: s.name, note, title: here ? 'You are in this one' : s.open ? `Go to ${s.name}` : `Open ${s.name} with its tabs`, act });
-  }));
+  return { list: all };
+}
+/** A session's row: a click goes to an open one, or starts a closed one in its window. */
+function sessionRow(s, now, again, first = false) {
+  const note = s.here ? 'this window' : s.open ? 'open' : s.closedAt ? `${first ? 'continue · ' : ''}closed ${ago(s.closedAt, now)}` : 'not started yet';
+  const act = s.here ? null
+    : s.id === 'default' ? () => send({ type: 'native', request: { type: 'start-main' } })
+    : () => send({ type: 'native', request: { type: 'named-sessions', args: [s.open ? 'focus' : 'open', `#${s.id}`] } }).then(() => setTimeout(again, 1500));
+  return row({ icon: glyph(GLYPH.window), text: s.name, note, title: s.here ? 'You are in this one' : s.open ? `Go to ${s.name}` : `Open ${s.name} with its tabs`, act });
+}
+async function loadBrowsers() {
+  const r = await readSessions();
+  $('browsers-empty').textContent = r ? 'No sessions yet: make one in the Session manager.' : 'The sessions could not be read.';
+  const all = r?.list ?? [];
+  const last = all.find((s) => !s.open && s.closedAt);
+  fill('browsers', all.slice(0, 8).map((s) => sessionRow(s, Date.now(), loadBrowsers, s === last)));
 }
 
 async function loadSessions() {
   const list = await send({ type: 'session-list' });
   const now = Date.now();
   fill('sessions', (Array.isArray(list) ? list : []).map((s) =>
-    row({ icon: glyph(GLYPH.stack), text: s.name, note: `${s.tabs} tab${s.tabs === 1 ? '' : 's'} · ${ago(s.savedAt, now)}`, title: `Open the session "${s.name}"`, act: () => send({ type: 'session-restore', name: s.name }) })));
+    row({ icon: glyph(GLYPH.stack), text: s.name, note: `${s.tabs} tab${s.tabs === 1 ? '' : 's'} · ${ago(s.savedAt, now)}`, title: `Open the tabs saved as "${s.name}"`, act: () => send({ type: 'session-restore', name: s.name }) })));
 }
 $('openSessions').addEventListener('click', () => openPage('ui/sessions.html'));
 $('browsersManager').addEventListener('click', () => openPage('ui/sessions.html'));
+$('closedManager').addEventListener('click', () => openPage('ui/sessions.html'));
 $('closedClear').addEventListener('click', async () => {
   await chrome.storage.local.set({ closedClearedAt: Date.now() });
   loadClosed();
@@ -934,7 +945,7 @@ $('search').addEventListener('submit', (e) => {
 // ---- moving and resizing the cards: drag a card by its title, drag its corner, or use the keys on the corner
 
 /** The card ids on the page now (switched on), in order. */
-const shownCards = () => prefs.layout.order.filter((id) => prefs.widgets[id]);
+const shownCards = () => prefs.layout.order.filter((id) => prefs.widgets[id] && cardOf(id)?.offsetParent);
 /** Saves a changed layout; a card whose height changed asks for its rows again. */
 function keepLayout(next, id) {
   if (next === prefs.layout) return;
@@ -1045,6 +1056,7 @@ function paintPanel() {
       prefs.widgets[w.id] = box.checked;
       save();
       loadShown();
+      if (w.id === 'browsers' && prefs.widgets.closed) loadClosed(); // sessions move out of, or back into, that list
       if (w.id === 'clock' || w.id === 'zones') runClock();
     });
     // Rule 11: the name says it; what the card shows is the row's tooltip, not a second line under every switch.
@@ -1064,6 +1076,7 @@ function paintPanel() {
 }
 function showPanel(open) {
   panel.hidden = !open;
+  root.toggleAttribute('data-customising', open);
   $('customise').ariaExpanded = String(open);
   if (open) {
     paintPanel();

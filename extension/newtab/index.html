@@ -19,8 +19,7 @@
 </header>
 
 <main>
-  <!-- One hero: the greeting leads, the time sits in the date line (critique, Nov 13 2026:
-       a large clock beside the greeting made two headlines compete). -->
+  <!-- Greeting, date and time share one line: the search under it is what the page is for. -->
   <section class="hero" data-widget="clock" aria-label="Time">
     <div class="hgroup">
     <p id="hello" class="hello">&nbsp;</p>
@@ -36,6 +35,17 @@
     </form>
     <ul id="suggest" class="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
   </div>
+
+  <!-- Right now, in one line: how many tabs, what they are doing, the memory free. The line opens Tabs and memory. -->
+  <section class="now" data-widget="status" aria-label="Right now">
+    <button type="button" id="openDash" class="nowfacts" title="Tabs and memory">
+      <b id="sTabs"></b>
+      <span class="split" id="sSplit" aria-hidden="true"><i class="awake"></i><i class="frozen"></i><i class="asleep"></i></span>
+      <span id="sLine" role="status"></span>
+      <span id="sFree" class="free"></span>
+    </button>
+    <button type="button" id="sleepAll" class="quiet" disabled>Sleep hidden tabs</button>
+  </section>
 
   <!-- Spaces: this window's tab groups, one open at a time (spaces.js). -->
   <nav class="spaces" id="spacesBar" aria-label="Spaces" hidden>
@@ -76,26 +86,13 @@
     </section>
 
     <section class="card" data-widget="closed" aria-labelledby="closed-title">
-      <h2 id="closed-title">Recently closed</h2>
-      <button type="button" id="closedClear" class="headbtn" title="Clear this list (the pages stay in History)">Clear</button>
-      <ul id="closed" class="rows"></ul>
-      <p id="closed-empty" class="empty" hidden>Nothing closed yet in this session.</p>
-    </section>
-
-    <section class="card" data-widget="status" aria-labelledby="status-title">
-      <h2 id="status-title">Right now</h2>
-      <dl class="facts">
-        <div><dt>Tabs open</dt><dd id="sTabs">&ndash;</dd></div>
-        <div><dt>Frozen</dt><dd id="sFrozen">&ndash;</dd></div>
-        <div><dt>Asleep</dt><dd id="sAsleep">&ndash;</dd></div>
-        <div><dt>Memory free</dt><dd id="sFree">&ndash;</dd></div>
-      </dl>
-      <div class="meter" role="img" id="sMeter" aria-label="Memory in use"><span id="sUsed"></span></div>
-      <p id="sLine" class="meta">&nbsp;</p>
-      <div class="acts">
-        <button type="button" id="sleepAll" class="primary">Sleep hidden tabs</button>
-        <button type="button" id="openDash" class="quiet">Tabs and memory</button>
+      <h2 id="closed-title">Pick up where you left off</h2>
+      <div class="headbtns">
+        <button type="button" id="closedClear" class="headbtn" title="Clear the closed tabs from this list (the pages stay in History)">Clear</button>
+        <button type="button" id="closedManager" class="headbtn" title="Open the Session manager">Sessions</button>
       </div>
+      <ul id="closed" class="rows"></ul>
+      <p id="closed-empty" class="empty" hidden>Tabs you close and your other sessions will appear here.</p>
     </section>
 
     <section class="card" data-widget="sessions" aria-labelledby="sessions-title">

@@ -19,7 +19,7 @@
   --r-control: 12px;
   --quick: 120ms ease-out;
   --open: 180ms cubic-bezier(0.16, 1, 0.3, 1);
-  --col: 760px;
+  --col: 960px; /* one column: greeting, search, tiles and cards share its two edges */
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -72,7 +72,7 @@ button { cursor: pointer; }
 
 /* What the user switched off is not there at all. */
 [data-hide~="clock"] [data-widget="clock"], [data-hide~="pins"] [data-widget="pins"], [data-hide~="top"] [data-widget="top"],
-[data-hide~="closed"] [data-widget="closed"], [data-hide~="status"] [data-widget="status"], [data-hide~="sessions"] [data-widget="sessions"],
+[data-hide~="closed"] [data-widget="closed"], [data-hide~="browsers"] [data-widget="browsers"], [data-hide~="status"] [data-widget="status"], [data-hide~="sessions"] [data-widget="sessions"],
 [data-hide~="downloads"] [data-widget="downloads"], [data-hide~="notes"] [data-widget="notes"], [data-hide~="todo"] [data-widget="todo"],
 [data-hide~="playing"] [data-widget="playing"], [data-hide~="heavy"] [data-widget="heavy"], [data-hide~="recent"] [data-widget="recent"],
 [data-hide~="marks"] [data-widget="marks"], [data-hide~="calendar"] [data-widget="calendar"], [data-hide~="zones"] [data-widget="zones"] { display: none; }
@@ -81,23 +81,36 @@ button { cursor: pointer; }
 .brand { margin: 0; line-height: 0; }
 .brand img { display: block; height: 28px; width: auto; content: var(--lockup); }
 
-main { width: min(100% - 32px, 1120px); margin: 0 auto; padding-top: clamp(20px, 9vh, 104px); }
+main { width: min(100% - 32px, var(--col)); margin: 0 auto; padding-top: clamp(20px, 9vh, 104px); }
 .hero, .finder, .quick { width: min(100%, var(--col)); margin-inline: auto; }
 [data-hide~="clock"] main { padding-top: clamp(24px, 14vh, 160px); }
 
-/* Hello and time share the column's two edges. */
-.hero { min-height: 76px; padding: 0 6px 26px; }
-.hello { font: 600 44px/48px var(--font-display); letter-spacing: -0.025em; text-wrap: balance; }
-.date { margin-top: 8px; font-size: 15px; color: var(--meta); font-variant-numeric: tabular-nums; }
+/* Hello on the left, the time and date on the right, one line: the search under it leads. */
+.hero { min-height: 57px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 0 6px 18px; }
+.hgroup { display: contents; }
+.hello { margin-right: auto; font: 600 28px/36px var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
+.date { order: 2; font-size: 15px; color: var(--meta); font-variant-numeric: tabular-nums; }
 .date .time { color: var(--text); white-space: nowrap; }
-.date .time small { margin-left: 3px; font: inherit; color: var(--meta); }
+.time small { margin-left: 4px; font: 400 13px/1 var(--font-ui); letter-spacing: 0; color: var(--meta); }
 .date .time:empty, .date .time:empty ~ .dot, .date .dot:has(+ .time:empty) { display: none; }
-/* Large clock (the default): the time beside the greeting at display size, as before #128. */
-.hero[data-clock="large"] { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
 .hero[data-clock="large"] .dot { display: none; }
-.hero[data-clock="large"] > .time { font: 300 68px/60px var(--font-display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
-.hero[data-clock="large"] > .time small { margin-left: 8px; font: 400 18px/1 var(--font-ui); letter-spacing: 0; color: var(--meta); }
-@media (max-width: 760px) { .hero[data-clock="large"] > .time { font-size: 44px; line-height: 40px; } }
+.hero[data-clock="large"] > .time { order: 1; font: 300 34px/36px var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
+
+/* Right now: one line under the search. The line is the way into Tabs and memory. */
+.now { width: min(100%, var(--col)); margin: 14px auto 0; display: flex; align-items: center; gap: 8px; min-height: 38px; }
+[data-now="off"] .now { display: none; }
+.nowfacts { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--meta); font: 400 13px/18px var(--font-ui); font-variant-numeric: tabular-nums; text-align: left; white-space: nowrap; transition: background-color var(--quick); }
+.nowfacts:hover { background: var(--nested); color: var(--text); }
+.nowfacts b { font-weight: 600; color: var(--text); }
+.now .split { flex: none; display: flex; gap: 2px; width: 140px; height: 6px; border-radius: 999px; overflow: hidden; }
+.now .split i { flex: 0 1 0; min-width: 0; background: color-mix(in srgb, var(--text) 32%, var(--bg)); }
+/* The same colours as on Tabs and memory: blue is frozen, green is asleep (app.css, not loaded here). */
+.now .split .frozen { background: var(--highlight); }
+.now .split .asleep { background: #5ad69a; }
+@media (prefers-color-scheme: light) { .now .split .asleep { background: #1d8a52; } }
+#sLine { overflow: hidden; text-overflow: ellipsis; }
+.now .free { margin-left: auto; }
+@media (max-width: 720px) { .now .split, .now .free { display: none; } }
 
 /* The search is the nearest thing on the page. */
 .finder { position: relative; z-index: 3; }
@@ -148,7 +161,7 @@ main { width: min(100% - 32px, 1120px); margin: 0 auto; padding-top: clamp(20px,
 .suggest .kind { font-size: 12px; color: var(--meta); }
 
 /* Quick access: the user's own tiles. */
-.quick { margin-top: 34px; }
+.quick { margin-top: 26px; }
 .quick h2, .card h2 { font: 400 13px/18px var(--font-ui); color: var(--meta); }
 .quick h2 { padding: 0 6px 10px; }
 .tiles { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); row-gap: 6px; }
@@ -197,14 +210,19 @@ input::placeholder, textarea::placeholder { color: var(--meta); opacity: 1; }
 .pinform .said:empty { display: none; }
 
 /* The deck: panels the user chose, as many columns as fit. */
-.deck { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 38px; }
-.card { min-height: 236px; padding: 16px 10px 10px; border-radius: var(--r-card); background-image: var(--sheen); box-shadow: var(--depth-1); }
+.deck { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); align-items: start; gap: 16px; margin-top: 30px; }
+/* As tall as what is in it; one made two rows tall keeps that height. */
+.card { padding: 16px 10px 10px; border-radius: var(--r-card); background-image: var(--sheen); box-shadow: var(--depth-1); }
 .card h2 { padding: 0 8px 10px; }
 .card .empty { padding: 4px 8px; color: var(--meta); }
-/* A card with nothing in it is one line, not a box of empty space. It stays where the
-   person put it: the page never reorders their cards (interaction spec, New Tab). */
-.card:has(> .empty:not([hidden])) { min-height: 0; align-self: start; padding-bottom: 12px; }
-.card:has(> .empty:not([hidden])) h2 { padding-bottom: 4px; }
+/* A list with nothing in it is not drawn, except while Customise is open (LISTS in logic.js). */
+:root:not([data-customising])[data-empty~="closed"] [data-widget="closed"],
+:root:not([data-customising])[data-empty~="top"] [data-widget="top"],
+:root:not([data-customising])[data-empty~="sessions"] [data-widget="sessions"],
+:root:not([data-customising])[data-empty~="downloads"] [data-widget="downloads"],
+:root:not([data-customising])[data-empty~="playing"] [data-widget="playing"],
+:root:not([data-customising])[data-empty~="recent"] [data-widget="recent"],
+:root:not([data-customising])[data-empty~="marks"] [data-widget="marks"] { display: none; }
 .rows li { position: relative; }
 .rows a, .rows .row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 8px; border: 0; border-radius: var(--r-control); background: none; color: inherit; text-align: left; text-decoration: none; }
 .rows a:hover, .rows .row:hover, .rows li:focus-within > a { background: var(--nested); }
@@ -217,14 +235,7 @@ input::placeholder, textarea::placeholder { color: var(--meta); opacity: 1; }
 .rows li:hover .pin, .rows .pin:focus-visible { opacity: 1; }
 .rows li.pinnable:hover .meta, .rows li.pinnable:focus-within .meta { visibility: hidden; }
 
-.facts { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; padding: 2px 8px 14px; }
-.facts dt { font-size: 12px; color: var(--meta); }
-.facts dd { font: 600 26px/32px var(--font-display); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-.meter { height: 8px; margin: 0 8px; border-radius: 999px; background: var(--nested); overflow: hidden; }
-.meter span { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--text); }
-.card > .meta { padding: 8px 8px 14px; font-size: 12px; color: var(--meta); font-variant-numeric: tabular-nums; }
-.card > .acts { padding: 0 8px 6px; }
-.card textarea { display: block; min-height: 176px; margin: 0 6px 4px; width: calc(100% - 12px); padding: 10px 12px; resize: vertical; line-height: 1.5; }
+.card textarea { display: block; field-sizing: content; min-height: 64px; max-height: 420px; margin: 0 6px 4px; width: calc(100% - 12px); padding: 10px 12px; resize: vertical; line-height: 1.5; }
 
 /* The square, and the panel it opens. */
 .square { position: fixed; right: 20px; bottom: 20px; z-index: 6; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background-color: color-mix(in srgb, var(--bg) 40%, transparent); background-image: var(--sheen); box-shadow: var(--depth-1); color: var(--text-muted); transition: color var(--quick), transform var(--quick); }
@@ -280,7 +291,7 @@ input::placeholder, textarea::placeholder { color: var(--meta); opacity: 1; }
 @media (max-width: 720px) {
   .top { padding: 16px 16px 0; }
   .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .hello { font-size: 30px; line-height: 36px; }
+  .hello { font-size: 24px; line-height: 32px; }
   .pinform { grid-template-columns: 1fr; }
   .deck { grid-template-columns: 1fr; }
 }
@@ -345,13 +356,16 @@ input::placeholder, textarea::placeholder { color: var(--meta); opacity: 1; }
 .card { position: relative; }
 /* A card's own shortcut at its top right (Recent sessions: the Session manager; owner, Nov 16 2026). */
 .card .headbtn { position: absolute; top: 12px; right: 12px; padding: 3px 8px; border: 0; border-radius: var(--r-control); background: none; color: var(--meta); font: 400 12px/16px var(--font-ui); cursor: pointer; }
+.card .headbtns { position: absolute; top: 12px; right: 12px; display: flex; gap: 2px; }
+.card .headbtns .headbtn { position: static; }
+.card:has(> .headbtns) h2 { margin-right: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .headbtn:hover, .card .headbtn:focus-visible { background: var(--nested); color: var(--text); }
 .deck { grid-auto-flow: row dense; } /* a small card later in the order fills a hole left beside a big one */
 .deck[data-pack="off"] { grid-auto-flow: row; }
 .card[data-w="2"] { grid-column: span 2; }
 .card[data-w="3"] { grid-column: 1 / -1; }
 .card[data-h="2"] { grid-row: span 2; min-height: 488px; }
-.card[data-h="2"] textarea { min-height: 428px; }
+.card[data-h="2"] textarea { min-height: 428px; max-height: none; }
 .card h2 { cursor: grab; user-select: none; }
 .card.lifted { opacity: 0.35; }
 .card.sizing { outline: 2px solid var(--text); outline-offset: 2px; user-select: none; }

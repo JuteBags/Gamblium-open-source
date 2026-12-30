@@ -11,10 +11,20 @@
   } catch {}
   const widgets = prefs?.widgets;
   // Off unless switched on; a part this copy has never heard of stays off too.
-  const quiet = ['sessions', 'downloads', 'notes', 'todo', 'playing', 'heavy', 'recent', 'marks', 'calendar', 'zones'];
+  const quiet = ['browsers', 'sessions', 'downloads', 'notes', 'todo', 'playing', 'heavy', 'recent', 'marks', 'calendar', 'zones'];
   const hide = quiet.filter((id) => widgets?.[id] !== true);
   for (const id of Object.keys(widgets || {})) if (widgets[id] === false && !hide.includes(id)) hide.push(id);
   root.dataset.hide = hide.join(' ');
+  // Lists that had nothing to show last time are not drawn, so none appears and vanishes again (newtab.js keeps this).
+  let empty = null;
+  try {
+    empty = JSON.parse(localStorage.getItem('gamblium.newtab.empty') || 'null');
+  } catch {}
+  root.dataset.empty = (Array.isArray(empty) ? empty : ['closed', 'top', 'sessions', 'downloads', 'playing', 'recent', 'marks']).join(' ');
+  // The line of Right now has its place from the first frame when the page before had one, so nothing moves down.
+  try {
+    root.dataset.now = localStorage.getItem('gamblium.newtab.now') === 'on' ? 'on' : 'off';
+  } catch {}
   const backdrop = prefs?.backdrop || 'moon';
   root.dataset.backdrop = backdrop;
   if (backdrop === 'picture') {
