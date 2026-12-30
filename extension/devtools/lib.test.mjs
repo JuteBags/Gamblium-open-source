@@ -590,6 +590,10 @@ test("auth: no throttle across repeated attempts is flagged; a 429 or rate-limit
   assert.ok(rateLimitFinding(none).dangerous);
   const throttled = none.concat([{ status: 429, body: "Too many requests" }]);
   assert.equal(rateLimitFinding(throttled).dangerous, false);
+  // A Retry-After header also counts as a throttle.
+  assert.equal(rateLimitFinding(none.concat([{ status: 503, headers: [{ name: "Retry-After", value: "30" }] }])).dangerous, false);
+  // A response that merely ECHOES "rate_limited":false must NOT be read as throttled (regression).
+  assert.ok(rateLimitFinding(Array.from({ length: 8 }, () => ({ status: 401, body: '{"ok":false,"rate_limited":false}' }))).dangerous);
   assert.equal(rateLimitFinding([{ status: 401 }, { status: 401 }]).dangerous, false); // too few attempts
 });
 

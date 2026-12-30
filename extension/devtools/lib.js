@@ -1065,10 +1065,17 @@ export function deserFinding(res) {
 
 export const AUTH_RATE_ATTEMPTS = 8;
 
-/** No throttle: none of the repeated attempts was rate-limited (429 / a rate-limit message). */
+/** No throttle: none of the repeated attempts was rate-limited. A throttle is a 429, a Retry-After
+ *  header, or an explicit message/true value — NOT the mere presence of the word "rate_limited",
+ *  which a response may carry set to false (that would hide a real missing-throttle vuln). */
 export function rateLimitFinding(responses) {
   const list = responses || [];
-  const limited = list.some((r) => (r?.status ?? 0) === 429 || /rate.?limit|too many requests|"rate_limited"\s*:\s*true/i.test(String(r?.body || "")));
+  const retryAfter = (r) => (r?.headers || []).some((h) => /^retry-after$/i.test(h.name));
+  const throttled = (r) =>
+    (r?.status ?? 0) === 429 ||
+    retryAfter(r) ||
+    /too many requests|rate[ _-]?limit(?:ed|s)?\s*(?:exceeded|reached|hit)|"rate_limited"\s*:\s*true|"throttled"\s*:\s*true|please slow down/i.test(String(r?.body || ""));
+  const limited = list.some(throttled);
   return { limited, attempts: list.length, dangerous: list.length >= 5 && !limited };
 }
 
