@@ -46,11 +46,11 @@ WALL.x = (W - WALL.w) / 2; WALL.y = V ? 210 : 88;
 const pos = (i) => ({ x: WALL.x + (i % COLS) * (TW + GAP), y: WALL.y + Math.floor(i / COLS) * (TH + GAP) });
 const MID = 22;
 const order = [...Array(N).keys()].sort((a, b) => { const d = (i) => Math.hypot((i % COLS) - (MID % COLS), Math.floor(i / COLS) - Math.floor(MID / COLS)) + hash(i) * .3; return d(a) - d(b); });
-const BURST = [.2, 1, 1.25, 1.5, 1.75, 2, 2.25], COUNT = [1, 2, 4, 8, 16, 32, 45];
-const born = Array(N); order.forEach((i, k) => { const b = COUNT.findIndex((c) => k < c), from = b ? COUNT[b - 1] : 0; born[i] = BURST[b] + (b > 2 ? .2 * (k - from) / (COUNT[b] - from) : 0); });
+const BURST = [0, .5, .75, 1, 1.25, 1.5, 1.7], COUNT = [1, 2, 4, 8, 16, 32, 45];
+const born = Array(N); order.forEach((i, k) => { const b = COUNT.findIndex((c) => k < c), from = b ? COUNT[b - 1] : 0; born[i] = BURST[b] + (b > 2 ? .18 * (k - from) / (COUNT[b] - from) : 0); });
 const USED = V ? [6, 13, 21, 27, 33, 38] : [3, 11, 16, 24, 32, 37], used = new Set(USED);   // six in use
-const CLICK = V ? 17 : 21;                                                                    // the frozen tab that is opened
-const RADIO = V ? 23 : 23;                                                                    // the tab kept awake at 46 s
+const CLICK = MID;                                                                             // the frozen tab that is opened
+const RADIO = 19;                                                                             // the tab kept awake at 46 s
 const KIND = (i) => (i === CLICK ? 0 : i === RADIO ? 2 : Math.floor(hash(i + 40) * 6));
 
 // One tab as a small living page. `clock` is its own time: stop the clock and the page stops.
@@ -114,9 +114,9 @@ let texts = [];
 const CAPY = V ? H - 296 : H - 108;
 // One line at a time, always in the same place; it slides out from behind a hard edge.
 const LINES = [
-  [2.4, 4.85, '45 tabs open.', 0], [4.95, 7.0, 'You use 6.', 0],
+  [2.1, 4.85, '45 tabs open.', 0], [4.95, 7.0, 'You use 6.', 0],
   [17.0, 19.95, 'Hidden tabs freeze.', 1], [22.0, 25.3, 'Back as you left it.', 2],
-  [26.2, 30.0, 'Short on memory, unused tabs sleep.', 1],
+  [26.2, 30.0, 'Memory low? Unused tabs go to sleep.', 1],
   [42.4, 45.9, 'See what every tab costs.', 2], [48.2, 52.2, 'What you need stays awake.', 3],
 ];
 function lines(t) {
@@ -163,6 +163,21 @@ const lerpR = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), w: ler
 const WIN = V ? { x: 90, y: 84, w: 900, h: 1440, r: 34 } : { x: 220, y: 40, w: 1480, h: 832, r: 24 };
 const tileR = (i) => ({ ...pos(i), w: TW, h: TH, r: 12 });
 
+// A plain browser window in Gamblium's dark look: a tab, a "+", an address, a page. `k` fades its bars as it shrinks to a tile.
+function browser(r, k) {
+  const s = r.w / (V ? 960 : 1300), f = V ? 1.25 : 1, th = 64 * f * s, ah = 58 * f * s;
+  X.save(); X.shadowColor = 'rgba(190,200,222,.28)'; X.shadowBlur = 90 * k; X.fillStyle = '#101114'; rr(r.x, r.y, r.w, r.h, r.r); X.fill(); X.restore();
+  X.save(); rr(r.x, r.y, r.w, r.h, r.r); X.clip();
+  const tw = 330 * f * s, tx = r.x + 16 * s, ty = r.y + 11 * f * s; X.fillStyle = '#2B2E34'; rr(tx, ty, tw, th, 14 * s); X.fill(); X.fillRect(r.x, r.y + th, r.w, ah);
+  X.fillStyle = '#F2F4F8'; X.textAlign = 'left'; X.textBaseline = 'middle'; font(20 * f * s, 500, 'Inter'); X.fillText('A week on the Konkan coast', tx + 40 * f * s, r.y + 38 * f * s);
+  X.fillStyle = '#C9CED8'; rr(tx + 14 * f * s, r.y + 30 * f * s, 16 * f * s, 16 * f * s, 4 * s); X.fill();
+  const px = tx + tw + 34 * f * s, py = r.y + 37 * f * s; X.fillStyle = '#26292E'; X.beginPath(); X.arc(px, py, 20 * f * s, 0, 7); X.fill(); X.strokeStyle = '#F2F4F8'; X.lineWidth = 3 * f * s; X.beginPath(); X.moveTo(px - 9 * f * s, py); X.lineTo(px + 9 * f * s, py); X.moveTo(px, py - 9 * f * s); X.lineTo(px, py + 9 * f * s); X.stroke();
+  X.fillStyle = '#15171A'; rr(r.x + 22 * s, r.y + th + 9 * f * s, r.w - 44 * s, ah - 18 * f * s, 20 * f * s); X.fill(); X.fillStyle = '#B9BEC9'; font(19 * f * s, 500, 'Inter'); X.fillText('fieldnotes.example', r.x + 50 * s, r.y + th + ah / 2 + s);
+  const y = r.y + th + ah, h = r.h - th - ah, d = IMG.article.width / PAGE.w, b = r.w / PAGE.w, vh = Math.min(PAGE.h, h / b); X.drawImage(IMG.article, 0, (PAGE.h - vh) * .8 * d, PAGE.w * d, vh * d, r.x, y, r.w, h); X.restore();
+  X.strokeStyle = 'rgba(255,255,255,.22)'; X.lineWidth = 1.5; rr(r.x, r.y, r.w, r.h, r.r); X.stroke();
+  return [px, py];
+}
+
 /* ---------- states over time ---------- */
 const FREEZE = 10, frostAt = (i) => 16.5 + ((i % COLS) + Math.floor(i / COLS) * .35 + hash(i) * .6) / (COLS + ROWS * .35) * 2;
 const sleepers = order.filter((i) => !used.has(i) && i !== CLICK && i !== RADIO).sort((a, b) => hash(a + 5) - hash(b + 5)).slice(0, 28), sleepAt = {}; sleepers.forEach((i, n) => { sleepAt[i] = 26.75 + n * .0625; });
@@ -171,13 +186,18 @@ const heat = (t) => ss(seg(t, 6.5, 10));
 /* ---------- the film ---------- */
 function act1(t) { // 0-10 and frozen until the iris has covered it
   const T = Math.min(t, FREEZE); stage(false, 1 + heat(T) * .4);
-  const p = pos(MID), z0 = V ? 4.4 : 5.2, k = eio(seg(T, .85, 2.5)), push = ss(seg(T, 7, 10)), z = Math.exp(lerp(Math.log(z0), 0, k)) * lerp(1, 1.1, push);
+  const p = pos(MID), z0 = V ? 4.4 : 5.2, k = eio(seg(T, .45, 2.1)), push = ss(seg(T, 7, 10)), z = Math.exp(lerp(Math.log(z0), 0, k)) * lerp(1, 1.1, push);
   const cx = lerp(p.x + TW / 2, W / 2, k), cy = lerp(p.y + TH / 2, H / 2, k), shake = heat(T) * 3.2;
   wall({ x: cx, y: cy, z }, (i) => {
-    const s = back(seg(T, born[i], born[i] + .24), 1.3); if (T < born[i]) return null;
+    const s = i === MID ? 1 : back(seg(T, born[i], born[i] + .24), 1.3); if (T < born[i] || (i === MID && T < .85)) return null;
     const j = Math.floor(T * 30), white = used.has(i) ? ss(seg(T, 4.95 + USED.indexOf(i) * .125, 5.1 + USED.indexOf(i) * .125)) : 0;
     return { s: s * (used.has(i) ? 1 + .08 * Math.sin(Math.PI * seg(T, 4.95 + USED.indexOf(i) * .125, 5.35 + USED.indexOf(i) * .125)) : 1), clock: T * (1 + heat(T) * .25), heat: heat(T), white: white > .5, jx: (hash(i + j * 3) - .5) * shake, jy: (hash(i * 3 + j) - .5) * shake };
   });
+  if (T < .9) { // the film opens on a browser with one tab: the page that comes back at 21 s
+    const u = eio(seg(T, .42, .88)), zz = z, tr = { x: W / 2 + (p.x - cx) * zz, y: H / 2 + (p.y - cy) * zz, w: TW * zz, h: TH * zz, r: 12 * zz }, r0 = V ? { x: 60, y: 330, w: 960, h: 1180, r: 30 } : { x: 310, y: 120, w: 1300, h: 840, r: 22 };
+    const q = lerpR(r0, tr, u), plus = browser(q, 1 - u), e = eio(seg(T, .02, .32));
+    alpha(1 - seg(T, .6, .75), () => cursor(lerp(plus[0] + (V ? 170 : 260), plus[0] + 4, e), lerp(plus[1] + (V ? 240 : 230), plus[1] + 4, e), seg(T, .36, .7)));
+  }
   if (T > 7) { // the cost
     const a = eo(seg(T, 7, 7.3)), bw = V ? 860 : 1240, bh = V ? 96 : 84, x = (W - bw) / 2, y = V ? H * .43 : H * .5 - bh / 2, f = .16 + .8 * eo(seg(T, 7.1, 9.9)) + (T > 9 ? Math.sin(T * 40) * .004 : 0), col = mix(COL.ember, COL.red, heat(T));
     X.fillStyle = `rgba(3,3,4,${.72 * a})`; X.fillRect(0, 0, W, H);
@@ -206,8 +226,8 @@ function scene(t) {
     }
   }
   if (t >= 15.55 && t < 30.5) act2(t);
-  if (t >= 30 && t < 39.6) numbers(t);
-  if (t >= 39 && t < 46.6) tabsPage(t);
+  if (t >= 30 && t < 38.6) numbers(t);
+  if (t >= 38 && t < 46.6) tabsPage(t);
   if (t >= 46 && t < 54.4) awake(t);
   if (t >= 54) endCard(t);
   lines(t);
@@ -236,7 +256,7 @@ function act2(t) {
 
 // 45 blocks a side. Gamblium's come from the median run: 4 running, 13 frozen, 28 asleep (docs/features-diff.md).
 function numbers(t) {
-  const inn = eo(seg(t, 30, 30.4)), out = ei(seg(t, 39, 39.4));
+  const inn = eo(seg(t, 30, 30.4)), out = ei(seg(t, 38, 38.4));
   X.save(); X.translate(V ? 0 : W * (1 - inn), V ? H * (1 - inn) : 0);
   const half = (n) => (V ? { x: 0, y: n * 760, w: W, h: 760 } : { x: n * W / 2, y: 0, w: W / 2, h: 806 });
   X.fillStyle = COL.fog; X.fillRect(0, 0, W, H); const A = half(0), B = half(1); X.fillStyle = COL.black; X.fillRect(A.x, A.y, A.w, A.h); X.fillStyle = '#fff'; X.fillRect(B.x, B.y, B.w, B.h);
@@ -249,30 +269,31 @@ function numbers(t) {
     texts.push({ id: 'n' + name, text: `${name} ${val} GB`, x0: b.x + 40, x1: b.x + b.w - 40, y0: b.y + 60, y1: b.y + 400 });
     const s = V ? 40 : 38, g = 11, bw = 15 * s + 14 * g, x0 = cx - bw / 2, y0 = b.y + (V ? 440 : 470);
     for (let i = 0; i < N; i++) {
-      const x = x0 + (i % 15) * (s + g), y = y0 + Math.floor(i / 15) * (s + g), a = back(seg(t, 30.5 + i * .02, 30.7 + i * .02), 1.3), st = !ours || i < 4 ? 0 : i < 17 ? 1 : 2, k = ours ? ss(seg(t, 31.6 + i * .02, 31.9 + i * .02)) : 0;
-      if (a <= 0) continue; const e = s * a, ex = x + (s - e) / 2, ey = y + (s - e) / 2;
-      X.fillStyle = !ours ? COL.ember : st === 0 ? COL.ink : mix('#121316', st === 1 ? '#A9B7CE' : '#FFFFFF', k); rr(ex, ey, e, e, 9); X.fill();
+      const x = x0 + (i % 15) * (s + g), y = y0 + Math.floor(i / 15) * (s + g), a = back(seg(t, 30.5 + i * .02, 30.7 + i * .02), 1.3), st = !ours || i < 4 ? 0 : i < 17 ? 1 : 2, k = 1;
+      if (t <= 30.5 + i * .02) continue; const e = s * a, ex = x + (s - e) / 2, ey = y + (s - e) / 2;
+      X.fillStyle = !ours ? mix(COL.ember, COL.red, .5 + .5 * Math.sin(t * (4 + hash(i) * 4) + i)) : st === 0 ? COL.ink : mix('#121316', st === 1 ? '#A9B7CE' : '#FFFFFF', k); rr(ex, ey, e, e, 9); X.fill();
       if (st === 2 && k > .4) { X.strokeStyle = '#B3B9C4'; X.lineWidth = 2; X.setLineDash([6, 5]); rr(ex + 1, ey + 1, e - 2, e - 2, 8); X.stroke(); X.setLineDash([]); }
     }
     const ly = y0 + 3 * s + 2 * g + (V ? 62 : 58), px = V ? 36 : 32;
     if (!ours) alpha(seg(t, 31.4, 31.6), () => say('legA', '45 tabs', cx, ly, px, '#9DA1AA', { wt: 500, fam: 'Inter' }));
-    else alpha(seg(t, 31.9, 32.1), () => say(t > 31.9 ? 'legB' : null, '4 running, 13 frozen, 28 asleep', cx, ly, px, '#555B66', { wt: 500, fam: 'Inter' }));
+    else alpha(seg(t, 31.9, 32.1), () => say(t > 31.9 ? 'legB' : null, '13 frozen, 28 asleep', cx, ly, px, '#555B66', { wt: 500, fam: 'Inter' }));
   });
-  if (t > 31.5) alpha(seg(t, 31.5, 31.75), () => {
-    const rows = V ? ['The same 45 tabs, 6 in use, after 8 minutes.', 'Both as installed. Median of 3 runs.', 'Sleeping tabs load again when opened.'] : ['The same 45 tabs, 6 in use, after 8 minutes. Both as installed, median of 3 runs.', 'Sleeping tabs load again when opened.'];
+  { const px = V ? 46 : 42, y = V ? 760 : 104; font(px, 600); const w = X.measureText('Memory in use').width; X.fillStyle = COL.fog; rr(W / 2 - w / 2 - 36, y - px * .85, w + 72, px * 1.7, px); X.fill(); X.strokeStyle = 'rgba(18,19,22,.16)'; X.lineWidth = 1.5; X.stroke(); say('what', 'Memory in use', W / 2, y + 1, px, COL.ink); }
+  if (t > 30.8) alpha(seg(t, 30.8, 31.05), () => {
+    const rows = V ? ['The same 45 tabs, 6 in use, after 8 minutes.', 'RAM, both as installed, median of 3 runs.', 'Sleeping tabs load again when opened.'] : ['The same 45 tabs, 6 in use, after 8 minutes. RAM, both as installed, median of 3 runs.', 'Sleeping tabs load again when opened.'];
     rows.forEach((s, n) => say('cond' + n, s, W / 2, (V ? 1590 : 892) + n * (V ? 62 : 62), V ? 40 : 37, n === rows.length - 1 ? COL.ink : '#555B66', { wt: 500, fam: 'Inter' }));
   });
   X.restore();
   if (out > 0) alpha(out, () => stage(true));
 }
 
-const BTN = V ? { x: 421 + 37, y: 551 + 14 } : { x: 755 + 37, y: 341 + 14 };
+const BTN = V ? { x: 421 + 37, y: 27 + 14 } : { x: 755 + 37, y: 341 + 14 };
 function tabsPage(t) {
-  if (t >= 39.4) stage(true);
-  const inn = eo(seg(t, 39.3, 39.75)), out = eio(seg(t, 46, 46.5)), g = ss(seg(t, 40, 41.6)), g2 = ss(seg(t, 42.2, 45.8));
+  if (t >= 38.4) stage(true);
+  const inn = eo(seg(t, 38.3, 38.75)), out = eio(seg(t, 46, 46.5)), g = ss(seg(t, 40, 41.6)), g2 = ss(seg(t, 42.2, 45.8));
   if (inn <= 0) return;
   const r = lerpR({ x: W / 2 - 60, y: H / 2 - 40, w: 120, h: 80, r: 20 }, WIN, inn); r.x -= V ? 0 : out * W; r.y -= V ? out * H : 0;
-  const view = V ? { x: 300, y: lerp(480, 640, g + g2 * 0), z: 1 } : { x: lerp(720, 660, g), y: lerp(405, lerp(450, 500, g2), g), z: lerp(1, 1.36, g) + .05 * g2 };
+  const view = V ? { x: 300, y: lerp(480, 640, g + g2 * 0), z: 1 } : { x: lerp(655, 640, g), y: 556, z: lerp(1.72, 1.8, g2) };
   const at = page(IMG.tabs, r, view, true, [IMG.frozen, seg(t, 42.03, 42.12)]);
   const e = eio(seg(t, 40.5, 41.8)), [bx, by] = at(BTN.x, BTN.y); if (t > 40.3 && t < 45.9) cursor(lerp(W * .86, bx, e), lerp(H * .9, by, e), seg(t, 42, 42.4));
 }
@@ -316,11 +337,11 @@ window.DUR = DUR;
 window.render = (t) => { texts = []; X.setTransform(1, 0, 0, 1, 0, 0); X.globalAlpha = 1; X.shadowColor = 'transparent'; X.setLineDash([]); scene(clamp(t, 0, DUR)); };
 window.TEXTS = () => texts;
 window.EV = [
-  ...born.map((t, i) => ({ t, type: 'spawn', i })), ...USED.map((i, n) => ({ t: 4.95 + n * .125, type: 'use', n })),
+  { t: .36, type: 'click' }, ...born.map((t, i) => ({ t, type: 'spawn', i })), ...USED.map((i, n) => ({ t: 4.95 + n * .125, type: 'use', n })),
   { t: 7, type: 'bar' }, { t: 10, type: 'freeze' }, { t: 11, type: 'tap' }, { t: 11.55, type: 'iris' }, { t: 12.2, type: 'logo' }, { t: 15.6, type: 'wall' },
   ...[...Array(N).keys()].filter((i) => !used.has(i)).map((i) => ({ t: frostAt(i), type: 'frost', i, pan: (i % COLS) / (COLS - 1) * 2 - 1 })),
   { t: 21, type: 'crack' }, { t: 21.12, type: 'open' }, { t: 25.55, type: 'close' }, ...sleepers.map((i, n) => ({ t: sleepAt[i], type: 'sleep', n })),
-  { t: 30, type: 'whip' }, { t: 31.5, type: 'digit', n: 0 }, { t: 32, type: 'digit', n: 1 }, { t: 39.3, type: 'open' }, { t: 42, type: 'click' }, { t: 46, type: 'whip' }, { t: 47, type: 'click' }, { t: 48, type: 'click' }, { t: 48.02, type: 'keep' },
+  { t: 30, type: 'whip' }, { t: 31.5, type: 'digit', n: 0 }, { t: 32, type: 'digit', n: 1 }, { t: 38.3, type: 'open' }, { t: 42, type: 'click' }, { t: 46, type: 'whip' }, { t: 47, type: 'click' }, { t: 48, type: 'click' }, { t: 48.02, type: 'keep' },
   { t: 49.3, type: 'close' }, ...[...Array(COLS).keys()].map((n) => ({ t: 50.1 + n / COLS, type: 'frost', i: n * 4, pan: n / (COLS - 1) * 2 - 1 })), ...[0, 1, 2, 3, 4].map((n) => ({ t: 52.7 + n * .18, type: 'fold', n })), { t: 54, type: 'end' },
 ].sort((a, b) => a.t - b.t);
 await Promise.all([load('article', `article${v}.png`), load('tabs', `tabs${v}.png`), load('frozen', `tabs-frozen${v}.png`), load('radio', `radio${v}.png`), load('off', `menu-off${v}.png`), load('on', `menu-on${v}.png`), load('light', 'lockup-light.svg'), load('dark', 'lockup-dark.svg'), document.fonts.load('600 40px InterTight'), document.fonts.load('500 40px Inter')]);

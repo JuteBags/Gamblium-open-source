@@ -25,16 +25,16 @@ against dark. Do not take: their layouts, type, melodies or logos.
 ## Shots (120 BPM; a bar is 2 s)
 | s | Picture | Camera | Words |
 |---|---|---|---|
-| 0-6 | One tab. Then 2, 4, 8 ... 45, each with an ember dot: it is running. Six turn white. | log pull-back | 45 tabs open. / You use 6. |
-| 6-10 | A memory bar fills and reddens; the wall trembles. | push in | Memory |
+| 0-7 | A browser with one page, a comment half typed. The cursor clicks "+": 2, 4, 8 ... 45 tabs by 1.8 s, each with an ember dot: it is running. Six turn white. | log pull-back | 45 tabs open. / You use 6. |
+| 7-10 | A memory bar fills and reddens; the wall trembles. | push in | Memory |
 | 10-14 | Freeze: silence. The mark draws itself and opens like an iris onto white. | locked, then iris | Gamblium / Runs only what you use. |
 | 14-19 | Frost crosses the wall; dots go out; the 6 stay. | slow track | Hidden tabs freeze. |
-| 19-25 | A frosted tab is clicked, cracks, and opens: the article half scrolled, the comment half typed. | dive | Back as you left it. |
-| 25-29.5 | Memory runs short; the tabs used longest ago fall asleep (hollow). | pull out | Unused tabs go to sleep. |
-| 29.5-38 | Two numbers count: Brave 4.4 GB, Gamblium 1.8 GB. 45 blocks under each. | whip, hold | conditions, in readable size |
-| 38-45 | The real Tabs and memory page; the cursor clicks "Frozen". | drift, push to the list | See what every tab costs. |
-| 45-51 | The real right-click menu: "Keep this tab awake". The frost flows round that tab. | push in, pull out | What you need stays awake. |
-| 51-54 | The opening wall again, still and white; it folds away row by row. | return to shot 1 | |
+| 19-25 | The first tab, frosted, is clicked, cracks, and opens: the article half scrolled, the comment half typed. | dive | Back as you left it. |
+| 25-30 | Memory runs short; the tabs used longest ago fall asleep (hollow). | pull out | Memory low? Unused tabs go to sleep. |
+| 30-38 | "Memory in use". Two numbers count: Brave 4.4 GB, Gamblium 1.8 GB. 45 blocks under each. | whip, hold | conditions, in readable size |
+| 38-46 | The real Tabs and memory page; the cursor clicks "Frozen". | drift, push to the list | See what every tab costs. |
+| 46-52.4 | The real right-click menu: "Keep this tab awake". The frost flows round that tab. | push in, pull out | What you need stays awake. |
+| 52.4-54 | The opening wall again, still and white; it folds away row by row. | return to shot 1 | |
 | 54-60 | End card. | locked | Gamblium / A Windows browser built on Brave / Free and open source / address |
 
 **Signature shot:** the freeze and the diamond iris, black to white in one move.

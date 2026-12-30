@@ -1,11 +1,11 @@
 {
  "before": {
-  "born": 0.6685402705245757,
+  "born": 0.25953642670627985,
   "text": "Thank you for this. We took the early boat last year and",
   "y": 1185
  },
  "after": {
-  "born": 0.6685402705245757,
+  "born": 0.25953642670627985,
   "text": "Thank you for this. We took the early boat last year and",
   "y": 1185
  },
@@ -81,7 +81,7 @@
  },
  "frozenButton-v": {
   "x": 421.140625,
-  "y": 551,
+  "y": 27,
   "w": 75.03125,
   "h": 28,
   "t": "Frozen6"
