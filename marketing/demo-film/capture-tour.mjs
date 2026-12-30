@@ -27,7 +27,7 @@ const site = http.createServer((q, r) => {
   if (u.pathname === '/jetty.mp4') { const f = fs.readFileSync(path.join(HERE, 'site', 'jetty.mp4')), m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, z = m && m[2] ? +m[2] : f.length - 1; r.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': z - a + 1, ...(m ? { 'content-range': `bytes ${a}-${z}/${f.length}` } : {}) }); return r.end(f.subarray(a, z + 1)); }
   if (u.pathname === '/lecture') return html('Lecture 4: tides and the moon', '<header>Open Lectures</header><main><video src="/jetty.mp4" muted loop style="width:100%;border-radius:14px;display:block;aspect-ratio:16/9;background:#25464f"></video><h1 style="font-size:34px;margin-top:22px">Lecture 4: tides and the moon</h1><p>Filmed on the jetty, 48 minutes.</p></main>', 'main{max-width:1080px;padding:26px 24px}@media(max-width:700px){main{padding:150px 14px}}');
   if (u.pathname === '/files') return html('Coast survey', '<header>Open Shore Data</header><main><h1>Coast survey, 2026</h1><p>Every beach, jetty and tide station on the coast, in one archive.</p><p style="margin-top:36px"><a id="get" href="/coast-survey.zip"><button>Download, 48 MB</button></a></p></main>');
-  if (u.pathname === '/invoice.html') return html('Invoice', '<main><h1>Harbour Print Co.</h1><p class="big">Invoice 2041</p><p class="big">Due on Friday</p><p>Two hundred copies, The Monsoon Atlas, hardback.</p><p>Printing and binding, paid on delivery.</p><p style="margin-top:210px">Signed for the printer:</p></main>', 'body{background:#fff}main{max-width:none;padding:50px 60px}h1{font:600 40px Georgia}.big{font:26px Georgia;margin:14px 0}p{font:19px Georgia}');
+  if (u.pathname === '/booking.html') return html('Booking', '<main><h1>Island Ferry Co.</h1><p class="big">Booking 2041</p><p class="big">Leaving Friday</p><p>Two passengers and one bicycle.</p><p>First boat, 06:40 from the jetty.</p><p style="margin-top:210px">Signed by the passenger:</p></main>', 'body{background:#fff}main{max-width:none;padding:50px 60px}h1{font:600 40px Georgia}.big{font:26px Georgia;margin:14px 0}p{font:19px Georgia}');
   if (u.pathname === '/search') return html('Results', '<header>Paper Lane Books</header><main><h1>1 result</h1><a href="/atlas" style="font-size:26px">The Monsoon Atlas</a></main>');
   if (u.pathname === '/atlas') return html('The Monsoon Atlas', `<header>Paper Lane Books</header><main><h1>The Monsoon Atlas</h1>Hardback, 312 pages<p class="price">${price}</p><button onclick="this.textContent='Added to basket'">Add to basket</button></main>`);
   if (u.pathname === '/shop') return html('Paper Lane Books', '<header>Paper Lane Books</header><main><h1>Find a book</h1><form action="/search"><input id="q" name="q" placeholder="Title or author"><button>Search</button></form></main>');
@@ -44,7 +44,14 @@ const shot = async (p, n) => { await p.screenshot({ path: path.join(OUT, n + '.p
 const spot = async (p, name, sel) => { const e = typeof sel === 'string' ? await p.$(sel) : sel, r = e && await e.boundingBox(); if (!r) throw new Error('nothing at ' + sel); spots[name] = { x: r.x, y: r.y, w: r.width, h: r.height }; return e; };
 const S = `http://books.example`;
 
+const HOLD = `{ const send = chrome.runtime?.sendMessage?.bind(chrome.runtime); if (send) chrome.runtime.sendMessage = async (m, ...r) => (m?.type === 'native' && !/(-get|-list|ping|stats)$/.test(m.request?.type) ? { ok: true } : send(m, ...r)); }`; // setting changes stop here
+
 const SECTIONS = {
+  async named() { // the New Tab a minute after the welcome (9:19), greeting the same person
+    const p = await tab('about:blank', 1440, 810); await p.evaluateOnNewDocument(HOLD + `; { const D = Date, by = (20 - new D().getMinutes()) * 60000; Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + by); } static now() { return D.now() + by; } }; }`);
+    await p.goto(X + 'newtab/index.html', { waitUntil: 'domcontentloaded' }); await sleep(2000); await p.evaluate(() => { const n = document.getElementById('name'); n.value = 'Asha'; n.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(900);
+    if (!(await p.evaluate(() => /Asha/.test(document.getElementById('hello').textContent)))) await p.reload(); await sleep(1500); if (!(await p.evaluate(() => /Good morning, Asha/.test(document.getElementById('hello').textContent)))) throw new Error('the greeting has no name'); await shot(p, 'newtab-light'); await p.close();
+  },
   async sheets() { // pages with their own sample data
     for (const [k, w, h] of SIZES) for (const [n, u, mode] of [['phone', 'ui/phone.html?raw&demo'], ['permit', 'ui/permit.html?demo'], ['downloads', 'ui/downloads.html?raw&demo'], ['sessions', 'ui/sessions.html?raw&demo'], ['newtab', 'newtab/index.html', 'dark'], ['newtab-light', 'newtab/index.html'], ['imagetext', 'ui/imagetext.html?raw&demo'], ['security', 'ui/security.html?raw'], ['settings', 'ui/settings.html?raw#appearance'], ['pdf', 'pdf/viewer.html']]) {
       const p = await tab(X + u, w, h, mode); await sleep(1500); await shot(p, n + k); await p.close();
@@ -62,7 +69,7 @@ const SECTIONS = {
   async extra() {
     for (const [k, w, h] of SIZES) {
       // Choosing a look here is answered on the spot: a setting change must never leave this page (it reaches the person's own look).
-      const o = await tab('about:blank', w, h, 'dark'); await o.evaluateOnNewDocument(() => { const send = chrome.runtime?.sendMessage?.bind(chrome.runtime); if (send) chrome.runtime.sendMessage = async (m, ...r) => (m?.type === 'native' && !/(-get|-list|ping|stats)$/.test(m.request?.type) ? { ok: true } : send(m, ...r)); });
+      const o = await tab('about:blank', w, h, 'dark'); await o.evaluateOnNewDocument(HOLD);
       await o.goto(X + 'ui/welcome.html?raw', { waitUntil: 'domcontentloaded' }); await sleep(1500);
       if (!(await o.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'native', request: { type: 'stub-check' } }))?.ok === true))) throw new Error('setting changes are not held back'); await o.evaluate(() => { const n = document.querySelector('input[type=text],input:not([type])'); if (n) { n.value = 'Asha'; n.dispatchEvent(new Event('input', { bubbles: true })); } }); await sleep(600); await shot(o, 'welcome-dark' + k); await spot(o, 'w-dark' + k, 'label[data-shows=dark] .mini'); await (await spot(o, 'w-light' + k, 'label[data-shows=light] .mini')).click(); await sleep(1200); await shot(o, 'welcome-light' + k); await o.close();
 // The phone page's real code is not photographed: it holds this computer's address. The film draws a code of its own (shots/qr.png).
@@ -72,7 +79,7 @@ const SECTIONS = {
     for (const [n, u, w, h] of [['ask-login', 'ui/permit.html?demo&what=' + encodeURIComponent('logins:books.example|research'), 560, 420], ['t-history', 'ui/history.html?raw&demo', 1440, 810], ['t-shortcuts', 'ui/shortcuts.html?raw&demo', 1440, 810], ['t-look', 'ui/settings.html?raw#appearance', 1440, 810], ['t-scratch', 'ui/scratch.html', 380, 640], ['t-popup', 'popup.html', 380, 640]]) { const p = await tab(X + u, w, h); await sleep(1500); if (n === 'ask-login') { await p.evaluate(() => { document.getElementById('asks').hidden = true; }); /* the sample rows are about settings */ await spot(p, 'ask-1h', (await p.evaluateHandle(() => [...document.querySelectorAll('button')].find((e) => e.textContent.trim() === '1 hour'))).asElement()); } if (n === 't-look') { await p.evaluate(() => [...document.querySelectorAll('a')].find((e) => /Appearance/.test(e.textContent))?.click()); await sleep(900); } await shot(p, n); await p.close(); }
   },
   async pdf() {
-    const src = await tab(S + '/invoice.html', 900, 1200), file = path.join(root, 'invoice.pdf'); await src.pdf({ path: file, format: 'A5', printBackground: true }); await src.close();
+    const src = await tab(S + '/booking.html', 900, 1200), file = path.join(root, 'booking.pdf'); await src.pdf({ path: file, format: 'A5', printBackground: true }); await src.close();
     for (const [k, w, h] of SIZES) {
       const p = await tab(X + 'pdf/viewer.html', w, h); await (await p.$('#pickPdf')).uploadFile(file); await sleep(3500); await shot(p, 'pdf-open' + k);
       await spot(p, 'pdf-edit' + k, '[data-tool=edit]'); await p.click('[data-tool=edit]'); await sleep(1200); await shot(p, 'pdf-edit' + k);
@@ -81,7 +88,7 @@ const SECTIONS = {
       await p.mouse.click(w0.x + w0.w / 2, w0.y + w0.h / 2, { count: 2 }); await sleep(900); await shot(p, 'pdf-type-0' + k);
       for (const [i, c] of [...'Monday'].entries()) { await p.keyboard.type(c); await sleep(350); await shot(p, `pdf-type-${i + 1}${k}`); }
       await sleep(900); await p.keyboard.press('Enter'); await sleep(1500); await shot(p, 'pdf-edited' + k);
-      if (!(await p.evaluate(() => /Due on Monday/.test(document.querySelector('.page .textlayer').textContent)))) throw new Error('the edit was not kept');
+      if (!(await p.evaluate(() => /Leaving Monday/.test(document.querySelector('.page .textlayer').textContent)))) throw new Error('the edit was not kept');
       await spot(p, 'pdf-sign' + k, '[data-tool=sign]'); await p.click('[data-tool=sign]'); await sleep(700); await p.click('#signMode [data-m=type]'); await p.type('#signName', 'Asha Verma'); await sleep(1200); await shot(p, 'pdf-sign' + k);
       await spot(p, 'pdf-ok' + k, '#signOk'); await p.click('#signOk'); await sleep(900);
       const at = await p.evaluate(() => { const r = document.querySelector('.page').getBoundingClientRect(); return { x: r.x + r.width * .34, y: Math.min(r.y + r.height * .74, innerHeight - 110), w: 0, h: 0 }; }); spots['pdf-place' + k] = at;

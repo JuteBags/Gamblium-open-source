@@ -39,6 +39,7 @@ shots end on something the next one starts with. Only the numbers hold still.
 ## Rules kept
 - Captions: one pill, one place (under the picture in wide, above it in tall), five words at most, long enough to read
   (`readcheck.mjs`). None on the logo, the numbers or the grid.
+- The shots share one trip (Asha, the coast, the ferry, the Atlas) without saying so: the maps, the ferry booking, the fare, the lecture on the jetty. Agents, pen testing, looks and the grid are the "and more".
 - A caption comes in with the first click; the result lands about a second before the cut.
 - Drawn or shortened shots say so in small type at the bottom.
 - No claim of faster downloads (we tie on a fast server), no "any video", no phone alerts, and the window frame is never
