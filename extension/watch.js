@@ -1,7 +1,7 @@
 // Page watcher (owner, Dec 18 2026: "tell me when this page, or this part of it, changes"). The
 // pure part: what counts as a change, when a watch is due, and how a change is said. The worker
 // fetches (background.js, watch*), an offscreen document reads the page (watch/read.html), and
-// ui/watching.html lists them. No browser APIs here.
+// The Repeat page (ui/macros.html) lists them. No browser APIs here.
 
 /** How often a watch may be checked, in minutes, and how the choice reads. */
 export const WATCH_EVERY = [
