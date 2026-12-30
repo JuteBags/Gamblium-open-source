@@ -34,6 +34,23 @@ test('own bangs are written one per line', async () => {
   assert.deepEqual(parseBangs(bangsText(own)), own);
 });
 
+test('own bangs: whitespace is tolerated and removing a line removes the alias', async () => {
+  const { parseBangs } = await import('./bangs.js');
+  // Blank lines, leading/trailing spaces and tabs around the alias and url are tolerated.
+  const own = parseBangs('\n   \n  jira   https://acme.atlassian.net/?q=%s  \n\t!w\thttps://de.wikipedia.org/w/index.php?search=%s\t\n');
+  assert.deepEqual(own, { jira: 'https://acme.atlassian.net/?q=%s', w: 'https://de.wikipedia.org/w/index.php?search=%s' });
+  // The custom !w shadows the built-in while it is present...
+  assert.equal(bangTarget('https://www.google.com/search?q=!w+Mond', own), 'https://de.wikipedia.org/w/index.php?search=Mond');
+  // ...and removing its line drops the custom alias entirely (parse rebuilds from the text, no stale state).
+  const afterRemoval = parseBangs('jira https://acme.atlassian.net/?q=%s\n');
+  assert.equal('w' in afterRemoval, false);
+  assert.equal('jira' in afterRemoval, true);
+  // The built-in !w is restored once the custom override is gone.
+  assert.equal(bangTarget('https://www.google.com/search?q=!w+moon', afterRemoval), 'https://en.wikipedia.org/w/index.php?search=moon');
+  // A removed custom alias with no built-in fallback simply stops resolving.
+  assert.equal('jira' in parseBangs(''), false);
+});
+
 test('the redirect rules send the request straight to the bang site', async () => {
   const { bangRules } = await import('./bangs.js');
   const rules = bangRules({ jira: 'https://acme.atlassian.net/?q=%s' });
