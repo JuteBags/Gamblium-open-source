@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding, protoInject, protoPollutionFinding } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding, protoInject, protoPollutionFinding, deserPayloads, deserFinding } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -259,8 +259,8 @@ function showScope(rec) {
   }
 }
 function raceFuzzEnabled(rec, on) {
-  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)", nosql: "Inject NoSQL query operators ($ne/$gt/$regex) into a parameter to test for auth bypass", graphql: "Send a GraphQL introspection query to check whether the full schema is exposed", proto: "Inject a __proto__ key into a JSON body to test for prototype pollution" };
-  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe", "nosql", "graphql", "proto"]) {
+  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)", nosql: "Inject NoSQL query operators ($ne/$gt/$regex) into a parameter to test for auth bypass", graphql: "Send a GraphQL introspection query to check whether the full schema is exposed", proto: "Inject a __proto__ key into a JSON body to test for prototype pollution", deser: "Send serialized-object gadgets (Java/PHP/Python markers) to test for insecure deserialization" };
+  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe", "nosql", "graphql", "proto", "deser"]) {
     const b = $(id);
     if (!b) continue;
     b.disabled = !on;
@@ -992,6 +992,48 @@ function openProto(rec) {
   });
 }
 
+// Insecure deserialization: send base64 gadget-marker blobs and flag a server that instantiates them.
+// The markers are benign objects (no gadget chain, no command) — detection, not exploitation.
+function openDeser(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "Insecure deserialization — gadget-marker probe (in-scope target)" }), authBanner(host));
+  pane.append(el("div", { className: "muted", textContent: "Re-sends the request with each of a few base64 serialized-object markers (Java / PHP / Python) as the body and flags a server that instantiates them. The objects are benign (no gadget chain, no command) — it detects a vulnerable deserializer, it does not exploit one." }));
+  const run = el("button", { id: "deserRun", className: "primary", textContent: "Try deserialization gadgets" });
+  const out = el("div", { style: "margin-top:10px" });
+  const rows = el("div", { className: "fuzz-rows" });
+  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out, rows);
+  let armed = false, running = false;
+  run.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true; run.className = "danger"; run.textContent = `Confirm: send gadget markers to ${host}`;
+      setTimeout(() => { if (armed) { armed = false; run.className = "primary"; run.textContent = "Try deserialization gadgets"; } }, 6000);
+      return;
+    }
+    armed = false; run.className = "primary"; run.textContent = "Try deserialization gadgets";
+    if (running) return;
+    running = true; run.disabled = true;
+    rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Running…" }));
+    let hit = null;
+    for (const p of deserPayloads()) {
+      const res = await send({ type: "pentest-resend", request: { url: base.url, method: base.method === "GET" ? "POST" : base.method, headers: base.headers, body: p.body } });
+      if (!res || res.ok === false) { rows.append(el("div", { className: "fuzz-row muted" }, [el("code", { textContent: p.note }), el("span", { textContent: `  ${(res && res.error) || "failed"}` })])); await wait(400); continue; }
+      const f = deserFinding(res);
+      rows.append(el("div", { className: "fuzz-row " + (f.dangerous ? "finding" : "") }, [el("code", { textContent: p.note }), el("span", { className: "muted", textContent: `  ${res.status}` }), el("span", { textContent: f.dangerous ? "  · INSTANTIATED" : "  · not instantiated" })]));
+      if (f.dangerous) { hit = { p, f }; break; }
+      await wait(400);
+    }
+    out.replaceChildren(el("div", { className: hit ? "finding" : "muted", textContent: hit ? `Insecure deserialization (${hit.p.note}): the server instantiated an attacker-supplied serialized object. With the right gadget on the classpath this is RCE. Don't deserialize untrusted input; use a safe format (JSON) with a strict schema.` : "No gadget was instantiated this run. The endpoint may not deserialize the body, or rejects unknown types." }));
+    send({ type: "pentest-log", entry: { action: "deser", host, count: deserPayloads().length } });
+    running = false; run.disabled = false;
+  });
+}
+
 function addToScopeBtn(host) {
   const b = el("button", { textContent: "Add to scope" });
   let armed = false;
@@ -1631,6 +1673,7 @@ export function initView(a) {
   $("nosql")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openNosql(rec); });
   $("graphql")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openGraphql(rec); });
   $("proto")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openProto(rec); });
+  $("deser")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openDeser(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);

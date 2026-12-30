@@ -569,3 +569,15 @@ test("prototype pollution: a __proto__ key is injected keeping other fields; a m
   assert.ok(protoPollutionFinding({ body: '{"dangerous_key_merged":true}' }).merged);
   assert.equal(protoPollutionFinding({ body: '{"dangerous_key_merged":false}' }).dangerous, false);
 });
+
+import { deserPayloads, deserFinding } from "./lib.js";
+
+test("deserialization: the gadget payloads carry known markers, and an instantiation tell is a hit", () => {
+  const pays = deserPayloads();
+  assert.ok(pays.some((p) => p.body.startsWith("rO0AB")), "a Java serialized marker");
+  assert.ok(pays.some((p) => atob(p.body).startsWith("O:")), "a PHP object marker");
+  assert.ok(pays.some((p) => /python\/object/.test(atob(p.body))), "a Python object marker");
+  assert.ok(deserFinding({ body: '{"object_instantiated":true,"flag":"lab-flag{deser}"}' }).dangerous);
+  assert.ok(deserFinding({ body: "Fatal error: __wakeup() called" }).instantiated);
+  assert.equal(deserFinding({ body: '{"object_instantiated":false}' }).dangerous, false);
+});
