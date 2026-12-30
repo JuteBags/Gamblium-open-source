@@ -220,13 +220,15 @@ export function capturePage() {
       return null;
     }
   };
-  const SECRET = /password|cc-|card|cvc|cvv|one-time-code|otp|secret|token/i;
+  // Keep these checks in sync with restorePage. Both run independently in a tab.
+  const SECRET = /pass(?:word|code)|cc-|card|cvc|cvv|one[ _-]?time[ _-]?code|otp|secret|token|api[ _-]?key|authorization|credential|session[ _-]?id/i;
   const fields = [];
   for (const el of document.querySelectorAll("input, textarea, select")) {
     if (fields.length >= 200) break;
     const type = (el.getAttribute("type") || el.type || "").toLowerCase();
     if (["password", "hidden", "file", "submit", "button", "image", "reset"].includes(type)) continue;
-    if (SECRET.test(el.autocomplete || "") || SECRET.test(el.name || "") || SECRET.test(el.id || "")) continue;
+    const hints = [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute("aria-label"), ...Array.from(el.labels || [], l => l.textContent)];
+    if (hints.some(h => h && SECRET.test(h))) continue;
     const sel = cssPath(el);
     if (!sel) continue;
     if (type === "checkbox" || type === "radio") {
@@ -243,7 +245,9 @@ export function capturePage() {
     let size = 0;
     for (let i = 0; i < sessionStorage.length && i < 200; i++) {
       const k = sessionStorage.key(i);
+      if (!k || SECRET.test(k)) continue;
       const v = sessionStorage.getItem(k);
+      if (v === null) continue;
       size += k.length + v.length;
       if (size > 200000) break;
       storage[k] = v;
@@ -257,8 +261,12 @@ export function capturePage() {
 // Puts a captured page state back. Returns how many form fields were filled.
 export function restorePage(state) {
   if (!state) return 0;
+  // Old saves may contain sensitive keys, and a selector may now point at
+  // a different field. Recheck before restoring anything into the live DOM.
+  const SECRET = /pass(?:word|code)|cc-|card|cvc|cvv|one[ _-]?time[ _-]?code|otp|secret|token|api[ _-]?key|authorization|credential|session[ _-]?id/i;
   try {
     for (const [k, v] of Object.entries(state.sessionStorage || {})) {
+      if (SECRET.test(k)) continue;
       if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, v);
     }
   } catch {
@@ -272,7 +280,10 @@ export function restorePage(state) {
     } catch {
       el = null;
     }
-    if (!el) continue;
+    if (!el || !el.matches("input,textarea,select")) continue;
+    if (["password", "hidden", "file", "submit", "button", "image", "reset"].includes(el.type)) continue;
+    const hints = [el.autocomplete, el.name, el.id, el.placeholder, el.getAttribute("aria-label"), ...Array.from(el.labels || [], l => l.textContent)];
+    if (hints.some(h => h && SECRET.test(h))) continue;
     if ("checked" in f) el.checked = f.checked;
     else el.value = f.value;
     el.dispatchEvent(new Event("input", { bubbles: true }));

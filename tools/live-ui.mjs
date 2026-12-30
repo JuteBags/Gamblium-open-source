@@ -8,6 +8,7 @@ import os from 'node:os';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
+import { capturePage, restorePage } from '../extension/sessions.js';
 const require = createRequire(path.resolve(process.env.QA_DEPS || '.', 'package.json'));
 const puppeteer = require('puppeteer-core');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gamblium-ui-'));
@@ -274,10 +275,44 @@ try {
   await delay(1000);
   assert((await panes()).some((t) => t[0] === 'two' && t[1] === home && t[2]));
   console.log('PASS 13 Focus returned to original window');
+  await savedFieldChecks();
   if (process.argv.includes('--sessions')) await sessionChecks();
 } finally {
   if (b?.connected) await b.close();
   server.close();
+}
+// The saved-set controls were retired. Exercise the real injected functions
+// against a loopback page, including a field whose type changes after save.
+async function savedFieldChecks() {
+  await go(site + '/form');
+  await p.setContent(
+    '<label>Draft<input id="draft"></label><label>Card number<input id="billing"></label>' +
+      '<input id="p" type="password"><input id="two" autocomplete="one-time-code">' +
+      '<input id="key" aria-label="API key"><textarea id="ordinary"></textarea>',
+  );
+  for (const id of ['draft', 'billing', 'p', 'two', 'key', 'ordinary']) await p.type('#' + id, 'sample-' + id);
+  await p.evaluate(() => {
+    sessionStorage.setItem('access_token', 'sample-token');
+    sessionStorage.setItem('layout', 'wide');
+  });
+  const state = await p.evaluate(capturePage);
+  assert.deepEqual(
+    state.fields.map((f) => f.sel),
+    ['#draft', '#ordinary'],
+  );
+  assert.deepEqual(state.sessionStorage, { layout: 'wide' });
+  await p.evaluate(() => {
+    document.querySelector('#draft').type = 'password';
+    for (const el of document.querySelectorAll('input,textarea')) el.value = '';
+    sessionStorage.clear();
+  });
+  state.sessionStorage.access_token = 'old-sample';
+  state.fields.push({ sel: '#billing', value: 'old-sample' });
+  assert.equal(await p.evaluate(restorePage, state), 1);
+  assert.equal(await p.$eval('#ordinary', (el) => el.value), 'sample-ordinary');
+  assert(await p.evaluate(() => [...document.querySelectorAll('input')].every((el) => !el.value)));
+  assert.deepEqual(await p.evaluate(() => ({ ...sessionStorage })), { layout: 'wide' });
+  console.log('PASS 35 saved form and storage exclusions on a live sample page');
 }
 // Use --sessions to also exercise named profiles with the installed native helper.
 // Each pair is stopped before creating the next one to limit memory use.
