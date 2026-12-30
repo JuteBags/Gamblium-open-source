@@ -15,6 +15,7 @@ Baseline fda03e3 · 30 December 2026 · [Feature inventory](features-diff.md). P
 Run [the headed checks](../tools/live-ui.mjs) with `node tools/live-ui.mjs` after installing dependencies and building the release executable. The checks launch a visible Brave window with a fresh profile, load this checkout’s extension and use a local sample page. Leave the test window in front. The script prints the temporary evidence directory. It closes the browser and retains the profile.
 
 - **13 and 56** · Opened two pages in split view from the toolbar. Both kept the same split ID and remained unfrozen and undiscarded after bulk sleep. Left the split, entered Focus and returned via the right-click menu to the same window and active tab.
+- **32 and 34** · Use `node tools/live-ui.mjs --sessions` with the native helper installed. Created six named projects from the Sessions page. Three used distinct loopback proxy settings and three had no proxy. Stopped each pair using the bulk control, reopened all six from the row menus and verified that names, IDs, separate folders and proxy settings were preserved. All six stopped at the end. This checks settings isolation only. It does not test network routing. Cancel now clears unfinished input and restores the Proxy button.
 - **54** · Opened the toolbar command bar over Brave Settings. Keyboard search found Download video, explained why it was disabled and ignored Enter. Escape closed the bar. The OS-level Alt+K binding still needs a separate check.
 - **55 and 57** · Escape inside the preview returned focus to the original link. A custom search alias with extra spaces routed two words to the loopback server. Removing the alias restored ordinary search suggestions.
 - **58 and 59** · Closed Scratchpad immediately after typing. New Tab showed the exact note. After restarting Brave, the note, one to-do and the card height set with the keyboard persisted.
@@ -75,9 +76,9 @@ Check permissions, private logs, failed saves and stopped sessions with offline 
 
 Use Session Manager as the project switcher. Check six named sessions, refresh order and independent saved tab sets.
 
-- [ ] 32 · Named sessions · [sessions.rs](../crates/gamblium/src/sessions.rs) — Create six disposable projects, reopen them and verify isolated preferences. The mock only exercised six displayed rows.
+- [x] 32 · Named sessions · [sessions.rs](../crates/gamblium/src/sessions.rs) — Create six disposable projects, reopen them and verify isolated preferences. The live test covered all six profiles.
 - [x] 33 · Fork and clone · [sessions.rs](../crates/gamblium/src/sessions.rs) — Check whether copying a stopped session leaves the original running hidden, as noted in bug-log.md. _Fixed (31cd570, #83): a stopped session's clone/fork now stops the temporary copy source by its exact PID. Verified live (Codex): stopped clone and fork both leave the source stopped; a live clone keeps its own source PID. Cleanup is bound to the process actually launched (launch.rs/main.rs)._
-- [ ] 34 · Its own proxy · [sessions.rs](../crates/gamblium/src/sessions.rs) — Confirm settings do not carry between two isolated profiles.
+- [x] 34 · Its own proxy · [sessions.rs](../crates/gamblium/src/sessions.rs) — Confirm settings do not carry between two isolated profiles.
 - [ ] 35 · Saved tabs · [sessions.js](../extension/sessions.js) — Confirm saved sets remain distinguishable from named browsers and sensitive form fields are omitted.
 - [ ] 36 · Open a link in another session · [background.js](../extension/background.js) — Verify the chosen project receives a sample link once and rule removal restores normal behavior.
 - [ ] 37 · Desktop shortcut per session · [shortcuts.rs](../crates/gamblium/src/shortcuts.rs) — Confirm renaming a session does not redirect its shortcut to a different project.

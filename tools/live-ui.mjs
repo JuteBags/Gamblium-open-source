@@ -274,7 +274,113 @@ try {
   await delay(1000);
   assert((await panes()).some((t) => t[0] === 'two' && t[1] === home && t[2]));
   console.log('PASS 13 Focus returned to original window');
+  if (process.argv.includes('--sessions')) await sessionChecks();
 } finally {
   if (b?.connected) await b.close();
   server.close();
+}
+// Use --sessions to also exercise named profiles with the installed native helper.
+// Each pair is stopped before creating the next one to limit memory use.
+async function sessionChecks() {
+  await go('/ui/sessions.html');
+  const f = p.frames().find((f) => f.url().includes('/ui/sessions.html'));
+  const cli = (...args) =>
+    JSON.parse(
+      execFileSync(path.resolve(process.env.GAMBLIUM_BIN || 'target/release/gamblium.exe'), ['cli', ...args], {
+        env: { ...process.env, LOCALAPPDATA: root, GAMBLIUM_HOME: path.resolve('.') },
+        timeout: 120000,
+        encoding: 'utf8',
+      }),
+    );
+  const list = () => cli('list', 'verbose=true').sessions;
+  assert.equal(list().length, 0);
+  const make = async (name, proxy = '') => {
+    await f.click('#newBtn');
+    await f.type('#namedName', name);
+    if (proxy) {
+      await f.click('#namedProxyShow');
+      await f.type('#namedProxy', proxy);
+    }
+    await f.click('#namedHidden');
+    await delay(3500);
+  };
+
+  const names = Array.from({ length: 6 }, (_, i) => 'qa-project-' + (i + 1));
+  const proxies = names.map((_, i) => (i % 2 ? '' : 'http://127.0.0.1:' + (20001 + i)));
+  async function waitState(name, state) {
+    await f.waitForFunction(
+      (name, state) =>
+        [...document.querySelectorAll('.nsess')].some(
+          (el) => el.querySelector('h3')?.textContent === name && el.innerText.includes(state),
+        ),
+      { timeout: 75000 },
+      name,
+      state,
+    );
+    await delay(400);
+  }
+  async function stopPair(pair) {
+    for (const name of pair) await f.click('[aria-label="Select ' + name + '"]');
+    await f.click('::-p-text(Stop 2)');
+    for (const name of pair) await waitState(name, 'Stopped');
+    await f.click('#namedPicked button.quiet:last-child');
+  }
+  const oldIds = new Map();
+  function check(i) {
+    const name = names[i],
+      row = list().find((s) => s.name === name);
+    assert(row.folder.startsWith(root + path.sep));
+    assert.equal(row.state, 'hidden');
+    assert.equal(row.applies.proxy || '', proxies[i]);
+    if (oldIds.has(name)) assert.equal(oldIds.get(name), row.id);
+    else oldIds.set(name, row.id);
+  }
+  try {
+    await f.click('#newBtn');
+    await f.type('#namedName', 'cancel-test');
+    await f.click('#namedProxyShow');
+    await f.type('#namedProxy', 'http://127.0.0.1:20123');
+    await f.click('#namedCancel');
+    await f.click('#newBtn');
+    assert(
+      await f.evaluate(
+        () =>
+          document.querySelector('#namedProxy').hidden &&
+          !document.querySelector('#namedName').value &&
+          !document.querySelector('#namedProxy').value,
+      ),
+    );
+    await p.keyboard.press('Escape');
+    console.log('PASS clean cancel');
+    for (let i = 0; i < 6; i++) {
+      await make(names[i], proxies[i]);
+      await waitState(names[i], 'No window');
+      check(i);
+      console.log('created', i + 1);
+      if (i % 2) await stopPair(names.slice(i - 1, i + 1));
+    }
+    assert.equal(new Set(list().map((s) => s.folder)).size, 6);
+    await shot('six');
+    for (let i = 0; i < 6; i++) {
+      const button = '[aria-label="More for ' + names[i] + '"]';
+      await f.$eval(button, (el) => el.scrollIntoView({ block: 'center' }));
+      await delay(450);
+      await f.click(button);
+      await f.waitForSelector('.rowmenu-list', { visible: true });
+      await f.click('::-p-text(Start unseen)');
+      await waitState(names[i], 'No window');
+      check(i);
+      console.log('reopened', i + 1);
+      if (i % 2) await stopPair(names.slice(i - 1, i + 1));
+    }
+    assert(list().every((s) => s.state === 'stopped'));
+    console.log('PASS 32/34 six session UI profiles and proxy isolation');
+  } catch (err) {
+    console.log(await f.evaluate(() => document.body.innerText.slice(-550)));
+    throw err;
+  } finally {
+    for (const r of list())
+      if (r.folder.startsWith(root + path.sep) && r.name.startsWith('qa-') && r.state != 'stopped')
+        cli('close', r.name, '--keep-unpacked');
+  }
 }
