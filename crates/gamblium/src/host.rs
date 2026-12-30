@@ -873,7 +873,16 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             Ok(json!({ "pids": done, "skipped": skipped }))
         }
 
-        "scope-list" => Ok(json!({ "entries": scope_lines(&read_scope().0), "file": scope_file() })),
+        "scope-list" => {
+            // Surface malformed scope lines so the owner can fix a typo'd entry. scope-list is
+            // user-initiated (the scope page / chip), not per pentest-send, so this does not spam.
+            let text = read_scope().0;
+            let warnings: Vec<String> = scan::scope_warnings(&text).into_iter().map(|(ln, why)| format!("line {ln}: {why}")).collect();
+            for w in &warnings {
+                eprintln!("scope.txt {w}");
+            }
+            Ok(json!({ "entries": scope_lines(&text), "file": scope_file(), "warnings": warnings }))
+        }
 
         "scope-add" => {
             let entry = text(req, "entry")?.trim().to_ascii_lowercase();
