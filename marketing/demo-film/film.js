@@ -151,11 +151,11 @@ S.numbers = { // both sides alike until the bars grow; the bars take their lengt
 // Downloads, three ideas. The race is the README's own test: one 421 MiB file, the same line, one run each; aria2 with its 16 connections.
 const RACE = [['Gamblium', 8.6, '#3F5A85'], ['aria2', 8.8, '#8FA3C4']], RACED = 1.6;
 S.race = {
-  cap: [[.5, 9, 'About as fast as aria2']], name: 'Downloads', star: true, light: true,
+  cap: [[.5, 9, 'About as fast as aria2']], name: 'Downloads', light: true,
   draw(u) {
     stage(true); card(160, 150, 1600, 700, 34, '#fff'); RACE.forEach(([who, v, col], n) => { const y = 250 + n * 250, w = 1420 * v / 10 * eio(seg(u, .2, RACED)); say(null, who, 250, y, 64, COL.ink, { align: 'left', wt: 700 }); alpha(seg(u, RACED - .1, RACED + .05), () => { font(64, 700); const t = v.toFixed(1) + ' MiB/s'; say(null, t, 1670 - X.measureText(t).width, y, 64, n ? '#5B6B86' : col, { align: 'left', wt: 700 }); });
       X.fillStyle = '#E3E7EE'; rr(250, y + 60, 1420, 70, 35); X.fill(); if (w > 70) { X.save(); rr(250, y + 60, w, 70, 35); X.clip(); X.fillStyle = col; X.fillRect(250, y + 60, w, 70); X.fillStyle = 'rgba(255,255,255,.2)'; for (let k = -1; k < 12; k++) rr(250 + (k + (u * v / 7) % 1) * 130, y + 83, 70, 24, 12), X.fill(); X.restore(); } });
-    say(null, 'Same 421 MiB file, same line, one run each. aria2 with 16 connections', CX, 775, 38, '#555B66', { wt: 500, fam: 'Inter' });
+    say(null, 'Same 421 MiB file, same line, one run each. aria2, a download tool, with 16 connections', CX, 775, 34, '#555B66', { wt: 500, fam: 'Inter' });
   },
   ev: () => [{ t: 0, type: 'whip' }, { t: .2, type: 'lane', n: 1 }, { t: .3, type: 'lane', n: 3 }, { t: RACED, type: 'keep' }],
 };
@@ -269,7 +269,7 @@ const CMDS = ['gamblium-cli research open books.example', 'gamblium-cli research
 const ASKY = 28, askR = () => { const k = 2.4, w = 560 * k, h = 303 * k; return { k, w, h, x: CX - w / 2, y: CY - h / 2 }; };   // the question down to the time buttons
 function askCard(u, d) {
   const r = askR(), a = back(seg(u, 0, .18), 1.1), f = 0; X.save(); X.translate(CX, CY); X.scale(lerp(.86, 1, a), lerp(.86, 1, a)); X.translate(-CX, -CY); X.save(); X.shadowColor = 'rgba(190,200,222,.3)'; X.shadowBlur = 90; X.fillStyle = '#EEF0F3'; rr(r.x, r.y, r.w, r.h, 36); X.fill(); X.restore(); X.save(); rr(r.x, r.y, r.w, r.h, 36); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG.ask, 0, ASKY * 2, 1120, 606, r.x, r.y, r.w, r.h); X.restore(); X.restore();
-  const b = SPOT['ask-1h']; if (u > 1.5) { X.fillStyle = '#121316'; const g = f, x = r.x + b.x * r.k, y = r.y + (b.y - ASKY) * r.k, q = lerpR({ x, y, w: b.w * r.k, h: b.h * r.k, r: 18 }, { x: -80, y: -80, w: W + 160, h: H + 160, r: 0 }, g); rr(q.x, q.y, q.w, q.h, q.r); X.fill(); if (!f) say(null, '1 hour', x + b.w * r.k / 2, y + b.h * r.k / 2 + 1, 15 * r.k, '#fff', { fam: 'Inter' }); }
+  const b = SPOT['ask-1h']; if (u >= 2.05) { X.fillStyle = '#121316'; const g = f, x = r.x + b.x * r.k, y = r.y + (b.y - ASKY) * r.k, q = lerpR({ x, y, w: b.w * r.k, h: b.h * r.k, r: 18 }, { x: -80, y: -80, w: W + 160, h: H + 160, r: 0 }, g); rr(q.x, q.y, q.w, q.h, q.r); X.fill(); if (!f) say(null, '1 hour', x + b.w * r.k / 2, y + b.h * r.k / 2 + 1, 15 * r.k, '#fff', { fam: 'Inter' }); }
 }
 const ask1 = (u) => { const r = askR(), b = SPOT['ask-1h']; return [r.x + (b.x + b.w / 2) * r.k, r.y + (b.y - ASKY + b.h / 2) * r.k]; };
 S.agent = { // an agent drives a browser with no window; the person is asked

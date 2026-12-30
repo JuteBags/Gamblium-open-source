@@ -15,7 +15,7 @@ const fit = (s, px, w, wt = 700, fam) => { font(px, wt, fam); return Math.min(px
 function ripple(id, s, y, px, col, u, pass) { font(px, 700); const w = X.measureText(s).width; let x = CX - w / 2; X.textAlign = 'left'; X.textBaseline = 'middle'; [...s].forEach((c, i) => { const q = seg(u, i * .008, i * .008 + .15), cw = X.measureText(c).width; if (q > 0) { X.save(); X.fillStyle = col; X.translate(x + cw / 2, y + (1 - eo(q)) * px * .5); const z = lerp(1.35, 1, eo(q)); X.scale(z, z); X.globalAlpha *= eo(q); X.fillText(c, -cw / 2, 0); X.restore(); } x += cw; }); if (u > 0) texts.push({ id, text: s, pass, x0: CX - w / 2, x1: CX + w / 2, y0: y - px / 2, y1: y + px / 2 }); }
 // A feature's name, with a raised asterisk: what it means is on the end card.
 const star = (s, y, px, light) => { font(px, 700); const w = X.measureText(s).width; say(null, '*', CX + w / 2 + 6, y + px * .02, px * .7, light ? '#6A707C' : '#9DA1AA', { wt: 600, align: 'left' }); };
-const title = (s, light, px = 82) => { const p = fit(s, px, 880); say('name', s, CX, 262, p, light ? COL.ink : COL.white); star(s, 262, p, light); };
+const title = (s, light, px = 82, real) => { const p = fit(s, px, 880); say('name', s, CX, 262, p, light ? COL.ink : COL.white); if (!real) star(s, 262, p, light); };   // real: measured, so no asterisk
 const under = (id, s) => say(id, s, CX, 354, fit(s, 54, 900, 600), '#3F5A85', { wt: 600 });
 const hit = (u, t, amt) => (u < t ? 0 : amt * Math.exp(-(u - t) * 14));
 const grow = (cx, cy, z, f) => { X.save(); X.translate(cx, cy); X.scale(z, z); X.translate(-cx, -cy); f(); X.restore(); };
@@ -66,15 +66,15 @@ const slow = (u) => 1 + .03 * seg(u, 0, 3 * BAR);
 
 /* ---------- the test and its figures ---------- */
 const conditions = (n, light) => { for (let i = 0; i < n; i++) say('cond' + i, TEST.lines[i], CX, 390 + i * 64, fit(TEST.lines[i], 48, 930, 600, 'Inter'), light ? '#3A3F4A' : i ? '#C3C8D2' : COL.white, { wt: 600, fam: 'Inter' }); };
-const BX = 90, BW = 800, BH = 66, rowY = (n) => 886 + n * 412;
-const asleepLine = (light) => TEST.asleep.forEach((s, i) => say('asleep' + i, s, BX, 1436 + i * 52, 42, light ? '#3A3F4A' : '#C3C8D2', { wt: 600, fam: 'Inter', align: 'left' }));
+const BX = 90, BW = 800, BH = 66, rowY = (n) => 904 + n * 454;
+const asleepLine = (light) => TEST.asleep.forEach((s, i) => say('asleep' + i, s, BX, 1498 + i * 52, 42, light ? '#3A3F4A' : '#C3C8D2', { wt: 600, fam: 'Inter', align: 'left' }));
 const B = 84, G = 16, BC = 9, GRIDW = BC * B + (BC - 1) * G, LIT = [4, 11, 18, 25, 33, 41];                   // 45 blocks, 9 x 5; which six are lit is drawn
 function blocks(x, y, k, shown, lit) { for (let i = 0; i < N; i++) { const a = shown(i); if (a <= 0) continue; const s = lerp(1.5, 1, eo(a)), on = LIT.includes(i) && lit > 0; X.save(); X.globalAlpha *= Math.min(1, a * 3); X.translate(x + (i % BC) * (B + G) * k + B * k / 2, y + Math.floor(i / BC) * (B + G) * k + B * k / 2); X.scale(k * s * (on ? 1 + .14 * Math.sin(Math.PI * seg(lit, 0, .25)) : 1), k * s); X.fillStyle = on ? COL.white : '#4A4E58'; rr(-B / 2, -B / 2, B, B, 16); X.fill(); X.restore(); } }
 function laptop(cx, y, w, ram, shown, lit) { // a plain laptop: the blocks on its screen, and a gauge with no figure on it
   const h = w * .66, x = cx - w / 2, k = (w - w * .14) / GRIDW; X.fillStyle = '#101114'; rr(x, y, w, h, w * .035); X.fill(); X.strokeStyle = '#8B909A'; X.lineWidth = w * .008; X.stroke(); X.fillStyle = '#8B909A'; rr(x - w * .07, y + h + w * .012, w * 1.14, w * .035, w * .0175); X.fill();
   blocks(x + w * .07, y + w * .06, k, shown, lit); const gx = x + w * .2, gy = y + h - w * .115, gw = w * .73, gh = w * .055; say(null, 'RAM', x + w * .07, gy + gh / 2, w * .052, COL.white, { align: 'left' }); X.fillStyle = '#26292E'; rr(gx, gy, gw, gh, gh / 2); X.fill(); if (ram > 0) { X.fillStyle = '#C3C8D2'; rr(gx, gy, Math.max(gh, gw * ram), gh, gh / 2); X.fill(); }
 }
-const names = (light) => TEST.gb.forEach(([who], n) => say('who' + n, who, BX, rowY(n) - 268, 60, light ? COL.ink : COL.white, { align: 'left', wt: 600, pass: true }));
+const names = (light) => TEST.gb.forEach(([who], n) => say('who' + n, who, BX, rowY(n) - 290, 60, light ? COL.ink : COL.white, { align: 'left', wt: 600, pass: true }));
 const track = (n, inset, fill, line) => { rr(BX + inset, rowY(n) + inset * .1, BW - 2 * inset, BH - inset * .2, BH / 2); if (fill) { X.fillStyle = fill; X.fill(); } if (line) { X.strokeStyle = line; X.lineWidth = 4; X.stroke(); } };
 const SILENT = 3.5 * BEAT;   // the music stops for half a beat before the drop
 // Two laptops, alike, standing where the two tracks will be.
@@ -85,7 +85,7 @@ const bothLaptops = (n, u, push) => { const L = LAP(n), cx = L.x + L.w / 2; grow
 const VA = { x: 300, y: 470, z: 1.68 }, VB = { x: 343, y: 455, z: 1.9 }, RC = [311, 278], videoV = (u) => lerpV(VA, VB, eio(seg(u, BEAT, BEAT + .24))), onVideo = (p) => (u) => frame(IMG['video-v'], PIC, videoV(u)).at(p);
 const SH = { x: 70, y: 590, k: 1.86 }, onSheet = (p) => [SH.x + p[0] * SH.k, SH.y + p[1] * SH.k];
 // The sign in the sample video, in the video's pixels: its words are read off the frame.
-const SIGN = [['Ferry times', 385, 104, 500], ['First boat 06:40', 562, 68, 740], ['Every hour until 18:40', 666, 68, 740], ['Last boat 19:15', 770, 68, 740]], READ = (i) => i * BEAT + .1;
+const SIGN = [['Ferry times', 385, 104, 500], ['First boat 06:40', 562, 68, 740], ['Every hour until 18:40', 666, 68, 740], ['Last boat 19:15', 770, 68, 740]], READ = (i) => i * BEAT / 2 + .1;
 const volAt = (u) => [0, 1, 2, 3].reduce((v, n) => v + 20 * eo(seg(u, n * BEAT, n * BEAT + .14)), 100), VR = { x: 60, y: 430, w: 960, h: 170, r: 30 }, VV = { x: 190, y: 29.5, z: 2.53 };
 const PV = { x: 310, y: 222, z: 2.5 }, SIGNV = { x: 300, y: 500, z: 1.72 }, DONEV = { x: 270, y: 555, z: 2.3 };
 const DLV = { x: 300, y: 397, z: 1.66 }, DLN = { x: 248, y: 350, z: 2 };   // the narrow Downloads page: its box, its rows
@@ -108,7 +108,7 @@ const SHOTS = [
     if (u >= t3) grow(CX, 940, back(seg(u, t3, t3 + .18), 1.4), () => { card(110, 850, 800, 180, 44, COL.ink, 'rgba(0,0,0,.5)'); tick(202, 940, 46); say(null, 'Lecture 4.mp4', 276, 912, 58, '#fff', { align: 'left' }); say(null, 'Saved to Downloads', 276, 974, 42, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); });
     pointer(u, [[0, onVideo([330, 330])], [BEAT, onVideo(RC), 1], [3 * BEAT, onVideo([400, 435]), 1], [5 * BEAT, onSheet([413, 352]), 1], [6 * BEAT, null]]);
   }],
-  ['words', 1, (u) => { // its words, as text: a line of the sign a beat
+  ['words', 1, (u) => { // its words, as text: a line of the sign every half beat, so the whole card is read
     stage(true); const sc = 572 / 2560, f = page(IMG['video-v'], PIC, { x: 208, y: 440, z: 2.55 * (1 + .03 * seg(u, 0, BAR)) }); title('Copy text from video', true); card(100, 1015, 800, 395, 34, '#fff', 'rgba(0,0,0,.4)');
     SIGN.forEach(([s, y, h, w], i) => { const k = eo(seg(u, READ(i), READ(i) + .14)); if (!k) return; const p = f.at([14 + 372 * sc, 218 + (y + h * .1) * sc]); X.fillStyle = 'rgba(143,163,196,.6)'; rr(p[0], p[1], w * sc * f.z * k, h * 1.25 * sc * f.z, 8); X.fill(); X.save(); X.globalAlpha *= k; say(null, s, 150, 1082 + i * 86 + (i ? 10 : 0), i ? 54 : 68, COL.ink, { align: 'left', wt: i ? 500 : 700, fam: i ? 'Inter' : 'InterTight' }); X.restore(); });
   }],
@@ -124,17 +124,17 @@ const SHOTS = [
     const n = +(u >= 2 * BEAT), q = u - n * 2 * BEAT, im = IMG['song' + n], sw = [1240, 1240, 1340][n], w = 860, h = w * im.height / sw, x = CX - 40 - w / 2, y = 1100 - h / 2; grow(CX - 40, 1100, (1 + .03 * Math.exp(-((u % BEAT) * 10))) * lerp(.86, 1, back(seg(q, 0, .14), 1.4)), () => { card(x, y, w, h, 40, '#2A2C31', 'rgba(0,0,0,.5)'); X.save(); rr(x, y, w, h, 40); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(im, (im.width - sw) / 2, 0, sw, im.height, x, y, w, h); X.restore(); });
   }],
   ['race', 1, (u) => { // the README's own test: the same 421 MiB file, one run each; both stop on their values
-    stage(true); title('Downloads', true, 108); under('line', 'About as fast as aria2'); card(60, 480, 960, 860, 34, '#fff');
+    stage(true); title('Downloads', true, 108, true); under('line', 'About as fast as aria2'); card(60, 480, 960, 860, 34, '#fff');
     [['Gamblium', 8.6, COL.deep], ['aria2', 8.8, '#8FA3C4']].forEach(([who, v, col], n) => { const y = 580 + n * 330, w = 790 * v / 10 * eio(seg(u, .1, 2 * BEAT)); say(null, who, 110, y, 66, COL.ink, { align: 'left' }); alpha(seg(u, 2 * BEAT - .08, 2 * BEAT), () => say('mib' + n, v.toFixed(1) + ' MiB/s', 110, y + 190, 84, n ? '#5B6B86' : col, { align: 'left' }));
       X.fillStyle = '#E3E7EE'; rr(110, y + 56, 790, 70, 35); X.fill(); if (w > 70) { X.save(); rr(110, y + 56, w, 70, 35); X.clip(); X.fillStyle = col; X.fillRect(110, y + 56, w, 70); X.fillStyle = 'rgba(255,255,255,.2)'; for (let k = -1; k < 8; k++) { rr(110 + (k + (u * v / 6) % 1) * 130, y + 79, 70, 24, 12); X.fill(); } X.restore(); } });
-    say('fair', 'Same file, same line, one run each.', 110, 1236, 40, '#555B66', { align: 'left', wt: 500, fam: 'Inter' }); say('fair2', 'aria2 with 16 connections.', 110, 1288, 40, '#555B66', { align: 'left', wt: 500, fam: 'Inter' });
+    say('fair', 'Same file, same line, one run each.', 110, 1236, 40, '#555B66', { align: 'left', wt: 500, fam: 'Inter' }); say('fair2', 'aria2, a download tool, with 16 connections.', 110, 1288, 40, '#555B66', { align: 'left', wt: 500, fam: 'Inter' });
   }],
   ['magnet', 1, (u) => { // the real Downloads page with sample rows; the link joins the same list
     stage(true); title('Downloads', true, 108); under('line', 'Torrents and magnet links, built in'); const n = u < BEAT + .04 ? 1 : Math.min(10, 2 + Math.floor((u - BEAT) / .13)), f = page(IMG[`li-${n}-v`], PIC, lerpV(DLV, DLN, eio(seg(u, BEAT + .2, BEAT + .55)))); pointer(u, [[0, f.at([300, 200])], [BEAT, f.at(spot('li-go-v')), 1], [2 * BEAT, null]]);
   }],
   ['signed', 2, (u) => { // for real: a file only a signed-in member gets, stopped, continued, finished
     stage(true); title('Downloads', true, 108); if (u < 4 * BEAT) under('line', 'Behind a login?'); else under('line2', 'It still resumes.');
-    const n = u < BEAT ? 'site' : u < 2 * BEAT ? (u < 1.5 * BEAT ? 'run-1' : 'run-2') : u < 4 * BEAT ? 'stop' : u < 7 * BEAT ? 'on-' + Math.min(4, 1 + Math.floor((u - 4 * BEAT) / (.75 * BEAT))) : 'done', site = n === 'site', f = page(IMG[`lg-${n}-v`], PIC, site ? { x: 300, y: 300, z: 1.75 } : DLN), g = frame(IMG['lg-stop-v'], PIC, DLN);
+    const n = u < BEAT ? 'site' : u < 2 * BEAT ? (u < 1.5 * BEAT ? 'run-1' : 'run-2') : u < 4 * BEAT ? 'stop' : u < 7 * BEAT ? 'on-' + Math.min(4, 1 + Math.floor((u - 4 * BEAT) / (.75 * BEAT))) : 'done', site = n === 'site', f = page(IMG[`lg-${n}-v`], PIC, site ? { x: 300, y: 300, z: 1.75 } : DLV), g = frame(IMG['lg-stop-v'], PIC, DLV);
     pointer(u, [[.75 * BEAT, () => frame(IMG['lg-site-v'], PIC, { x: 300, y: 300, z: 1.75 }).at([138, 349]), 1], [2 * BEAT, g.at(spot('lg-pause-v')), 1], [4 * BEAT, g.at(spot('lg-resume-v')), 1], [5 * BEAT, null]]);
   }],
   ['frost', 2, (u) => { stage(false); wallAt(u, slow(u)); ripple('name', 'Tab pausing', 262, 108, COL.white, u); if (u > .4) star('Tab pausing', 262, 108, false);
@@ -177,7 +177,7 @@ const SHOTS = [
     if (a > 0) { const x = W - 960 * a; card(x, 500, 880, 210, 34, COL.ink, 'rgba(0,0,0,.4)'); X.save(); X.fillStyle = '#C9D3E6'; X.translate(x + 96, 605); X.beginPath(); X.moveTo(0, -48); X.lineTo(36, 0); X.lineTo(0, 48); X.lineTo(-36, 0); X.closePath(); X.fill(); X.restore(); say(null, 'Changed: The Monsoon Atlas', x + 170, 572, 50, '#fff', { align: 'left' }); say(null, 'Now: ₹2,499', x + 170, 642, 44, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); }
   }],
   ['darkweb', 1, (u) => { // the same page twice, really darkened by the browser; the film's ground turns with it
-    const dark = u >= 2 * BEAT, k = seg(u, 2 * BEAT, 2 * BEAT + .1), vw = { x: 300, y: 420, z: 1.6 * (1 + .03 * seg(u, 0, BAR)) }; stage(!dark); title('Dark for light-only sites', !dark, 92); page(IMG['dk-light-v'], PIC, vw); if (dark) alpha(k, () => page(IMG['dk-dark-v'], PIC, vw));
+    const dark = u >= BEAT, k = seg(u, BEAT, BEAT + .1), vw = { x: 300, y: 420, z: 1.6 * (1 + .03 * seg(u, 0, BAR)) }; stage(!dark); title('Dark for light-only sites', !dark, 92); page(IMG['dk-light-v'], PIC, vw); if (dark) alpha(k, () => page(IMG['dk-dark-v'], PIC, vw));
   }],
   ['agent', 2, (u) => { // the person is asked, and answers
     stage(false); title('Built for AI agents', false, 92); ripple('line', 'Your AI asks first', 356, 58, '#C9D3E6', u + .1);
@@ -219,9 +219,9 @@ window.render = (t) => { texts = []; X.setTransform(1, 0, 0, 1, 0, 0); X.globalA
 window.TEXTS = () => texts;
 const on = (k, type, beats, o) => beats.map((b, n) => ({ t: S[k] + b * BEAT, type, n, ...o }));
 window.EV = [...CUT.map((c) => ({ t: c.t0, type: 'shot', k: c.k, d: c.d, bar: c.bar, comes: COMES[c.k] })),
-  ...on('hook', 'land', [1, 2, 3]), ...[0, 1, 2, 3, 4, 5].map((n) => ({ t: S.six + n * .07, type: 'light', n })), ...on('roast', 'gulp', [1, 2, 3, 4, 5, 6, 7]), ...on('video', 'click', [1, 3, 5]), ...on('video', 'done', [5.3]), ...on('words', 'step', [.23, 1, 2, 3]), ...on('volume', 'step', [0, 1, 2, 3]), ...on('lyrics', 'step', [2]), ...on('race', 'done', [2]), ...on('magnet', 'click', [1]), ...on('magnet', 'step', [1.3]), ...on('signed', 'click', [.75, 2, 4]), ...on('signed', 'done', [7]),
+  ...on('hook', 'land', [1, 2, 3]), ...[0, 1, 2, 3, 4, 5].map((n) => ({ t: S.six + n * .07, type: 'light', n })), ...on('roast', 'gulp', [1, 2, 3, 4, 5, 6, 7]), ...on('video', 'click', [1, 3, 5]), ...on('video', 'done', [5.3]), ...on('words', 'step', [.23, .73, 1.23, 1.73]), ...on('volume', 'step', [0, 1, 2, 3]), ...on('lyrics', 'step', [2]), ...on('race', 'done', [2]), ...on('magnet', 'click', [1]), ...on('magnet', 'step', [1.3]), ...on('signed', 'click', [.75, 2, 4]), ...on('signed', 'done', [7]),
   { t: S.frost + .02, type: 'freeze', n: 9 }, ...on('frost', 'freeze', [...Array(9).keys()].map((n) => 1 + n / 4)), ...on('frost', 'sleep', [4, 5, 6, 7]),
   ...on('test', 'step', [0, .5, 1, 1.5, 2, 4, 5]), ...on('tension', 'tighten', [0, 1, 2, 3]), ...on('figures', 'drop', [0]),
-  ...on('pdf', 'click', [.05, 6]), ...[1, 2, 3, 4, 5, 6].map((n) => ({ t: S.pdf + BEAT + n * .1, type: 'key', n })), ...on('phone', 'done', [2]), ...on('phone', 'step', [4]), ...on('watch', 'step', [1]), ...on('watch', 'done', [2]), ...on('darkweb', 'step', [2]), ...on('agent', 'click', [4]), ...on('grid', 'land', [0, 1, 2, 3])].sort((a, b) => a.t - b.t);
+  ...on('pdf', 'click', [.05, 6]), ...[1, 2, 3, 4, 5, 6].map((n) => ({ t: S.pdf + BEAT + n * .1, type: 'key', n })), ...on('phone', 'done', [2]), ...on('phone', 'step', [4]), ...on('watch', 'step', [1]), ...on('watch', 'done', [2]), ...on('darkweb', 'step', [1]), ...on('agent', 'click', [4]), ...on('grid', 'land', [0, 1, 2, 3])].sort((a, b) => a.t - b.t);
 await Promise.all([...FILES.map(([k, f]) => load(k, f)), document.fonts.load('700 40px InterTight'), document.fonts.load('600 40px InterTight'), document.fonts.load('500 40px Inter'), document.fonts.load('600 40px Inter')]);
 window.render(0); window.READY = true;
