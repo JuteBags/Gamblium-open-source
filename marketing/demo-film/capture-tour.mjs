@@ -142,6 +142,17 @@ const SECTIONS = {
     const src = await tab(S + '/pages.html', 900, 1200), file = path.join(root, 'island.pdf'); await src.pdf({ path: file, format: 'A5', printBackground: true }); await src.close();
     const p = await tab(X + 'pdf/viewer.html', 1440, 810); await (await p.$('#pickPdf')).uploadFile(file); await sleep(3500); await p.click('[data-tool=organize]'); await sleep(2000); await shot(p, 't-organize'); await p.click('[data-tool=view]'); await p.evaluate(() => document.querySelector('#lockDlg').showModal()); await sleep(500); await shot(p, 't-lock');
   },
+  async sent() { // the vertical's booking as it leaves: edited, signed, saved, and the saved file opened again
+    const src = await tab(S + '/booking.html', 900, 1200), file = path.join(root, 'booking3.pdf'); await src.evaluate(() => [...document.querySelectorAll('p')].find((e) => /555/.test(e.textContent)).remove()); await src.pdf({ path: file, format: 'A5', printBackground: true }); await src.close();
+    const p = await tab(X + 'pdf/viewer.html', 600, 960); await (await p.$('#pickPdf')).uploadFile(file); await sleep(3500); await p.click('[data-tool=edit]'); await sleep(1200);
+    const w = await p.evaluate(() => { const s = [...document.querySelectorAll('.page .textlayer span')].find((e) => /Friday/.test(e.textContent)), t = s.firstChild, i = s.textContent.indexOf('Friday'), r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 6); const q = r.getBoundingClientRect(); return { x: q.x + q.width / 2, y: q.y + q.height / 2 }; });
+    await p.mouse.click(w.x, w.y, { count: 2 }); await sleep(900); await p.keyboard.type('Monday', { delay: 120 }); await sleep(900); await p.keyboard.press('Enter'); await sleep(1500);
+    await p.click('[data-tool=sign]'); await sleep(700); await p.click('#signMode [data-m=type]'); await p.type('#signName', 'Asha Verma'); await sleep(1200); await p.click('#signOk'); await sleep(900);
+    const at = await p.evaluate(() => { const r = document.querySelector('.page').getBoundingClientRect(); return { x: r.x + r.width * .34, y: Math.min(r.y + r.height * .74, innerHeight - 110) }; }); await p.mouse.click(at.x, at.y); await sleep(2500);
+    await p.evaluate(() => { window.saveAs0 = URL.createObjectURL; URL.createObjectURL = (b) => { const f = new FileReader(); f.onload = () => { window.savedPdf = f.result.split(',')[1]; }; f.readAsDataURL(b); return window.saveAs0.call(URL, b); }; });
+    await p.evaluate(() => { HTMLAnchorElement.prototype.click = () => {}; document.querySelector('#download').click(); }); await sleep(2500); const out = path.join(root, 'sent.pdf'); fs.writeFileSync(out, Buffer.from(await p.evaluate(() => window.savedPdf), 'base64')); await p.close(); console.log(execFileSync('pdftotext', ['-layout', out, '-'], { encoding: 'utf8' }));
+    const o = await tab(X + 'pdf/viewer.html', 600, 960); await (await o.$('#pickPdf')).uploadFile(out); await sleep(6000); await spot(o, 'pdf-sent-v', '.page'); await shot(o, 'pdf-sent-v'); await o.close();
+  },
   async pdf() { // edit, redact (and check that the number has left the saved file), sign
     const src = await tab(S + '/booking.html', 900, 1200), file = path.join(root, 'booking.pdf'); await src.pdf({ path: file, format: 'A5', printBackground: true }); await src.close();
     for (const [k, w, h] of SIZES.slice(0, 1)) {

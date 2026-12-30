@@ -220,9 +220,10 @@ S.macro = { // show it once; it does the rest
 S.watch = { // a price falls while you do something else
   cap: [[.2, 9, 'Tells you when it changes']], name: 'Page watcher', note: 'Illustration', light: true,
   draw(u, d) {
-    stage(true); const f = eio(seg(u, 1.45, 1.7)), o = 0, y = 470; X.save(); X.translate(CX, y); X.scale((1 - o) * (landed ? 1 : back(seg(u, -.1, .12), 1.2)), 1); X.translate(-CX, -y); card(CX - 620, 190, 1240, 560, 44, '#fff'); font(56, 600, 'Georgia'); say(null, 'The Monsoon Atlas', CX - 540, 290, 60, COL.ink, { align: 'left', fam: 'Georgia' }); say(null, 'Paper Lane Books', CX - 540, 362, 36, '#6A707C', { align: 'left', wt: 500, fam: 'Inter' });
+    stage(true); const f = eio(seg(u, 1.45, 1.7)), o = 0, y = 470, near = 1 + .04 * seg(u, 0, d); X.save(); X.translate(CX, y); X.scale(near, near); X.translate(-CX, -y); X.save(); X.translate(CX, y); X.scale((1 - o) * (landed ? 1 : back(seg(u, -.1, .12), 1.2)), 1); X.translate(-CX, -y); card(CX - 620, 190, 1240, 560, 44, '#fff'); font(56, 600, 'Georgia'); say(null, 'The Monsoon Atlas', CX - 540, 290, 60, COL.ink, { align: 'left', fam: 'Georgia' }); say(null, 'Paper Lane Books', CX - 540, 362, 36, '#6A707C', { align: 'left', wt: 500, fam: 'Inter' });
     X.save(); X.beginPath(); X.rect(CX - 560, 420, 1120, 280); X.clip(); say(null, '₹2,999', CX - 540, 565 - f * 290, 230, COL.ink, { align: 'left' }); say(null, '₹2,499', CX - 540, 565 + (1 - f) * 290, 230, '#23603C', { align: 'left' }); X.restore();
     X.restore(); const a = back(seg(u, 1.9, 2.1), 1.1) * (1 - o); if (a > 0) { const w = 800, h = 150, x = W - 70 - w * a, yy = 128; card(x, yy, w, h, 26, COL.ink, 'rgba(0,0,0,.4)'); X.save(); X.fillStyle = '#C9D3E6'; diamond(x + 78, yy + 75, .3); X.fill(); X.restore(); say(null, 'Changed: The Monsoon Atlas', x + 140, yy + 52, 40, '#fff', { align: 'left' }); say(null, 'Now: ₹2,499', x + 140, yy + 102, 34, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); }
+    X.restore();
   },
   ev: () => [{ t: 0, type: 'whip' }, { t: 1.5, type: 'drop2' }, { t: 1.9, type: 'ping' }],
 };
@@ -292,6 +293,7 @@ S.end = {
     alpha(1, () => logo(IMG.dark, CX, CYE, (V ? 820 : 940) * lerp(.7, 1, a)));
     const row = (id, s, y, px, at, col, o) => { if (u < at) return; const i = eo(seg(u, at, at + .16)); X.save(); X.beginPath(); X.rect(0, y - px * .75, W, px * 1.5); X.clip(); X.translate(0, (1 - i) * px * 1.5); say(null, s, CX, y, px, col, o); X.restore(); font(px, o?.wt || 600, o?.fam); const w = X.measureText(s).width; texts.push({ id, text: s, x0: CX - w / 2, x1: CX + w / 2, y0: y - px / 2, y1: y + px / 2 }); };
     row('end1', 'A Windows browser built on Brave', CYE + 178, 60, .3, COL.white); row('end2', 'Free and open source', CYE + 268, 46, .55, '#9DA1AA', { wt: 500 }); row('end3', 'github.com/JuteBags/Gamblium-open-source', CYE + (V ? 420 : 390), V ? 46 : 44, .8, COL.white, { wt: 500, fam: 'Inter' });
+    alpha(seg(u, 1.1, 1.3), () => say(null, 'Music: "Startup" by Alex-Productions, CC BY 3.0, shortened', CX, H - 48, 26, '#8B909A', { wt: 500, fam: 'Inter' }));   // the finished film's music, laid outside this repository
   },
   ev: () => [{ t: 0, type: 'end' }],
 };
