@@ -125,7 +125,6 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .m-search { height: 22px; margin-top: 8px; border-radius: 999px; background-image: var(--sheen-2); box-shadow: inset 0 0 0 1px var(--rim); }
 .m-tiles { display: flex !important; gap: 8px; }
 .m-tiles b { width: 22px; height: 22px; border-radius: 7px; background-image: var(--sheen-2); box-shadow: inset 0 0 0 1px var(--rim); }
-.m-card { height: 34px; border-radius: 9px; background-image: var(--sheen); box-shadow: inset 0 0 0 1px var(--rim); }
 .lname { padding: 0 6px; font: 600 18px/1.3 var(--font-display); }
 .lnote { padding: 0 6px; font-size: 13px; color: var(--muted); }
 .check { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }

@@ -160,8 +160,8 @@ $('starters').replaceChildren(...STARTERS.map((site) => {
 // ---- the screens
 
 const SCREENS = {
-  you: { title: 'What should I call you?', line: 'Only to greet you on new tabs. Your name stays on this computer. Then pick a light.' },
-  things: { title: 'Bring your things?', line: 'Passwords, bookmarks and history come over from your other browser. The sites you tick become tiles on your new tab.' },
+  you: { title: 'What should I call you?', line: 'Your name stays on this computer; new tabs greet you with it. Then choose dark or light.' },
+  things: { title: 'Bring your things?', line: 'Import from your other browser, or skip it. The sites you tick become tiles on your new tab.' },
   done: { title: 'Ready.', line: 'The window\'s frame and tabs take the new look the next time Gamblium starts.', next: 'Open a new tab' },
 };
 const ORDER = Object.keys(SCREENS);
