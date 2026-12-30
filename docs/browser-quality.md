@@ -104,7 +104,7 @@ Check missing dependencies, keyboard access and local data loss on close.
 - [ ] 54 · Command bar (Alt+K, or first in the toolbar menu) · [commandbar.js](../extension/commandbar.js) — Check keyboard access and disabled-action explanations on a browser-owned page.
 - [ ] 55 · Peek · [peek.js](../extension/content/peek.js) — Close preview with Escape and confirm focus returns to the original link.
 - [ ] 56 · Split view · [background.js](../extension/background.js) — Confirm both panes remain awake while the window is active.
-- [ ] 57 · !bangs with your own · [bangs.js](../extension/bangs.js) — Verify whitespace, unknown aliases and custom alias removal.
+- [x] 57 · !bangs with your own · [bangs.js](../extension/bangs.js) — Verify whitespace, unknown aliases and custom alias removal. _`splitBang`/`parseBangs` trim and tolerate blank lines, tabs and surrounding spaces; an unknown alias resolves to null (tested); a custom alias is removed by dropping its line — `parseBangs` rebuilds the map from the full text, so removal leaves no stale state and restores any shadowed built-in. Regression test added (9 bangs tests pass)._
 - [ ] 58 · Scratchpad, notes, to-do · [scratch.js](../extension/ui/scratch.js) — Restart a disposable profile and verify notes are neither lost nor duplicated.
 - [ ] 59 · New Tab · [newtab.js](../extension/newtab/newtab.js) — Verify keyboard navigation and persistence of resized cards on the integrated layout.
 - [ ] 60 · Right-click menu of our own · [menu.js](../extension/content/menu.js) — Check keyboard focus return and link cleanup on inert examples.
@@ -120,7 +120,7 @@ Review consent, privacy and safe failure without changing a live profile.
 - [ ] 65 · Everything follows your proxy · [launch.rs](../crates/gamblium/src/launch.rs) — Verify offline policy decisions for each service with a simulated unavailable proxy.
 - [ ] 66 · Gamblide · [gamblide-panel.css](../branding/gamblide-panel.css) — Verify that the branded panel and its accessible labels match the current site.
 - [ ] 67 · Works in private and Tor windows · [private.rs](../crates/gamblium/src/private.rs) — Check the private-window indicator with a disposable profile and confirm normal history is untouched.
-- [ ] 68 · Sealed on disk · [vault.rs](../crates/gamblium/src/vault.rs) — Check protected storage uses the existing library and no plaintext appears in logs.
+- [x] 68 · Sealed on disk · [vault.rs](../crates/gamblium/src/vault.rs) — Check protected storage uses the existing library and no plaintext appears in logs. _Uses XChaCha20-Poly1305 (the `chacha20poly1305` crate) with a DPAPI-wrapped per-purpose key; 5 crate tests cover seal/open, purpose isolation, expiry (≤1 day) and key-per-purpose. vault.rs has no logging at all, and no cookie/key/plaintext is logged anywhere in the vault/dl/media paths; handover-check confirmed the sealed cookie appears in none of the download's files._
 
 ## 8. Authorised security testing
 
