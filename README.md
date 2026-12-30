@@ -154,8 +154,8 @@ Type a page and how often to check it. Gamblium tells you what changed:
 laptop: Windows 11, i5-12450H, 16 GB, mains power, no window shown, nothing else open. Both browsers as
 installed, on new profiles, three runs each; the figures are medians, the ranges are in brackets.
 
-**These figures are for Gamblium 1.4.2, which is not released yet.** The download is 1.4.1, without the
-fix that keeps hidden tabs freezing. Gamblium 1.4.2 is on Chromium 158, Brave was on Chromium 159.
+**These figures are for Gamblium 1.4.2.** 1.4.1 and older lack the fix that keeps hidden tabs freezing.
+Gamblium 1.4.2 is on Chromium 158, Brave was on Chromium 159.
 
 | | Gamblium 1.4.2 | Brave |
 |---|---|---|
