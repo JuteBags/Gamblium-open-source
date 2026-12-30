@@ -114,7 +114,7 @@ S.frost = { // the rest pause; the ones left longest go to sleep
 };
 const BOX = V ? { x: 300, y: 600, z: 1.61 } : { x: 718, y: 500, z: 2 }, END = V ? [252, 583] : [812, 498];
 // The measured test, in one place (docs/features-diff.md). Brave's tab states were not recorded, so the blocks say nothing about them.
-const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs, 6 in use, after 8 minutes', '16 GB laptop, 5 to 6 GB free at the start. Both as installed, median of 3', '22 to 28 of Gamblium\'s tabs were asleep. They reload when opened'] };
+const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs, 6 in use, after 8 minutes', '16 GB laptop, 1 to 3 GB free once loaded. Both as installed, median of 3', '22 to 28 of Gamblium\'s tabs were asleep. They reload when opened'] };
 const BLK = 40, BGAP = 11, GW = 15 * BLK + 14 * BGAP, TOP = 120, HALF = (n) => ({ x: n * W / 2, y: TOP, w: W / 2, h: 850 - TOP });
 const blockY = (u) => lerp(400, 672, eio(seg(u, 1.25, 1.65)));      // the blocks land in the middle, then make room for the figures
 const block = (n, i, u = 0) => { const b = HALF(n); return { x: b.x + (b.w - GW) / 2 + (i % 15) * (BLK + BGAP), y: blockY(u) + Math.floor(i / 15) * (BLK + BGAP), w: BLK, h: BLK, r: 9 }; };

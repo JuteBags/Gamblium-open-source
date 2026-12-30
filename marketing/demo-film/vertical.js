@@ -5,7 +5,7 @@ import * as K from './kit.js';
 const { W, H, X, COL, rr, font, mix, alpha, stage, N, COLS, USED, used, CLICK, wall, cursor, logo, clamp, lerp, seg, ss, eio, eo, ei, back, hash } = K;
 const BPM = 140, BEAT = 60 / BPM, BAR = 4 * BEAT, FPS = 30, CX = W / 2;
 // The measured test (docs/features-diff.md). Brave's tab states were not recorded: nothing here says anything about them.
-const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs. 6 in use. 8 minutes.', '16 GB laptop, 5 to 6 GB free at the start.', 'Both as installed. Median of 3 runs.'], asleep: ['22 to 28 of Gamblium\'s tabs were asleep.', 'They reload when opened.'] };
+const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs. 6 in use. 8 minutes.', '16 GB laptop, 1 to 3 GB free once loaded.', 'Both as installed. Median of 3 runs.'], asleep: ['22 to 28 of Gamblium\'s tabs were asleep.', 'They reload when opened.'] };
 
 /* ---------- words ---------- */
 let texts = [];
@@ -78,7 +78,7 @@ const track = (n, inset, fill, line) => { rr(BX + inset, rowY(n) + inset * .1, B
 const SILENT = 3.5 * BEAT;   // the music stops for half a beat before the drop
 // Two laptops, alike, standing where the two tracks will be.
 const LAP = (n) => ({ x: BX + BW / 2 - 260, y: rowY(n) - 285, w: 520, h: 520 * .66 }), lands = (i) => (i % 15) * .005 + Math.floor(i / 15) * .03;
-const bothLaptops = (n, u, push) => { const L = LAP(n), cx = L.x + L.w / 2; grow(cx, L.y + L.h / 2, 1 + push * .03 * seg(u, 0, BAR), () => laptop(cx, L.y, L.w, .66 * eo(seg(u, BEAT, BEAT + .3)), (i) => seg(u, lands(i), lands(i) + .1), u + .01)); }
+const bothLaptops = (n, u, push) => { const L = LAP(n), cx = L.x + L.w / 2; grow(cx, L.y + L.h / 2, 1 + push * .03 * seg(u, 0, BAR), () => laptop(cx, L.y, L.w, .87 * eo(seg(u, BEAT, BEAT + .3)), (i) => seg(u, lands(i), lands(i) + .1), u + .01)); }
 
 /* ---------- where things happen in the features ---------- */
 const VA = { x: 300, y: 380, z: 1.68 }, VB = { x: 343, y: 420, z: 1.9 }, RC = [311, 278], videoV = (u) => lerpV(VA, VB, eio(seg(u, BEAT, BEAT + .24))), onVideo = (p) => (u) => frame(IMG['video-v'], PIC, videoV(u)).at(p);
@@ -125,7 +125,7 @@ const SHOTS = [
   ['frost', 3, (u) => { stage(false); wallAt(u, slow(u)); ripple('name', 'Tab pausing', 290, 136, COL.white, u);
     if (u > BEAT * 2) ripple('line', 'Unused tabs pause, then sleep', 408, 64, '#C9D3E6', u - BEAT * 2); if (u > BAR) say('nap', 'Sleeping tabs reload', CX, 480, 38, '#AEB4C0', { wt: 500, fam: 'Inter' }); }],
   ['question', 1, (u) => { stage(false); wallAt(3 * BAR + u, slow(3 * BAR + u)); X.fillStyle = `rgba(3,3,4,${.74 * eo(seg(u, 0, .12))})`; X.fillRect(0, 0, W, H); ripple('q1', 'Does it', 710, 180, COL.white, u + .08); ripple('q2', 'save RAM?', 905, 180, COL.white, u + .04); if (u > BEAT * 2) ripple('q3', 'We measured.', 1130, 124, '#8FA3C4', u - BEAT * 2 + .02); }],
-  ['test', 1, (u) => { // the same laptop twice, one line of the conditions a beat; the gauge is how full it was at the start, both times
+  ['test', 1, (u) => { // the same laptop twice, one line of the conditions a beat; the gauge is how full it was once the tabs had loaded, about 2 of 16 GB free
     stage(false); say('how', 'How we measured', CX, 280, 104, COL.white, { pass: true }); conditions(Math.min(3, 1 + Math.floor((u + .02) / BEAT))); [0, 1].forEach((n) => bothLaptops(n, u, 1));
   }],
   ['tension', 1, (u) => { // each laptop flattens into its own empty track; the tracks are squeezed on every beat, never filled; black for the half beat the music is silent
