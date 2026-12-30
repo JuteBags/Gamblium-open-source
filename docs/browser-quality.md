@@ -80,10 +80,10 @@ Check pause and resume, failed saves and name collisions with generated files.
 - [ ] 40 · Torrents and magnet links · [torrent.rs](../crates/gamblium-dl/src/torrent.rs) — Verify safe pause and cancellation using owned local data.
 - [x] 41 · Download video or sound · [media.rs](../crates/gamblium/src/media.rs) — Verify a failed save reports the destination and leaves existing media untouched. _Verified on the installed build: media-info resolves formats; media-get wrote a valid 506 KB ISO MP4 (done in 8 s via extension→native-host→yt-dlp+ffmpeg); a bad video id returns state=error with a clean message and leaves Downloads untouched (no `--force-overwrites`, atomic `after_move`)._
 - [x] 42 · The clicked video, well named · [mediapick.js](../extension/mediapick.js) — Two different local clips with the same title should never silently replace one another. _The job id is appended to the output template (`… [{job}].ext`) so same-title/same-resolution captures get distinct, retry-stable names; 12 media tests pass, incl. two concurrent identical-title clips producing distinct byte-correct files._
-- [ ] 43 · Sort into folders · [download-rules.js](../extension/download-rules.js) — Test site and file rules together, including a missing folder.
+- [x] 43 · Sort into folders · [download-rules.js](../extension/download-rules.js) — Test site and file rules together, including a missing folder. _`matchRule` requires BOTH the extension and host to match when both are listed (tested); routing is applied in `downloads.onDeterminingFilename` as a relative subpath (`suggest({filename:"Video/film.mkv", conflictAction:"uniquify"})`), which the browser auto-creates when the folder is missing — the only path an extension has; `safeFolder` blocks `..`/reserved names (tested)._
 - [ ] 44 · Floating lyrics · [lyrics.js](../extension/lyrics.js) — Exercise offline timing offsets, seeking and closing the overlay.
 - [ ] 45 · Pop-out player · [pipwin.js](../extension/pipwin.js) — Confirm playback remains under user control after switching tabs.
-- [ ] 46 · Volume per tab, to 300% · [volume.js](../extension/volume.js) — Check that closing one tab resets only its own volume.
+- [x] 46 · Volume per tab, to 300% · [volume.js](../extension/volume.js) — Check that closing one tab resets only its own volume. _Levels are a per-tab-id map in `storage.session`; `tabs.onRemoved` now routes through the pure `volumeAfterClose(levels, tabId)` helper, which drops only that tab's entry and keeps every other tab's. Regression test added._
 
 ## 5. Automation
 
