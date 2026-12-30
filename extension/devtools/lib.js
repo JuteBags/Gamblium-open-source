@@ -1115,3 +1115,10 @@ export function resetTokenFinding(res) {
   const weak = !!token && (/^\d{1,12}$/.test(token) || token.length < 16);
   return { token, weak, flag, dangerous: weak || flag };
 }
+
+/** The empty request list, in words that are true: nothing is "recording" while paused or cut off. */
+export function listEmptyText({ held, recording, lost }) {
+  if (held) return "No request matches this filter.";
+  if (lost) return `Not recording: ${lost}.`;
+  return recording ? "Recording. Reload the page, or use it, to see its requests here." : "Paused. Press Paused to record again.";
+}
