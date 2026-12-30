@@ -10,12 +10,18 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
   workflow_dispatch:
+    inputs:
+      built_in_run:
+        description: "Only try an installer that is already built: the number of the run that built it"
+        required: false
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
+    if: ${{ !inputs.built_in_run }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -150,3 +156,74 @@ jobs:
             "dist/Gamblium-Setup-$VERSION.exe" dist/SHA256SUMS.txt \
             --title "Gamblium $([[ "$VERSION" == *-beta* ]] && echo "${VERSION%%-*} beta (build ${VERSION##*.})" || echo "$VERSION")" $([[ "$VERSION" == *-* ]] && echo --prerelease) \
             --notes "Gamblium $VERSION for Windows (x64). Download Gamblium-Setup-$VERSION.exe and run it: it installs Gamblium, its browser included, for your Windows user (no admin rights) and starts it. Nothing else needs to be installed. Uninstall from Settings > Apps (your profile is kept). The installer is not code-signed yet, so Windows may warn about an unknown publisher (More info > Run anyway). SHA256SUMS.txt holds its checksum."
+
+  # The installer as a person gets it, on a computer that never had Gamblium or Brave: install,
+  # start, open a page, ask the helper, uninstall. Only for builds started by hand: try one before
+  # its tag is pushed.
+  try-the-installer:
+    needs: release
+    if: ${{ !cancelled() && github.ref_type != 'tag' && (needs.release.result == 'success' || inputs.built_in_run) }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: got
+          merge-multiple: true
+          run-id: ${{ inputs.built_in_run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Install, start, open a page, uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $home_ = "$env:LOCALAPPDATA\Gamblium"
+          if (Test-Path $home_) { throw "this computer already has Gamblium" }
+          $setup = Get-ChildItem got -Recurse -Filter "Gamblium-Setup-*.exe" | Select-Object -First 1
+          $want = ((Get-Content (Get-ChildItem got -Recurse -Filter SHA256SUMS.txt).FullName) -split "\s+")[0]
+          if ((Get-FileHash $setup.FullName).Hash -ne $want) { throw "the checksum is not the installer's" }
+          $took = Measure-Command { $script:p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$env:RUNNER_TEMP\setup.log" -Wait -PassThru }
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 40; throw "the installer ended with $($p.ExitCode)" }
+          "installed in $([int]$took.TotalSeconds) s"
+          foreach ($f in "gamblium.exe", "gamblium-app.exe", "gamblium-dl.exe", "gamblium-lyrics.exe", "extension\manifest.json") { if (-not (Test-Path "$home_\app\$f")) { throw "$f is missing" } }
+          $version = (Get-Content "$home_\app\extension\manifest.json" -Raw | ConvertFrom-Json).version
+          if ($setup.Name -ne "Gamblium-Setup-$version.exe") { throw "$($setup.Name) installed version $version" }
+          "version $version"
+
+          # As a person starts it: the shortcut's program, no arguments.
+          Start-Process "$home_\app\gamblium-app.exe"
+          $browser = $null
+          foreach ($i in 1..60) { Start-Sleep 2; $browser = Get-Process brave -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle }; if ($browser) { break } }
+          if (-not $browser) { throw "no window after 2 minutes" }
+          "window: '$($browser[0].MainWindowTitle)' from $($browser[0].Path)"
+          if ($browser[0].Path -notlike "$home_\*") { throw "that is not the packaged browser" }
+          Start-Sleep 15
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $img.Save("$env:RUNNER_TEMP\started.png")
+
+          # A session with no window: the browser, the extension and the helper have to work together to answer.
+          $cli = "$home_\app\gamblium-cli.exe"
+          & $cli create trial | Out-Host
+          & $cli trial open https://example.com | Out-Host
+          $text = (& $cli trial eval "document.title" | Out-String)
+          "the page says: $text"
+          if ($text -notmatch "Example Domain") { throw "the page was not read" }
+          & $cli close trial | Out-Host
+
+          & "$home_\app\gamblium.exe" close-all | Out-Host
+          $un = Get-ChildItem "$home_\installer" -Filter "unins*.exe" | Select-Object -First 1
+          $u = Start-Process $un.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          Start-Sleep 10
+          if ($u.ExitCode -ne 0 -or (Test-Path "$home_\app\gamblium.exe")) { throw "uninstall left the program behind ($($u.ExitCode))" }
+          if (-not (Test-Path "$home_\User Data")) { throw "uninstall removed the person's profile" }
+          "uninstalled; the profile is kept"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tried
+          path: |
+            ${{ runner.temp }}/started.png
+            ${{ runner.temp }}/setup.log
+          retention-days: 3
