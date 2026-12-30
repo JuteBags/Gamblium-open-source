@@ -162,6 +162,12 @@ Every bug found while reading the whole codebase, old and new code alike.
 | `gamblium-cli list` took 2.5 s with 33 sessions: it added up every file of each one (now only with `sizes=true`) and looked at all programs twice per session | Tested by timing |
 | `open` waited 0.3 s after the page was there (0.9 s without `wait=true`) | Tested by timing |
 
+## Found while filming the demo (Dec 31 2026)
+
+| What was wrong | State |
+| --- | --- |
+| Tabs and memory, Tab groups: once a limit was set, its button was cut off at the card's edge ("500 MB"), and a long group name pushed it out of sight | Fixed; checked in a real browser with a real limit |
+
 ## Known, left for later
 
 - PDF: new letters in bold Bahnschrift are written in a look-alike (Windows ships it as one variable file, with no separate bold).
