@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding, protoInject, protoPollutionFinding } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -259,8 +259,8 @@ function showScope(rec) {
   }
 }
 function raceFuzzEnabled(rec, on) {
-  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)" };
-  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe"]) {
+  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)", nosql: "Inject NoSQL query operators ($ne/$gt/$regex) into a parameter to test for auth bypass", graphql: "Send a GraphQL introspection query to check whether the full schema is exposed", proto: "Inject a __proto__ key into a JSON body to test for prototype pollution" };
+  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe", "nosql", "graphql", "proto"]) {
     const b = $(id);
     if (!b) continue;
     b.disabled = !on;
@@ -838,6 +838,156 @@ function openXxe(rec) {
     }
     out.replaceChildren(el("div", { className: hit ? "finding" : "muted", textContent: hit ? `XXE: the parser resolved an external entity and returned ${hit.f.evidence} (${hit.p.note}) — this endpoint reads local files via XML.` : "No external entity resolved this run. The parser may block entities, or need a blind/OOB payload (Edit & resend with your own listener)." }));
     send({ type: "pentest-log", entry: { action: "xxe", host, count: xxePayloads().length } });
+    running = false; run.disabled = false;
+  });
+}
+
+// The parameters a NoSQL probe can target: query + urlencoded-body keys, plus top-level JSON keys.
+function nosqlTargets(base) {
+  const t = fuzzTargets(base);
+  const ctype = (base.headers || []).find((h) => /^content-type$/i.test(h.name))?.value || "";
+  if (/json/i.test(ctype)) {
+    try { for (const k of Object.keys(JSON.parse(base.body || "{}"))) t.push({ where: "body", name: k, label: `json · ${k}` }); } catch { /* not JSON */ }
+  }
+  return t;
+}
+// The request with one parameter set to a plain value (the failing baseline), JSON-aware.
+function nosqlPlain(base, loc, value) {
+  const ctype = (base.headers || []).find((h) => /^content-type$/i.test(h.name))?.value || "";
+  if (/json/i.test(ctype) && loc.where === "body") {
+    try { const o = JSON.parse(base.body || "{}"); o[loc.name] = value; return { ...base, body: JSON.stringify(o) }; } catch { /* fall through */ }
+  }
+  return setParam(base, loc, value);
+}
+
+// NoSQL injection: turn a parameter into a query operator ($ne/$gt/$regex) and see whether the app
+// authenticates or returns data where the same request with a plain junk value does not.
+function openNosql(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  const targets = nosqlTargets(base);
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "NoSQL injection — query-operator probe (in-scope target)" }), authBanner(host));
+  if (!targets.length) { pane.append(el("div", { className: "muted", textContent: "No query, form or JSON parameter to probe here. Capture an auth/search request with parameters." }), backBtn(rec)); return; }
+  const pick = el("select", {}, targets.map((t, i) => el("option", { value: String(i), textContent: t.label })));
+  pane.append(
+    el("div", { className: "row" }, [el("span", { className: "muted", textContent: "Parameter:" }), pick]),
+    el("div", { className: "muted", textContent: "Sets the parameter to a junk value as a baseline, then injects $ne / $gt / $regex operators; flags a flip from failure to an authenticated/data response." }),
+  );
+  const run = el("button", { id: "nosqlRun", className: "primary", textContent: "Run NoSQL probes" });
+  const out = el("div", { style: "margin-top:10px" });
+  const rows = el("div", { className: "fuzz-rows" });
+  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out, rows);
+  let armed = false, running = false;
+  run.addEventListener("click", async () => {
+    const loc = targets[Number(pick.value)];
+    if (!armed) {
+      armed = true; run.className = "danger"; run.textContent = `Confirm: inject operators into ${loc.label} at ${host}`;
+      setTimeout(() => { if (armed) { armed = false; run.className = "primary"; run.textContent = "Run NoSQL probes"; } }, 6000);
+      return;
+    }
+    armed = false; run.className = "primary"; run.textContent = "Run NoSQL probes";
+    if (running) return;
+    running = true; run.disabled = true;
+    rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Baseline…" }));
+    const baseRes = await send({ type: "pentest-resend", request: nosqlPlain(base, loc, "gxNoSuchValue987") });
+    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; run.disabled = false; return; }
+    const baseline = { status: baseRes.status, body: baseRes.body || "" };
+    out.replaceChildren(el("div", { className: "muted", textContent: `Baseline ${baseline.status} with a junk value. Injecting operators…` }));
+    let hit = null;
+    for (const o of NOSQL_OPS) {
+      const res = await send({ type: "pentest-resend", request: nosqlInject(base, loc, o.op, o.value) });
+      if (!res || res.ok === false) { rows.append(el("div", { className: "fuzz-row muted" }, [el("code", { textContent: `${loc.name}[${o.op}]` }), el("span", { textContent: `  ${(res && res.error) || "failed"}` })])); await wait(400); continue; }
+      const f = nosqlFinding(baseline, res);
+      rows.append(el("div", { className: "fuzz-row " + (f.dangerous ? "finding" : "") }, [el("code", { textContent: `${loc.name}[${o.op}]` }), el("span", { className: "muted", textContent: `  ${baseline.status}→${res.status}` }), el("span", { textContent: f.dangerous ? "  · BYPASSED" : "  · no change" })]));
+      if (f.dangerous) { hit = { o, f }; break; }
+      await wait(400);
+    }
+    out.replaceChildren(el("div", { className: hit ? "finding" : "muted", textContent: hit ? `NoSQL injection: ${loc.label} accepted a query operator (${hit.o.op}) and the app authenticated/returned data without a valid value (status ${hit.f.status[0]}→${hit.f.status[1]}).` : "No operator flipped the response this run. The parameter may be coerced to a string, or not reach a NoSQL query." }));
+    send({ type: "pentest-log", entry: { action: "nosql", host, count: NOSQL_OPS.length } });
+    running = false; run.disabled = false;
+  });
+}
+
+// GraphQL: send an introspection query and flag a server that returns its full schema (introspection
+// left enabled in production). One scope-gated send; a read only.
+function openGraphql(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "GraphQL — introspection probe (in-scope target)" }), authBanner(host));
+  if (!isGraphqlRequest({ url: base.url, body: base.body })) {
+    pane.append(el("div", { className: "muted", textContent: "This doesn't look like a GraphQL endpoint (no /graphql path and no JSON body with a \"query\"). Capture a GraphQL request and try again." }), backBtn(rec));
+    return;
+  }
+  pane.append(el("div", { className: "muted", textContent: "Sends an introspection query (POST, application/json) and checks whether the server returns its full schema. A read only." }));
+  const run = el("button", { id: "graphqlRun", className: "primary", textContent: "Check introspection" });
+  const out = el("div", { style: "margin-top:10px" });
+  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out);
+  let armed = false, running = false;
+  run.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true; run.className = "danger"; run.textContent = `Confirm: send one introspection query to ${host}`;
+      setTimeout(() => { if (armed) { armed = false; run.className = "primary"; run.textContent = "Check introspection"; } }, 6000);
+      return;
+    }
+    armed = false; run.className = "primary"; run.textContent = "Check introspection";
+    if (running) return;
+    running = true; run.disabled = true;
+    out.replaceChildren(el("div", { className: "muted", textContent: "Sending…" }));
+    const headers = base.headers.filter((h) => h.name.toLowerCase() !== "content-type").concat([{ name: "Content-Type", value: "application/json" }]);
+    const res = await send({ type: "pentest-resend", request: { url: base.url, method: "POST", headers, body: GRAPHQL_INTROSPECTION } });
+    if (!res || res.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (res && res.error) || "the request failed" })); running = false; run.disabled = false; return; }
+    const f = graphqlFinding(res);
+    out.replaceChildren(el("div", { className: f.dangerous ? "finding" : "muted", textContent: f.dangerous ? `GraphQL introspection is ENABLED (${res.status}) — the server returned its full schema (types, queries, mutations) to an unauthenticated query. Disable introspection in production.` : `No schema returned (${res.status}). Introspection looks disabled, or this is not a GraphQL endpoint.` }));
+    send({ type: "pentest-log", entry: { action: "graphql", host, count: 1 } });
+    running = false; run.disabled = false;
+  });
+}
+
+// Prototype pollution: inject a __proto__ key into a JSON body and flag a server that merges it.
+function openProto(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "Prototype pollution — __proto__ merge probe (in-scope target)" }), authBanner(host));
+  if (!/^\s*\{/.test(base.body || "")) {
+    pane.append(el("div", { className: "muted", textContent: "This request has no JSON object body. Prototype pollution applies to endpoints that merge a JSON body (a profile/settings update). Capture one and try again." }), backBtn(rec));
+    return;
+  }
+  pane.append(el("div", { className: "muted", textContent: "Re-sends the request with a __proto__ key added to the JSON body (your other fields kept) and flags a server that merges it. The payload only sets a marker property." }));
+  const run = el("button", { id: "protoRun", className: "primary", textContent: "Inject __proto__" });
+  const out = el("div", { style: "margin-top:10px" });
+  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out);
+  let armed = false, running = false;
+  run.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true; run.className = "danger"; run.textContent = `Confirm: send a __proto__ payload to ${host}`;
+      setTimeout(() => { if (armed) { armed = false; run.className = "primary"; run.textContent = "Inject __proto__"; } }, 6000);
+      return;
+    }
+    armed = false; run.className = "primary"; run.textContent = "Inject __proto__";
+    if (running) return;
+    running = true; run.disabled = true;
+    out.replaceChildren(el("div", { className: "muted", textContent: "Sending…" }));
+    const headers = base.headers.filter((h) => h.name.toLowerCase() !== "content-type").concat([{ name: "Content-Type", value: "application/json" }]);
+    const res = await send({ type: "pentest-resend", request: { url: base.url, method: base.method === "GET" ? "POST" : base.method, headers, body: protoInject(base.body) } });
+    if (!res || res.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (res && res.error) || "the request failed" })); running = false; run.disabled = false; return; }
+    const f = protoPollutionFinding(res);
+    out.replaceChildren(el("div", { className: f.dangerous ? "finding" : "muted", textContent: f.dangerous ? `Prototype pollution (${res.status}): the server merged an attacker-controlled __proto__ key — this can grant admin, bypass checks, or reach RCE via a gadget. Reject __proto__ / constructor / prototype keys.` : `No pollution tell (${res.status}). The server appears to drop or reject __proto__ keys.` }));
+    send({ type: "pentest-log", entry: { action: "proto-pollution", host, count: 1 } });
     running = false; run.disabled = false;
   });
 }
@@ -1478,6 +1628,9 @@ export function initView(a) {
   $("inject")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openInject(rec); });
   $("upload")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openUpload(rec); });
   $("xxe")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openXxe(rec); });
+  $("nosql")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openNosql(rec); });
+  $("graphql")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openGraphql(rec); });
+  $("proto")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openProto(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);

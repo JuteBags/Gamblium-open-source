@@ -935,3 +935,103 @@ export function xxeFinding(body) {
   const flag = /lab-flag\{[^}]*xxe/i.test(text);
   return { hit: passwd || winIni || flag, evidence: passwd ? "/etc/passwd contents (root:…:0:0:)" : winIni ? "win.ini contents" : flag ? "lab flag" : "", dangerous: passwd || winIni || flag };
 }
+
+// ---- NoSQL injection: query-operator injection (owner, Dec 30 2026) ---------
+// Turns a chosen parameter into a Mongo-style operator (pass -> pass[$ne]=…) and checks whether the
+// app authenticates or returns data where the same request with a plain junk value does not. The
+// baseline is the SAME request with a junk plain value, so a flip from fail to success is the tell.
+
+export const NOSQL_OPS = [
+  { op: "$ne", value: "x" },
+  { op: "$gt", value: "" },
+  { op: "$regex", value: ".*" },
+];
+
+/** A copy of `request` with `loc`'s parameter rewritten as a NoSQL operator. For a urlencoded body or
+ *  a query it uses the bracket-key form (pass[$ne]=value, brackets left literal so a qs parser nests
+ *  them); for a JSON body it sets the field to an operator object ({ "$ne": value }). */
+export function nosqlInject(request, loc, op, value) {
+  const out = { url: request.url, method: request.method, headers: (request.headers || []).map((h) => ({ ...h })), body: request.body || "" };
+  const ctype = (request.headers || []).find((h) => /^content-type$/i.test(h.name))?.value || "";
+  if (/json/i.test(ctype) && loc.where === "body") {
+    try {
+      const obj = JSON.parse(request.body || "{}");
+      obj[loc.name] = { [op]: value };
+      out.body = JSON.stringify(obj);
+      return out;
+    } catch { /* not JSON after all — fall through to the bracket form */ }
+  }
+  const rawKey = `${loc.name}[${op}]`;
+  if (loc.where === "query") {
+    const u = new URL(request.url);
+    const keep = [...u.searchParams.entries()].filter(([k]) => k !== loc.name);
+    u.search = "";
+    for (const [k, v] of keep) u.searchParams.append(k, v);
+    out.url = `${u.toString()}${u.search ? "&" : "?"}${rawKey}=${encodeURIComponent(value)}`;
+  } else if (loc.where === "body") {
+    const keep = [...new URLSearchParams(request.body || "")].filter(([k]) => k !== loc.name).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+    keep.push(`${rawKey}=${encodeURIComponent(value)}`);
+    out.body = keep.join("&");
+  }
+  return out;
+}
+
+/** The operator worked: the probe authenticated or returned data where the junk-value baseline did
+ *  not. A flip from a failing status (>=400) to success (2xx), an auth/flag tell, is the signal. */
+export function nosqlFinding(baseline, res) {
+  const bStatus = baseline?.status ?? 0;
+  const rStatus = res?.status ?? 0;
+  const body = String(res?.body || "");
+  const flag = /lab-flag\{[^}]*nosql/i.test(body);
+  const authed = /authed_as|"authenticated"\s*:\s*true|"token"|"session_?id"|logged in/i.test(body);
+  const statusFlip = bStatus >= 400 && rStatus >= 200 && rStatus < 300;
+  const dangerous = flag || statusFlip || (rStatus >= 200 && rStatus < 300 && authed);
+  return { hit: dangerous, flag, statusFlip, status: [bStatus, rStatus], dangerous };
+}
+
+// ---- GraphQL introspection (owner, Dec 30 2026) -----------------------------
+// Sends an introspection query to a GraphQL endpoint and flags a server that answers with its full
+// schema — introspection left on in production hands an attacker the whole type/query/mutation map.
+// A read only.
+
+export const GRAPHQL_INTROSPECTION = JSON.stringify({ query: "query IntrospectionQuery { __schema { queryType { name } types { name kind } } }" });
+
+/** True if a request looks like GraphQL: a /graphql path, or a JSON body carrying a `query` string. */
+export function isGraphqlRequest(request) {
+  if (/\/graphql\b/i.test(request?.url || "")) return true;
+  try { return typeof JSON.parse(request?.body || "{}").query === "string"; } catch { return false; }
+}
+
+/** The endpoint answered the introspection query with a schema (introspection is enabled). */
+export function graphqlFinding(res) {
+  const body = String(res?.body || "");
+  const schema = /"__schema"|"queryType"|"__type"|"types"\s*:\s*\[/.test(body);
+  const flag = /lab-flag\{[^}]*graphql/i.test(body);
+  return { hit: schema || flag, introspectionEnabled: schema, flag, dangerous: schema || flag };
+}
+
+// ---- Prototype pollution (owner, Dec 30 2026) -------------------------------
+// Adds a __proto__ key to a JSON body (a merge/update endpoint) and flags a server that merges it —
+// a polluted prototype can grant admin, bypass checks, or reach RCE via a gadget. The payload only
+// sets a marker property; it changes nothing on this side.
+
+/** A copy of a JSON body with a __proto__ pollution key inserted (other fields kept). The key is
+ *  injected by string surgery because `__proto__` in an object literal is the prototype setter, not
+ *  an own property. A non-object body is replaced by a standalone pollution payload. */
+export function protoInject(body) {
+  const text = String(body || "").trim();
+  const inject = `"__proto__":{"gxpolluted":true}`;
+  if (text.startsWith("{")) {
+    const inner = text.slice(1).replace(/^\s+/, "");
+    return inner.startsWith("}") ? `{${inject}${inner}` : `{${inject},${inner}`;
+  }
+  return `{${inject}}`;
+}
+
+/** The server merged our __proto__ key (prototype pollution), by an explicit tell or the lab flag. */
+export function protoPollutionFinding(res) {
+  const body = String(res?.body || "");
+  const merged = /dangerous_key_merged"?\s*:\s*true|"polluted"\s*:\s*true|__proto__.*merged/i.test(body);
+  const flag = /lab-flag\{[^}]*proto/i.test(body);
+  return { hit: merged || flag, merged, flag, dangerous: merged || flag };
+}

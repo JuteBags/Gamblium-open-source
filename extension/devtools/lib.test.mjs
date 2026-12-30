@@ -520,3 +520,52 @@ test("XXE: the resolved file contents (or the lab flag) are a hit; a normal resu
   assert.ok(xxeFinding("just lab-flag{xxe-blind} here").dangerous);
   assert.equal(xxeFinding("<result>ok</result>").dangerous, false);
 });
+
+import { NOSQL_OPS, nosqlInject, nosqlFinding } from "./lib.js";
+
+test("NoSQL: a parameter becomes a bracket-key operator (form/query) or an operator object (JSON)", () => {
+  const form = { url: "http://h/login", method: "POST", headers: [{ name: "Content-Type", value: "application/x-www-form-urlencoded" }], body: "user=admin&pass=secret" };
+  assert.equal(nosqlInject(form, { where: "body", name: "pass" }, "$ne", "x").body, "user=admin&pass[$ne]=x");
+  const q = { url: "http://h/login?user=admin&pass=secret", method: "GET", headers: [], body: "" };
+  assert.equal(nosqlInject(q, { where: "query", name: "pass" }, "$ne", "x").url, "http://h/login?user=admin&pass[$ne]=x");
+  const json = { url: "http://h/login", method: "POST", headers: [{ name: "Content-Type", value: "application/json" }], body: '{"user":"admin","pass":"secret"}' };
+  assert.deepEqual(JSON.parse(nosqlInject(json, { where: "body", name: "pass" }, "$ne", "").body), { user: "admin", pass: { $ne: "" } });
+  assert.ok(NOSQL_OPS.some((o) => o.op === "$ne") && NOSQL_OPS.some((o) => o.op === "$regex"));
+});
+
+test("NoSQL: a flip from a failing baseline to an authenticated response is the tell", () => {
+  const base = { status: 401, body: '{"ok":false}' };
+  assert.ok(nosqlFinding(base, { status: 200, body: '{"authed_as":"admin","flag":"lab-flag{nosqli}"}' }).dangerous);
+  assert.ok(nosqlFinding(base, { status: 200, body: '{"authed_as":"admin"}' }).dangerous);
+  assert.ok(nosqlFinding(base, { status: 200, body: "lab-flag{nosqli}" }).flag);
+  assert.equal(nosqlFinding(base, { status: 401, body: '{"ok":false}' }).dangerous, false);
+});
+
+import { GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding } from "./lib.js";
+
+test("GraphQL: a /graphql or query-bearing request is recognised and the probe asks for the schema", () => {
+  assert.ok(isGraphqlRequest({ url: "https://h/graphql", body: "" }));
+  assert.ok(isGraphqlRequest({ url: "https://h/api", body: '{"query":"{me{id}}"}' }));
+  assert.equal(isGraphqlRequest({ url: "https://h/api", body: '{"x":1}' }), false);
+  assert.match(JSON.parse(GRAPHQL_INTROSPECTION).query, /__schema/);
+});
+
+test("GraphQL: a schema answer (or the lab flag) means introspection is enabled; an error/empty is not", () => {
+  assert.ok(graphqlFinding({ body: '{"data":{"__schema":{"types":[{"name":"Query"}]}}} lab-flag{graphql}' }).dangerous);
+  assert.ok(graphqlFinding({ body: '{"data":{"queryType":{"name":"Query"}}}' }).introspectionEnabled);
+  assert.equal(graphqlFinding({ body: '{"errors":[{"message":"introspection disabled"}]}' }).dangerous, false);
+  assert.equal(graphqlFinding({ body: '{"data":{}}' }).dangerous, false);
+});
+
+import { protoInject, protoPollutionFinding } from "./lib.js";
+
+test("prototype pollution: a __proto__ key is injected keeping other fields; a merge tell is a hit", () => {
+  const injected = protoInject('{"a":1,"b":2}');
+  assert.match(injected, /^\{"__proto__":\{"gxpolluted":true\},/);
+  assert.deepEqual(JSON.parse(injected).a, 1); // other fields kept
+  assert.equal(protoInject("{}"), '{"__proto__":{"gxpolluted":true}}'); // empty object → no trailing comma
+  assert.equal(protoInject(""), '{"__proto__":{"gxpolluted":true}}'); // non-object → standalone
+  assert.ok(protoPollutionFinding({ body: '{"dangerous_key_merged":true,"flag":"lab-flag{proto-pollution}"}' }).dangerous);
+  assert.ok(protoPollutionFinding({ body: '{"dangerous_key_merged":true}' }).merged);
+  assert.equal(protoPollutionFinding({ body: '{"dangerous_key_merged":false}' }).dangerous, false);
+});

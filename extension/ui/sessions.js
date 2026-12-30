@@ -83,8 +83,11 @@ const idOf = (name) => { const s = named.find((x) => x.name === name); return s?
 const byId = (args) => (args[0] === 'create' ? args : args.map((a, i) => (i === 1 && !(args[0] === 'fork') ? idOf(a) : a.startsWith('from=') ? `from=${idOf(a.slice(5))}` : a)));
 const namedCall = (...args) => (demo ? DEMO_NAMED(args) : send({ type: 'native', request: { type: 'named-sessions', args: byId(args) } }));
 
+let namedRead = 0;
 async function readNamed() {
+  const mine = ++namedRead;
   const r = await namedCall('list', 'tabs=true').catch(() => null); // this page is in the person's own browser: no question
+  if (mine !== namedRead) return;
   const ok = r?.ok !== false && Array.isArray(r?.sessions);
   const showTests = new URLSearchParams(location.search).has('tests');
   listOk = ok;
@@ -304,15 +307,22 @@ function renderPicked() {
     : [el('span', { className: 'n num', textContent: `${names.length} selected` }), ...(running ? [button(`Stop ${running}`, stopPicked, 'quiet')] : []), button('Delete…', () => { pickedConfirm = true; renderNamed(); box.querySelector('.quiet')?.focus(); }, 'quiet ending'), button('Clear', () => { picked.clear(); pickedConfirm = false; renderNamed(); }, 'quiet')]));
 }
 
+function stopped(result) {
+  return result?.ok === true && (!result.session || result.session.state === 'stopped');
+}
+
 async function stopPicked() {
   const names = [...picked].filter((n) => named.find((s) => s.name === n)?.state !== 'stopped');
+  let failed = 0;
   for (const name of names) {
     busy = name;
     renderNamed();
-    await namedCall('close', name);
+    const result = await namedCall('close', name);
+    if (!stopped(result)) failed++;
   }
   busy = null;
-  say($('namedSaid'), 'ok', `${plural(names.length, 'session')} stopped. Their sign-ins and tabs are kept.`);
+  if (failed) say($('namedSaid'), 'bad', `${names.length - failed} of ${names.length} sessions stopped. Check the remaining sessions and try again.`);
+  else say($('namedSaid'), 'ok', `${plural(names.length, 'session')} stopped. Their sign-ins and tabs are kept.`);
   await readNamed();
 }
 
@@ -325,9 +335,13 @@ async function deletePicked() {
     busy = name;
     renderNamed();
     const s = named.find((x) => x.name === name);
-    if (s && s.state !== 'stopped') await namedCall('close', name);
+    if (!s) { failed++; continue; }
+    if (s.state !== 'stopped') {
+      const closed = await namedCall('close', name);
+      if (!stopped(closed)) { failed++; continue; }
+    }
     const r = await namedCall('delete', name);
-    if (r?.ok === false) failed += 1;
+    if (r?.ok !== true) failed += 1;
   }
   busy = null;
   say($('namedSaid'), failed ? 'bad' : 'ok', failed ? `${names.length - failed} deleted; ${failed} could not be.` : names.length === 1 ? `"${names[0]}" and everything in it is deleted.` : `${names.length} sessions and everything in them are deleted.`);
@@ -578,7 +592,7 @@ async function readList() {
     return render();
   }
   const r = await send({ type: 'session-list' });
-  if (!Array.isArray(r)) return say($('said'), 'bad', r?.error || 'Your saved tabs couldn't be read.');
+  if (!Array.isArray(r)) return say($('said'), 'bad', r?.error || 'Your saved tabs could not be read.');
   list = r;
   render();
 }
@@ -773,7 +787,7 @@ $('file').addEventListener('change', async () => {
   try {
     session = JSON.parse(await file.text());
   } catch {
-    return say($('said'), 'bad', 'That file doesn't hold tabs saved by Gamblium.');
+    return say($('said'), 'bad', 'That file does not hold tabs saved by Gamblium.');
   }
   const r = await send({ type: 'session-import', session });
   say($('said'), r.ok === false ? 'bad' : 'ok', r.ok === false ? r.error : `Imported "${r.name}". It is in the list below.`);
@@ -847,7 +861,7 @@ function DEMO_FULL(s) {
 }
 
 $('name').value = checkpointName();
-// sessions.html?q=<text> arrives with something to find already typed (History links here).
+// Support existing sessions.html?q=<text> addresses.
 const asked = new URLSearchParams(location.search).get('q');
 if (asked) {
   $('sq').value = asked;

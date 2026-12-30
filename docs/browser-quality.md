@@ -1,0 +1,143 @@
+# Browser quality checklist
+
+Baseline fda03e3 · 30 December 2026 · [Feature inventory](features-diff.md). Paths are starting points. Unchecked items still need end-to-end verification even when unit tests pass.
+
+## Work queue
+
+- [x] Map the nine inventory sections to source files.
+- [x] Run extension, publishing, Python patcher and Rust workspace unit tests.
+- [x] History with offline data · stale searches, removal failures and Undo in [history.js](../extension/ui/history.js).
+- [x] Session Manager · verified refresh ordering and six synthetic rows, including bulk action failures.
+- [ ] Reporting · verify merged changes after Opus-1 integrates them.
+
+## Evidence and ownership
+
+- Startup fix `b138452` repairs both invalid strings. Commit `17e4d03` handles the history and session failures. Integration is pending. Opus-1 owns the shared parser guard and workbench changes.
+- [Offline UI tests](../tools/library-quality.mjs) run with `node tools/library-quality.mjs --pages` after installing the project dependencies. Set `BROWSER_EXE` if Brave is installed elsewhere. The test uses a temporary browser profile and mocked browser APIs.
+- 34 checks passed. Ten tested History and Session Manager behavior, 23 checked startup and document width at 1280 and 640 pixels, and one checked uncaught page errors. Empty or context-dependent views can pass a layout check. This does not exercise all actions.
+- 356 extension tests plus a local syntax sweep across 92 scripts passed. Rust workspace tests had 170 passes and two ignored tests. The separate PDF crate passed 29 tests. The publishing and Python patcher suites passed 3 and 55 tests respectively. The command reference check passed.
+- Next integration checks are saved-session isolation, the stopped-session copy behavior and media filename collisions. The previously reported issues are in [the bug log](bug-log.md). A physical phone and signed-in media tests remain unverified.
+- Earlier work on screenshot exports and download resume is isolated on `fix/preserve-cli-exports`. The report wording review used PR 68 commit `e4690e1`. These changes are outside this baseline.
+
+## 1. Tabs, memory and CPU
+
+Verify foreground, split view, upload and audio exclusions on dummy tabs. Compare memory under the same workload.
+
+- [ ] 01 · Freeze, trim, sleep · [background.js](../extension/background.js) — Measure transitions at all three configured timers and confirm foreground wake without reload before sleep.
+- [ ] 02 · Background level per site · [rules.js](../extension/rules.js) — Compare never-freeze, periodic wake and default behavior after restart.
+- [ ] 03 · Keep awake for a tab, site or group · [rules.js](../extension/rules.js) — Verify each override survives unrelated changes and can be reversed.
+- [ ] 04 · Never freezes what matters · [rules.js](../extension/rules.js) — Play audio and upload a dummy file in background tabs. Confirm neither gets interrupted.
+- [ ] 05 · Short on memory · [discard.js](../extension/discard.js) — Simulate low-memory policy inputs and verify protected tabs stay out of the candidate list.
+- [ ] 06 · Memory limit and CPU limit per tab group · [cpulimit.js](../extension/cpulimit.js) — Set independent limits on two test groups and confirm removing one leaves the other unchanged.
+- [ ] 07 · CPU limit per site · [cpulimit.js](../extension/cpulimit.js) — Bring a limited site to the front and confirm its cap is released.
+- [ ] 08 · Tabs and memory page · [dashboard.js](../extension/ui/dashboard.js) — Compare labels with process data and check hidden-page idle cost.
+- [ ] 09 · Restored tabs stay asleep · [background.js](../extension/background.js) — Restart an isolated profile with ten background tabs and count network loads.
+- [ ] 10 · Videos remember their place · [resume.js](../extension/content/resume.js) — Return to a local video after sleep and compare playback position.
+- [ ] 11 · Spaces · [spaces.js](../extension/spaces.js) — Switch spaces twice and check tab visibility and focus.
+- [ ] 12 · Closed tab groups come back · [background.js](../extension/background.js) — Restore a closed group with name, colour and order intact.
+- [ ] 13 · Focus · [background.js](../extension/background.js) — Exit focus mode and confirm the original window and active tab.
+
+## 2. AI agents and the command line
+
+Check permissions, private logs, failed saves and stopped sessions with offline examples.
+
+- [ ] 14 · `gamblium-cli` · [sessions.rs](../crates/gamblium/src/sessions.rs) — Check help and generated command reference against actual dispatch.
+- [ ] 15 · Works on the browser you use · [agent.js](../extension/agent.js) — Decline a request for access to a personal window and verify no side effect.
+- [ ] 16 · Hidden named sessions · [sessions.rs](../crates/gamblium/src/sessions.rs) — Stop and reopen a test session, verifying a harmless local preference.
+- [ ] 17 · Show or hide a session · [sessions.rs](../crates/gamblium/src/sessions.rs) — Toggle visibility twice and confirm a single browser instance.
+- [ ] 18 · Load, then stop · [background.js](../extension/background.js) — Verify that stopping load preserves offline form state.
+- [ ] 19 · Change the network · [netroute.js](../extension/netroute.js) — Reset a synthetic network setting and verify no effect in a second session.
+- [ ] 20 · Read what came back · [agentnet.js](../extension/agentnet.js) — Inspect exported sample data for synthetic credentials and private headers.
+- [ ] 21 · Trace · [tracepage.js](../extension/tracepage.js) — Open an offline trace and check that cancelled actions have accurate labels.
+- [ ] 22 · Video of a page · [webm.js](../extension/webm.js) — Verify cancellation and partial files with a local page.
+- [ ] 23 · Sign-ins as a file · [agentformats.js](../extension/agentformats.js) — Ensure exported test sign-in data is opt-in and visibly marked private.
+- [ ] 24 · MCP server · [mcp.rs](../crates/gamblium/src/mcp.rs) — Compare listed tools and parameter validation with the command reference.
+- [ ] 25 · Permission prompt · [permit.rs](../crates/gamblium/src/permit.rs) — Verify denial, expiry and persistence choices with a disposable session.
+- [ ] 26 · Logins an agent uses but never sees · [logins.rs](../crates/gamblium/src/logins.rs) — Verify that dummy login values are absent from responses and logs.
+- [ ] 27 · Agent log · [agentlog.rs](../crates/gamblium/src/agentlog.rs) — Check retention boundaries and masked values using a generated log.
+- [ ] 28 · Honest about bot checks · [agent.js](../extension/agent.js) — Verify an inaccessible test page returns a clear refusal.
+- [ ] 29 · Very long screenshots · [capture.rs](../crates/gamblium/src/capture.rs) — Repeat the interrupted-stitch test from 65f95b9 on the integrated build.
+- [ ] 30 · GIF of what the agent did · [gif.js](../extension/gif.js) — Check timing, step captions and masking on a synthetic recording.
+- [ ] 31 · Skill for your agent · [skillsetup.rs](../crates/gamblium/src/skillsetup.rs) — Test missing directories and an existing custom installation without overwriting it.
+
+## 3. Sessions
+
+Use Session Manager as the project switcher. Check six named sessions, refresh order and independent saved tab sets.
+
+- [ ] 32 · Named sessions · [sessions.rs](../crates/gamblium/src/sessions.rs) — Create six disposable projects, reopen them and verify isolated preferences. The mock only exercised six displayed rows.
+- [ ] 33 · Fork and clone · [sessions.rs](../crates/gamblium/src/sessions.rs) — Check whether copying a stopped session leaves the original running hidden, as noted in bug-log.md.
+- [ ] 34 · Its own proxy · [sessions.rs](../crates/gamblium/src/sessions.rs) — Confirm settings do not carry between two isolated profiles.
+- [ ] 35 · Saved tabs · [sessions.js](../extension/sessions.js) — Confirm saved sets remain distinguishable from named browsers and sensitive form fields are omitted.
+- [ ] 36 · Open a link in another session · [background.js](../extension/background.js) — Verify the chosen project receives a sample link once and rule removal restores normal behavior.
+- [ ] 37 · Desktop shortcut per session · [shortcuts.rs](../crates/gamblium/src/shortcuts.rs) — Confirm renaming a session does not redirect its shortcut to a different project.
+
+## 4. Downloads and media
+
+Check pause and resume, failed saves and name collisions with generated files.
+
+- [ ] 38 · Our own downloader (Rust) · [http.rs](../crates/gamblium-dl/src/http.rs) — Recheck f845364 with adjacent, overlapping and interrupted ranges on integration.
+- [ ] 39 · Resumes behind a login · [dl.rs](../crates/gamblium/src/dl.rs) — Check expiry and removal of a synthetic download cookie without using a personal login.
+- [ ] 40 · Torrents and magnet links · [torrent.rs](../crates/gamblium-dl/src/torrent.rs) — Verify safe pause and cancellation using owned local data.
+- [ ] 41 · Download video or sound · [media.rs](../crates/gamblium/src/media.rs) — Verify a failed save reports the destination and leaves existing media untouched.
+- [ ] 42 · The clicked video, well named · [mediapick.js](../extension/mediapick.js) — Two different local clips with the same title should never silently replace one another.
+- [ ] 43 · Sort into folders · [download-rules.js](../extension/download-rules.js) — Test site and file rules together, including a missing folder.
+- [ ] 44 · Floating lyrics · [lyrics.js](../extension/lyrics.js) — Exercise offline timing offsets, seeking and closing the overlay.
+- [ ] 45 · Pop-out player · [pipwin.js](../extension/pipwin.js) — Confirm playback remains under user control after switching tabs.
+- [ ] 46 · Volume per tab, to 300% · [volume.js](../extension/volume.js) — Check that closing one tab resets only its own volume.
+
+## 5. Automation
+
+Check empty pages, schedules, cancellation and error recovery.
+
+- [ ] 47 · Macros · [macro.js](../extension/macro.js) — Cancel mid-replay and confirm dummy password fields are absent from the recording.
+- [ ] 48 · Watch a page, or one part of it · [watch.js](../extension/watch.js) — Compare static and script-rendered local examples. Label differences explicitly.
+- [ ] 49 · Macros and agents share one language · [recorder.js](../extension/content/recorder.js) — Round-trip a benign local navigation recording and compare step order.
+
+## 6. Everyday tools
+
+Check missing dependencies, keyboard access and local data loss on close.
+
+- [ ] 50 · Gamblium PDF · [viewer.js](../extension/pdf/viewer.js) — Open a sample PDF, edit, undo and reopen the saved copy. Check redaction in extracted text.
+- [ ] 51 · Phone drop · [phone.rs](../crates/gamblium/src/phone.rs) — Use a real phone and generated files to verify pairing, cancellations and disconnection.
+- [ ] 52 · Text from a picture or video frame · [ocr.rs](../crates/gamblium/src/ocr.rs) — Check a blank image and an offline sample with two languages.
+- [ ] 53 · Screenshot · [shot.js](../extension/shot.js) — Cancel a multi-part screenshot and verify existing output survives.
+- [ ] 54 · Command bar (Alt+K, or first in the toolbar menu) · [commandbar.js](../extension/commandbar.js) — Check keyboard access and disabled-action explanations on a browser-owned page.
+- [ ] 55 · Peek · [peek.js](../extension/content/peek.js) — Close preview with Escape and confirm focus returns to the original link.
+- [ ] 56 · Split view · [background.js](../extension/background.js) — Confirm both panes remain awake while the window is active.
+- [ ] 57 · !bangs with your own · [bangs.js](../extension/bangs.js) — Verify whitespace, unknown aliases and custom alias removal.
+- [ ] 58 · Scratchpad, notes, to-do · [scratch.js](../extension/ui/scratch.js) — Restart a disposable profile and verify notes are neither lost nor duplicated.
+- [ ] 59 · New Tab · [newtab.js](../extension/newtab/newtab.js) — Verify keyboard navigation and persistence of resized cards on the integrated layout.
+- [ ] 60 · Right-click menu of our own · [menu.js](../extension/content/menu.js) — Check keyboard focus return and link cleanup on inert examples.
+- [ ] 61 · Bring your stuff over · [bring.rs](../crates/gamblium/src/bring.rs) — Cancel an import and verify no data was copied from a dummy profile.
+
+## 7. Privacy and security
+
+Review consent, privacy and safe failure without changing a live profile.
+
+- [ ] 62 · Brave's Shields, underneath · [launch.rs](../crates/gamblium/src/launch.rs) — Confirm the protection indicator matches the actual test-profile setting.
+- [ ] 63 · Nothing to switch off · [launch.rs](../crates/gamblium/src/launch.rs) — Check first launch defaults without modifying the personal profile.
+- [ ] 64 · Tor for normal windows · [tor.rs](../crates/gamblium/src/tor.rs) — Check that a disconnected mode displays a clear error without claiming connectivity.
+- [ ] 65 · Everything follows your proxy · [launch.rs](../crates/gamblium/src/launch.rs) — Verify offline policy decisions for each service with a simulated unavailable proxy.
+- [ ] 66 · Gamblide · [gamblide-panel.css](../branding/gamblide-panel.css) — Verify that the branded panel and its accessible labels match the current site.
+- [ ] 67 · Works in private and Tor windows · [private.rs](../crates/gamblium/src/private.rs) — Check the private-window indicator with a disposable profile and confirm normal history is untouched.
+- [ ] 68 · Sealed on disk · [vault.rs](../crates/gamblium/src/vault.rs) — Check protected storage uses the existing library and no plaintext appears in logs.
+
+## 8. Authorised security testing
+
+Opus-1 owns integration. Review status accuracy, clearing, reporting and accessibility only.
+
+- [ ] 69 · Pentest window · [pentest.js](../extension/ui/pentest.js) — Recheck paused, disconnected and filtered status messages with the UI owner.
+- [ ] 70 · What it finds · [lib.js](../extension/devtools/lib.js) — Check redaction of synthetic sensitive values in rendered reports only.
+- [ ] 71 · Edit and resend · [view.js](../extension/devtools/view.js) — Review cancellation, consent wording and removal of sensitive sample data only.
+- [ ] 72 · Site audit, known flaws (CVE), port scan, trace route. · [host.rs](../crates/gamblium/src/host.rs) — Verify denial messages when authorization cannot be confirmed, with no network actions.
+- [ ] 73 · A separate profile · [launch.rs](../crates/gamblium/src/launch.rs) — Ensure profile isolation and explicit warnings before sensitive logging.
+- [ ] 74 · Decode and encode · [decode.js](../extension/decode.js) — Verify offline text conversions return readable errors on invalid sample inputs.
+- [ ] 75 · A report · [lib.js](../extension/devtools/lib.js) — Repeat the PR 68 checks on the merged build. Include an export preview and unknown scope.
+
+## 9. Look
+
+Check both themes, large text, focus visibility and shortcut collisions.
+
+- [ ] 76 · One colour themes everything · [scheme.js](../extension/ui/scheme.js) — Compare contrast and preference persistence in automatic, light and dark modes.
+- [ ] 77 · Dark for light-only sites · [darklinks.js](../extension/content/darklinks.js) — Confirm a per-site override restores the original display after reload.
+- [ ] 78 · Edit every shortcut · [shortcuts.js](../extension/ui/shortcuts.js) — Check conflicts, reserved shortcuts and keyboard-only assignment.
