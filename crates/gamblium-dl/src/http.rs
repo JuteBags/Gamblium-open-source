@@ -535,7 +535,37 @@ fn load_state(part: &Path, size: u64, tag: &str) -> Option<VecDeque<(u64, u64)>>
         }
         out.push_back((a, b));
     }
+    // Progress counts each missing byte once. Failed workers can requeue pieces
+    // out of order, so sort before checking that inclusive ranges are disjoint.
+    let ranges = out.make_contiguous();
+    ranges.sort_unstable();
+    if ranges.windows(2).any(|pair| pair[0].1 >= pair[1].0) {
+        return None;
+    }
     Some(out)
+}
+
+#[cfg(test)]
+mod resume_tests {
+    use super::*;
+
+    #[test]
+    fn missing_ranges_can_be_unordered_but_must_not_overlap() {
+        let part = std::env::temp_dir().join(format!("gamblium-resume-{}.part", std::process::id()));
+        File::create_new(&part).unwrap().set_len(10).unwrap();
+        let load = |todo: &[(u64, u64)]| {
+            let state = json!({ "size": 10, "tag": "test", "todo": todo });
+            fs::write(state_file(&part), state.to_string()).unwrap();
+            load_state(&part, 10, "test")
+        };
+        assert_eq!(load(&[(5, 9), (0, 4)]), Some(VecDeque::from([(0, 4), (5, 9)])));
+        assert_eq!(load(&[]), Some(VecDeque::new()));
+        assert_eq!(load(&[(0, 9), (0, 9)]), None);
+        assert_eq!(load(&[(6, 8), (2, 6)]), None);
+        assert_eq!(load(&[(0, 7), (2, 3)]), None);
+        fs::remove_file(state_file(&part)).unwrap();
+        fs::remove_file(part).unwrap();
+    }
 }
 
 /// Windows' "this came from the internet" mark (Mark of the Web, the Zone.Identifier stream) on
