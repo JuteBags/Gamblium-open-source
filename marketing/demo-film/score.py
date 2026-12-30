@@ -56,7 +56,11 @@ for i, p in enumerate([62, 66, 69, 74, 81]): note(music, 'vibraphone', p, AT['nu
 for i, p in enumerate([38, 50, 57, 62, 66, 69, 74]): note(music, 'vibraphone' if p > 52 else 'marimba', p, END, 5, .6, .55, (i - 3) * .2)
 note(music, 'jazz_bass', 38, END, 4, .7, .6); note(music, 'glockenspiel', 86, END + .5, 4, .3, .22); note(music, 'glockenspiel', 93, END + 1, 4, .22, .16)
 
-def whoosh(t, d=.3, g=.24, pan=0): add(foley, sfx.whoosh(d), t - d * .45, g, pan)
+SWEPT = []                                                             # where a sweep is already loudest
+def whoosh(t, d=.3, g=.24, pan=0):                                    # loudest at t; one that would peak just before a cut peaks on the cut, once
+    t = next((c for c, *_ in SHOT if 0 < c - t <= .5), t)
+    if any(abs(t - q) < .05 for q in SWEPT): return
+    SWEPT.append(t); add(foley, sfx.whoosh(d), t - d * .5, g, pan)
 for e in EV:
     t, k = e['t'], e['type']; pan = float(np.clip(e.get('pan', 0), -1, 1)) * .8; i = e.get('n', 0)
     if k == 'spawn': add(foley, tick(2 ** (rng.uniform(-7, 7) / 12)), t, .26, rng.uniform(-.9, .9)); add(foley, sine(rng.uniform(300, 900), .09, .02), t, .10, rng.uniform(-.9, .9))
@@ -91,6 +95,7 @@ music, foley = S.room(music, size=.35, mix=.10), S.room(foley, size=.3, mix=.10)
 tap = [e['t'] for e in EV if e['type'] == 'tap'][0]
 for b in (music, foley):                                         # the noise is cut dead: nothing of it rings past the stop
     a = int(tap * SR); b[a - 96:a] *= np.linspace(1, 0, 96)[:, None]
+print('sweeps', *(round(q, 2) for q in SWEPT))
 n = min(len(music), len(foley), len(bed)); mix = music[:n] * .85 + foley[:n] + bed[:n]
 mix = mix[:int(DUR * SR)]; mix[:int(tap * SR)] *= .66; mix[int(tap * SR):] *= 1.35
 f = int(1.0 * SR); mix[-f:] *= np.linspace(1, 0, f)[:, None] ** 1.5
