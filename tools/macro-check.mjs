@@ -107,7 +107,7 @@ try {
   check('a macro may not open local files', fileStep.ok === false, fileStep.error);
   // From the Macros page: an address, Record, and Stop on the page itself (Dec 23 2026).
   const mp = await browser.newPage();
-  await mp.goto(`chrome-extension://${EXT}/ui/macros.html?raw`);
+  await mp.goto(`chrome-extension://${EXT}/ui/macros.html?raw#steps`);
   await sleep(500);
   await mp.type('#recUrl', 'not an address'); await mp.click('#recBtn'); await sleep(400);
   check('Record refuses what is no address', /not a web address/.test(await mp.$eval('#said', (e) => e.textContent)));
