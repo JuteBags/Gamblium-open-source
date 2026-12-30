@@ -23,10 +23,14 @@ jobs:
         with:
           node-version: 22
       - uses: astral-sh/setup-uv@v6
-      # The film tools need ffmpeg 7 or newer; Ubuntu 24.04 has 6.1.
-      - name: ffmpeg 7
+      # The film tools need ffmpeg 7 or newer; Ubuntu 24.04 has 6.1. Old versions leave that page in time, so take the
+      # oldest release it still has.
+      - name: ffmpeg 7 or newer
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -o ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-linux64-gpl-7.1.tar.xz
+          U=$(gh api repos/BtbN/FFmpeg-Builds/releases/tags/latest --jq '.assets[].browser_download_url' | grep -E '/ffmpeg-n[0-9.]+-latest-linux64-gpl-[0-9.]+\.tar\.xz$' | sort -V | head -1)
+          echo "$U"; curl -fsSL -o ff.tar.xz "$U"
           mkdir ff && tar -xf ff.tar.xz -C ff --strip-components 1
           ff/bin/ffmpeg -version | head -1
           echo "$PWD/ff/bin" >> "$GITHUB_PATH"
