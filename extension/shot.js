@@ -125,7 +125,14 @@ async function captureRegion(tabId, rect, scale) {
   const height = Math.round(parts.reduce((h, p) => h + p.height, 0) * scale);
   const canvas = new OffscreenCanvas(width, height);
   const g = canvas.getContext("2d");
-  for (const s of shots) g.drawImage(await bitmapOf(s.data), 0, Math.round(s.at * scale));
+  for (const s of shots) {
+    const bmp = await bitmapOf(s.data);
+    try {
+      g.drawImage(bmp, 0, Math.round(s.at * scale));
+    } finally {
+      bmp.close();
+    }
+  }
   const dataUrl = await dataUrlOf(canvas);
   // How long the browser took to draw the parts, and how long joining and encoding took here:
   // the second is what a native joiner (the Rust helper) could save.
@@ -162,6 +169,7 @@ async function captureScroller(tabId, path, from, to, scale) {
   const steps = partsForScroller(from, end, box.height, box.maxScroll);
   const width = Math.round(box.width * scale);
   const height = Math.round((end - from) * scale);
+  if (!steps.length || width <= 0 || height <= 0) return { ok: false, error: "nothing visible in that area" };
   const canvas = new OffscreenCanvas(width, Math.max(1, height));
   const g = canvas.getContext("2d");
   const before = box.scrollTop;
@@ -170,6 +178,7 @@ async function captureScroller(tabId, path, from, to, scale) {
     await withDebugger(tabId, async (send) => {
       for (const s of steps) {
         const actual = await run(scrollBoxTo, [path, s.scroll]);
+        if (!Number.isFinite(actual)) throw new Error("that part of the page is gone");
         await new Promise((r) => setTimeout(r, 120)); // let the page draw what scrolled in
         const offset = s.start - actual;
         // Never past the box's inner bottom edge (its border would show).
@@ -178,13 +187,18 @@ async function captureScroller(tabId, path, from, to, scale) {
         const shot = await send("Page.captureScreenshot", { format: "png", fromSurface: true, clip: { x: box.left, y: box.top + offset, width: box.width, height: rows, scale: 1 } });
         const bmp = await bitmapOf(shot.data);
         const y = Math.round((s.start - from) * scale);
-        g.drawImage(bmp, 0, y);
-        bottom = Math.max(bottom, y + bmp.height);
+        try {
+          g.drawImage(bmp, 0, y);
+          bottom = Math.max(bottom, y + bmp.height);
+        } finally {
+          bmp.close();
+        }
       }
     });
   } finally {
     await run(scrollBoxTo, [path, before]).catch(() => {});
   }
+  if (!bottom) return { ok: false, error: "nothing visible in that area" };
   // Rows the last step could not reach would stay transparent (black in viewers): cut them.
   let result = canvas;
   if (bottom > 0 && bottom < height) {
