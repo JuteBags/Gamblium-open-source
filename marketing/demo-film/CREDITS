@@ -1,0 +1,21 @@
+"One click, one result", the Gamblium demo film (JuteBags). 16:9 and 9:16, no voice.
+
+Picture
+- Gamblium's own pages, photographed from the installed browser by capture.mjs and capture-tour.mjs. Every site, name and text in them is made up.
+- Pen-test shots: earlier recordings of Gamblium's own workbench on our own practice server (shots/pentest).
+- The jetty video and the QR code (it leads to the public repository) were made for this film.
+- Fonts: Inter and Inter Tight, by The Inter Project Authors, SIL Open Font License 1.1 (fonts/OFL.txt).
+- "Brave" is a trademark of Brave Software, Inc. Gamblium is built on Brave and is not affiliated with it.
+
+Numbers
+- docs/features-diff.md, Dec 29 2026: 45 real sites, 6 in use, after 8 minutes, memory in RAM, medians of 3 runs, new
+  profiles with default settings, 16 GB Windows 11 laptop, nothing else open.
+
+Sound
+- Versilian Community Sample Library (VCSL), github.com/sgossner/VCSL, CC0 1.0: marimba, vibraphone, glockenspiel, shaker.
+- Karoryfer Samples (jazz double bass), github.com/sfzinstruments, CC0 1.0.
+- Everything else is synthesized in code (score.py, score-v.py). The wide film's score is original.
+- The vertical film's music: "Ultra Lag" by Alex-Productions, CC BY 3.0 (creativecommons.org/licenses/by/3.0), shortened and mixed with the film's own sounds. The track is not in this repository. Post it with: "Ultra Lag" by Alex-Productions, CC BY 3.0, shortened.
+- A finished wide film may carry "Startup" by Alex-Productions (onsound.eu), CC BY 3.0, instead of our score. Post it with: "Startup" by Alex-Productions, https://onsound.eu/, CC BY 3.0, shortened.
+
+Made with the Lemo-Opuscar film library (MIT), in its Dark Tech Keynote style.

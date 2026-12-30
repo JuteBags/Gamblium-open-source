@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Gamblium demo film</title>
+<style>
+@font-face { font-family: Inter; src: url(fonts/inter.woff2); font-weight: 100 900; }
+@font-face { font-family: InterTight; src: url(fonts/intertight.woff2); font-weight: 100 900; }
+html, body { margin: 0; background: #030304; overflow: hidden; }
+canvas { display: block; }
+</style>
+<canvas id="c"></canvas>
+<script type="module">await import(new URLSearchParams(location.search).get("fmt") === "v" ? "./vertical.js" : "./film.js");</script>

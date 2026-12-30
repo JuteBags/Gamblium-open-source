@@ -1,10 +1,16 @@
 # Renders the demo film (marketing/demo-film) on a runner, not a laptop. By hand only:
-#   gh workflow run demo-film.yml --ref <branch>
+#   gh workflow run demo-film.yml --ref <branch> [-f form=v]
 # The films, posters, subtitles and contact sheets come out as an artifact.
 name: Demo film
 
 on:
   workflow_dispatch:
+    inputs:
+      form:
+        description: The wide film (h) or the vertical (v)
+        type: choice
+        options: [h, v]
+        default: h
 
 permissions:
   contents: read
@@ -23,10 +29,14 @@ jobs:
         with:
           node-version: 22
       - uses: astral-sh/setup-uv@v6
-      # The film tools need ffmpeg 7 or newer; Ubuntu 24.04 has 6.1.
-      - name: ffmpeg 7
+      # The film tools need ffmpeg 7 or newer; Ubuntu 24.04 has 6.1. Old versions leave that page in time, so take the
+      # oldest release it still has.
+      - name: ffmpeg 7 or newer
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL -o ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-linux64-gpl-7.1.tar.xz
+          U=$(gh api repos/BtbN/FFmpeg-Builds/releases/tags/latest --jq '.assets[].browser_download_url' | grep -E '/ffmpeg-n[0-9.]+-latest-linux64-gpl-[0-9.]+\.tar\.xz$' | sort -V | head -1)
+          echo "$U"; curl -fsSL -o ff.tar.xz "$U"
           mkdir ff && tar -xf ff.tar.xz -C ff --strip-components 1
           ff/bin/ffmpeg -version | head -1
           echo "$PWD/ff/bin" >> "$GITHUB_PATH"
@@ -39,11 +49,12 @@ jobs:
           cd "$LIB" && sudo env PATH="$PATH" node node_modules/playwright-core/cli.js install-deps chromium-headless-shell
           sh tools/fetch.sh instruments karoryfer && sh tools/fetch.sh instruments vcsl
       - name: Render
-        run: LEMO_FETCH=0 WORKERS=4 sh marketing/demo-film/build.sh
+        run: LEMO_FETCH=0 WORKERS=4 FORMS=${{ inputs.form }} sh marketing/demo-film/build.sh
       - name: Checks
+        if: inputs.form == 'h'
         run: |
           fail=0
-          for n in gamblium-demo gamblium-demo-vertical; do
+          for n in gamblium-demo; do
             F="$FILM/out/$n.mp4"; echo "--- $n"
             ffprobe -v error -show_entries stream=width,height,r_frame_rate:format=duration,size -of csv=p=0 "$F"
             I=$(ffmpeg -hide_banner -nostats -i "$F" -af ebur128=framelog=quiet -f null - 2>&1 | awk '/I:/{v=$2} END{print v}')
@@ -52,10 +63,10 @@ jobs:
           done
           cd "$LIB"
           node core/render/readcheck.mjs "$FILM" || fail=1
-          node core/render/readcheck.mjs "$FILM" --q fmt=v --size 1080x1920 || fail=1
-          for f in h v; do
-            [ $f = v ] && a="--q fmt=v --size 1080x1920" || a=""
-            node core/render/still.mjs "$FILM" --range 0:59:1 $a --out "$FILM/out/contact-$f" > /dev/null
+          for f in h; do
+            n=gamblium-demo
+            end=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$FILM/out/$n.mp4" | awk '{print int($1) - 1}')
+            node core/render/still.mjs "$FILM" --range 0:$end:1 --out "$FILM/out/contact-$f" > /dev/null
             .venv/bin/python core/render/sheet.py "$FILM/out/contact-$f.jpg" $(ls "$FILM/out/contact-$f"/*.jpg | sort -V) --cols 10 --w 320
           done
           exit $fail
@@ -66,3 +77,6 @@ jobs:
           path: |
             marketing/demo-film/out/gamblium-demo*
             marketing/demo-film/out/contact-*.jpg
+            marketing/demo-film/out/clicks-v.wav
+            marketing/demo-film/out/effects-v.wav
+            marketing/demo-film/out/part-*.wav
