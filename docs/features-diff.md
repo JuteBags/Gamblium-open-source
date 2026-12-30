@@ -172,7 +172,8 @@ None of the four has a built-in workbench. Burp Suite and OWASP ZAP are the real
 | CPU to load everything, core-seconds | 224 | **192** |
 | A hidden tab comes to the front | 0.2 s | **0.04 s** |
 
-- About half of Gamblium's tabs were asleep by then: loading 45 sites left under 2 GB free, and it puts tabs to sleep when memory is short. A sleeping tab loads again when it is opened, and that is not in the 0.2 s.
+- Memory was short: 5 to 6 GB was free before the tabs opened, and 1.1 to 2.6 GB two minutes after they loaded. Gamblium puts hidden tabs to sleep when less than 2 GB is free: 22 to 28 of the 45 were asleep. A sleeping tab loads again when it is opened, and that is not in the 0.2 s.
+- Free memory in each run, in GB, before the tabs and then 2, 5 and 8 minutes after they loaded. Brave: 5.0, then 1.1, 1.5, 1.3; 5.3, then 1.2, 1.4, 1.0; 5.7, then 2.1, 2.9, 2.7. Gamblium: 5.0, then 2.6, 3.3, 3.1; 5.9, then 2.0, 3.0, 2.9; 5.2, then 2.4, 3.5, 3.7. It was not written down at the moment loading ended.
 - The sites are live, so no two runs are the same. On the same day, with the owner's own windows open too, the medians were 1.3 against 2.0 GB: Windows had already pushed much of both out of RAM.
 - One of three runs before the fix stopped freezing tabs (`docs/bug-log.md`). None of three did after it.
 
