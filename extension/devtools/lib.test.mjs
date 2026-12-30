@@ -597,3 +597,25 @@ test("cache poisoning: reflected + cacheable + unkeyed is dangerous; Vary or no-
   // the lab flag is a hit regardless
   assert.ok(cacheFinding({ body: "lab-flag{cache-poison}", headers: [] }, CACHE_MARKER, "X-Forwarded-Host").dangerous);
 });
+
+import { AUTH_RATE_ATTEMPTS, rateLimitFinding, resetTokenFinding } from "./lib.js";
+
+test("auth: no throttle across repeated attempts is flagged; a 429 or rate-limit message clears it", () => {
+  assert.ok(AUTH_RATE_ATTEMPTS >= 5);
+  const none = Array.from({ length: 8 }, () => ({ status: 401, body: '{"ok":false}' }));
+  assert.ok(rateLimitFinding(none).dangerous);
+  const throttled = none.concat([{ status: 429, body: "Too many requests" }]);
+  assert.equal(rateLimitFinding(throttled).dangerous, false);
+  assert.equal(rateLimitFinding(none.concat([{ status: 503, headers: [{ name: "Retry-After", value: "30" }] }])).dangerous, false);
+  // A response that merely ECHOES "rate_limited":false must NOT be read as throttled (regression).
+  assert.ok(rateLimitFinding(Array.from({ length: 8 }, () => ({ status: 401, body: '{"ok":false,"rate_limited":false}' }))).dangerous);
+  assert.equal(rateLimitFinding([{ status: 401 }, { status: 401 }]).dangerous, false); // too few attempts
+});
+
+test("auth: a numeric/short reset token (or the lab flag) is weak; a long random one is not", () => {
+  assert.ok(resetTokenFinding({ body: '{"reset_token":"100045"}' }).weak);
+  assert.ok(resetTokenFinding({ body: '{"token":"abc123"}' }).weak);
+  assert.ok(resetTokenFinding({ body: "lab-flag{weak-reset}" }).flag);
+  assert.equal(resetTokenFinding({ body: '{"reset_token":"Hc9_Kd2Lm4Np7Qr0Ts3Uv6Wx"}' }).dangerous, false);
+  assert.equal(resetTokenFinding({ body: '{"ok":true}' }).dangerous, false);
+});
