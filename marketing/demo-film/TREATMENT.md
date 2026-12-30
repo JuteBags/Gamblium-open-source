@@ -1,6 +1,6 @@
 # "One click, one result": Gamblium demo film
 
-**Version 3, wide, 98.5 s** (1920x1080, 28 shots). Every feature's name is on top of its shot. The vertical is being remade as a film of its own; `vertical.js` (`?fmt=v`) holds a rough of its bars 17 to 28.
+**Version 3, wide, 98.5 s** (1920x1080, 28 shots). Every feature's name is on top of its shot. The vertical is being remade as a film of its own; `vertical.js` (`?fmt=v`) holds a rough of its bars 13 to 22.
 30 fps, music and sound, no voice, readable with the sound off. Style: Dark Tech Keynote, in Gamblium's black and white.
 
 The first cut (60 s) spent all its time on memory and its middle was slow. The owner asked for many features, faster,
@@ -12,6 +12,7 @@ shots end on something the next one starts with. Only the numbers hold still.
   `EDIT` lists each film's shots and their lengths in half-second beats. To recut, change that list; score and subtitles follow.
 - `kit.js`: the stage, the wall of 45 tabs, a window, the pointer, the mark. `score.py`: written from the shot list (120 BPM).
 - `capture.mjs`, `capture-tour.mjs`: photograph the installed browser, headless, on a throwaway profile. Run by hand.
+- `score.py` also writes `out/part-music|effects|clicks-h.wav`, so other music can be laid in without a new picture. `score-v.py`: the vertical's clicks.
 - `build.sh`: rendered by `.github/workflows/demo-film.yml`, started by hand. `SOUND_ONLY=1` makes only the mixes.
 
 ## Shots

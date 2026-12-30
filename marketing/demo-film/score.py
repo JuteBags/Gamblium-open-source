@@ -10,7 +10,7 @@ from core.audio.sfx import SR, add, lp, hp, bp, noise, env_exp, t_
 HERE = os.path.dirname(os.path.abspath(__file__)); F = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in 'hv' else 'h'; J = json.load(open(HERE + f'/out/events-{F}.json')); EV, DUR = J['ev'], J['dur']
 if '--credits' in sys.argv: print(S.credits(['marimba', 'vibraphone', 'glockenspiel', 'jazz_bass', 'shaker'])); sys.exit()
 S.seed(5); rng = np.random.default_rng(11)
-music, foley, bed = (np.zeros((int((DUR + 1) * SR), 2), np.float32) for _ in range(3))
+music, foley, clicks, bed = (np.zeros((int((DUR + 1) * SR), 2), np.float32) for _ in range(4))
 CLICK_DB = float(os.environ.get('CLICK_DB', 12))                     # how much quieter than in version 2
 SCALE = [62, 64, 66, 69, 71, 74, 76, 78, 81, 83, 86, 88]          # D E F# A B
 def sine(f, d, tau): return (np.sin(2 * np.pi * f * t_(d)) * env_exp(d, tau)).astype(np.float32)
@@ -80,7 +80,7 @@ for e in EV:
     if k == 'pop': note(foley, 'marimba', 74, t, .3, .5, .4); note(foley, 'marimba', 81, t + .05, .3, .4, .3)
     if k == 'digit': add(foley, sfx.thump(1, 60), t, .6 if i else .45); [add(foley, tick(1.2), t - .65 + (1 - (1 - q / 12) ** .5) * .65, .07) for q in range(12)]
     if k == 'click':                                                  # in the background (owner): soft, under the music, lower still where it is quiet
-        g = 10 ** (-(CLICK_DB + (6 if ASK[0] <= t <= ASK[1] else 0)) / 20); add(foley, lp(tick(.55), 4000), t, .6 * g); add(foley, lp(tick(.8), 4000), t + .06, .3 * g)
+        g = 10 ** (-(CLICK_DB + (6 if ASK[0] <= t <= ASK[1] else 0)) / 20); add(clicks, lp(tick(.55), 4000), t, .6 * g); add(clicks, lp(tick(.8), 4000), t + .06, .3 * g)
     if k == 'lane': note(foley, 'glockenspiel', SCALE[5 + i], t, .5, .4, .28, -.3 + .2 * i)
     if k == 'step': note(foley, 'glockenspiel', SCALE[3 + i % 8], t, .4, .4, .24, -.4 + .07 * i); add(foley, tick(1), t, .18)
     if k == 'drop': note(foley, 'marimba', 53, t, .5, .6, .6); note(foley, 'marimba', 47, t + .12, .5, .6, .5)
@@ -91,14 +91,14 @@ for e in EV:
     if k == 'fold': whoosh(t + .2, .5, .34)
     if k == 'end': add(foley, sfx.thump(1, 48), t, .7)
 
-music, foley = S.room(music, size=.35, mix=.10), S.room(foley, size=.3, mix=.10)
+music, foley, clicks = S.room(music, size=.35, mix=.10), S.room(foley, size=.3, mix=.10), S.room(clicks, size=.3, mix=.10)
 tap = [e['t'] for e in EV if e['type'] == 'tap'][0]
-for b in (music, foley):                                         # the noise is cut dead: nothing of it rings past the stop
+for b in (music, foley, clicks):                                         # the noise is cut dead: nothing of it rings past the stop
     a = int(tap * SR); b[a - 96:a] *= np.linspace(1, 0, 96)[:, None]
 print('sweeps', *(round(q, 2) for q in SWEPT))
-n = min(len(music), len(foley), len(bed)); mix = music[:n] * .85 + foley[:n] + bed[:n]
-mix = mix[:int(DUR * SR)]; mix[:int(tap * SR)] *= .66; mix[int(tap * SR):] *= 1.35
-f = int(1.0 * SR); mix[-f:] *= np.linspace(1, 0, f)[:, None] ** 1.5
+n = min(len(music), len(foley), len(clicks), len(bed), int(DUR * SR))
+def levelled(x): x = x[:n].copy(); x[:int(tap * SR)] *= .66; x[int(tap * SR):] *= 1.35; f = int(1.0 * SR); x[-f:] *= np.linspace(1, 0, f)[:, None] ** 1.5; return x
+PARTS = {'music': levelled(music * .85), 'effects': levelled(foley[:n] + bed[:n]), 'clicks': levelled(clicks)}; mix = sum(PARTS.values())
 # To -14 LUFS under a -3.6 dB ceiling (AAC adds peaks of its own), peaks between samples included, so the muxer has nothing left to squeeze: a look-ahead limiter, its drive set by measuring.
 import re, subprocess
 from scipy.ndimage import maximum_filter1d, uniform_filter1d
@@ -114,6 +114,7 @@ for _ in range(6):
     loud = float(re.findall(r'I:\s+(-?[\d.]+) LUFS', log)[-1])
     if abs(loud + 14) < .2: break
     drive *= 10 ** ((-14 - loud) / 20 * 1.15)
+for k, x in PARTS.items(): sf.write(HERE + f'/out/part-{k}-{F}.wav', (x * drive).astype(np.float32), SR, subtype='FLOAT')   # each part at its level in the mix, before the limiter: new music needs no new picture
 print('mix', F, round(len(mix) / SR, 2), 's,', loud, 'LUFS')
 
 # Subtitles from the same events, for players that show them.

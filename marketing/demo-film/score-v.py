@@ -19,7 +19,7 @@ for e in EV:
     t, k, n = e['t'], e['type'], e.get('n', 0)
     if k == 'shot' and e['k'] in SWEEP: sweep(t, SWEEP[e['k']]); swept.append(round(t, 3))
     if k == 'freeze':
-        for q in range(8 if n == 9 else 5): add(out, frost(), t + q * .02, .16 * (1.5 if n == 9 else 1), rng.uniform(-.6, .6))
+        for q in range(8 if n == 9 else 5): add(out, frost(), t + q * .02, .08 * (1.5 if n == 9 else 1), rng.uniform(-.6, .6))
     if k == 'sleep': add(out, lp(tick(.5), 2600), t, .5 * G * 1.4, rng.uniform(-.4, .4))
     if k == 'land': [add(out, tick(.9 + .02 * q), t + q * .008, .32 * G, rng.uniform(-.6, .6)) for q in range(15)]; add(out, knock(120), t, .8 * G)
     if k == 'light': [add(out, lp(tick(1.1), 5000), t + q * .018, .6 * G, -.5 + q * .2) for q in range(6)]

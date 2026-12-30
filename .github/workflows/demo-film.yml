@@ -78,3 +78,4 @@ jobs:
             marketing/demo-film/out/gamblium-demo*
             marketing/demo-film/out/contact-*.jpg
             marketing/demo-film/out/clicks-v.wav
+            marketing/demo-film/out/part-*.wav
