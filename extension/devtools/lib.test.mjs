@@ -581,3 +581,22 @@ test("deserialization: the gadget payloads carry known markers, and an instantia
   assert.ok(deserFinding({ body: "Fatal error: __wakeup() called" }).instantiated);
   assert.equal(deserFinding({ body: '{"object_instantiated":false}' }).dangerous, false);
 });
+
+import { AUTH_RATE_ATTEMPTS, rateLimitFinding, resetTokenFinding } from "./lib.js";
+
+test("auth: no throttle across repeated attempts is flagged; a 429 or rate-limit message clears it", () => {
+  assert.ok(AUTH_RATE_ATTEMPTS >= 5);
+  const none = Array.from({ length: 8 }, () => ({ status: 401, body: '{"ok":false}' }));
+  assert.ok(rateLimitFinding(none).dangerous);
+  const throttled = none.concat([{ status: 429, body: "Too many requests" }]);
+  assert.equal(rateLimitFinding(throttled).dangerous, false);
+  assert.equal(rateLimitFinding([{ status: 401 }, { status: 401 }]).dangerous, false); // too few attempts
+});
+
+test("auth: a numeric/short reset token (or the lab flag) is weak; a long random one is not", () => {
+  assert.ok(resetTokenFinding({ body: '{"reset_token":"100045"}' }).weak); // sequential numeric
+  assert.ok(resetTokenFinding({ body: '{"token":"abc123"}' }).weak); // short
+  assert.ok(resetTokenFinding({ body: "lab-flag{weak-reset}" }).flag);
+  assert.equal(resetTokenFinding({ body: '{"reset_token":"Hc9_Kd2Lm4Np7Qr0Ts3Uv6Wx"}' }).dangerous, false); // long random
+  assert.equal(resetTokenFinding({ body: '{"ok":true}' }).dangerous, false); // no token
+});

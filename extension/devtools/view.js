@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding, protoInject, protoPollutionFinding, deserPayloads, deserFinding } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding, protoInject, protoPollutionFinding, deserPayloads, deserFinding, AUTH_RATE_ATTEMPTS, rateLimitFinding, resetTokenFinding } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -259,8 +259,8 @@ function showScope(rec) {
   }
 }
 function raceFuzzEnabled(rec, on) {
-  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)", nosql: "Inject NoSQL query operators ($ne/$gt/$regex) into a parameter to test for auth bypass", graphql: "Send a GraphQL introspection query to check whether the full schema is exposed", proto: "Inject a __proto__ key into a JSON body to test for prototype pollution", deser: "Send serialized-object gadgets (Java/PHP/Python markers) to test for insecure deserialization" };
-  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe", "nosql", "graphql", "proto", "deser"]) {
+  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)", nosql: "Inject NoSQL query operators ($ne/$gt/$regex) into a parameter to test for auth bypass", graphql: "Send a GraphQL introspection query to check whether the full schema is exposed", proto: "Inject a __proto__ key into a JSON body to test for prototype pollution", deser: "Send serialized-object gadgets (Java/PHP/Python markers) to test for insecure deserialization", auth: "Check a login for a missing rate limit and a password reset for a weak token" };
+  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe", "nosql", "graphql", "proto", "deser", "auth"]) {
     const b = $(id);
     if (!b) continue;
     b.disabled = !on;
@@ -1034,6 +1034,58 @@ function openDeser(rec) {
   });
 }
 
+// Auth weaknesses: a login with no rate limit (resend it several times, look for a throttle), and a
+// password reset that hands back a guessable token.
+function openAuth(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "Auth — rate limit + reset-token (in-scope target)" }), authBanner(host));
+
+  // Rate limit: resend the captured request several times.
+  const rateBtn = el("button", { id: "authRate", textContent: `Test rate limit (${AUTH_RATE_ATTEMPTS}×)` });
+  const rateOut = el("div", { className: "fuzz-row muted" });
+  pane.append(el("h4", { textContent: "Rate limit", style: "margin-top:12px" }), el("div", { className: "muted", textContent: `Resends this request ${AUTH_RATE_ATTEMPTS} times and flags the absence of any throttle (no 429 / "rate limited"). Use a request that fails auth.` }), el("div", { className: "row" }, [rateBtn]), rateOut);
+
+  // Reset token: POST a reset URL and read the token back.
+  const resetUrl = el("input", { id: "authResetUrl", type: "text", value: req.url || "", style: "width:min(520px,90%)" });
+  const resetBtn = el("button", { id: "authReset", textContent: "Check reset token" });
+  const resetOut = el("div", { className: "fuzz-row muted" });
+  pane.append(el("h4", { textContent: "Password-reset token", style: "margin-top:12px" }), el("div", { className: "muted", textContent: "POSTs the reset URL and flags a token that is numeric/sequential or shorter than 16 chars." }), el("div", { className: "row" }, [el("span", { className: "muted", textContent: "Reset URL:" }), resetUrl]), el("div", { className: "row" }, [resetBtn, backBtn(rec)]), resetOut);
+
+  let running = false, armedR = false, armedT = false;
+  rateBtn.addEventListener("click", async () => {
+    if (!armedR) { armedR = true; rateBtn.className = "danger"; rateBtn.textContent = `Confirm: ${AUTH_RATE_ATTEMPTS} attempts to ${host}`; setTimeout(() => { if (armedR) { armedR = false; rateBtn.className = ""; rateBtn.textContent = `Test rate limit (${AUTH_RATE_ATTEMPTS}×)`; } }, 6000); return; }
+    armedR = false; rateBtn.className = ""; rateBtn.textContent = `Test rate limit (${AUTH_RATE_ATTEMPTS}×)`;
+    if (running) return;
+    running = true; rateBtn.disabled = true; rateOut.textContent = "Sending…";
+    const responses = [];
+    for (let i = 0; i < AUTH_RATE_ATTEMPTS; i++) { const r = await send({ type: "pentest-resend", request: base }); responses.push(r && r.ok !== false ? r : { status: 0 }); await wait(150); }
+    const f = rateLimitFinding(responses);
+    rateOut.className = "fuzz-row " + (f.dangerous ? "finding" : "muted");
+    rateOut.textContent = f.dangerous ? `No rate limit: ${f.attempts} attempts in a row, none throttled — the login is open to credential stuffing / brute force. Add a per-account + per-IP limit and backoff.` : `A throttle appeared within ${f.attempts} attempts — rate limiting looks present.`;
+    send({ type: "pentest-log", entry: { action: "auth-rate", host, count: responses.length } });
+    running = false; rateBtn.disabled = false;
+  });
+  resetBtn.addEventListener("click", async () => {
+    if (!armedT) { armedT = true; resetBtn.className = "danger"; resetBtn.textContent = `Confirm: POST ${hostOf(resetUrl.value || "")}`; setTimeout(() => { if (armedT) { armedT = false; resetBtn.className = ""; resetBtn.textContent = "Check reset token"; } }, 6000); return; }
+    armedT = false; resetBtn.className = ""; resetBtn.textContent = "Check reset token";
+    if (running) return;
+    running = true; resetBtn.disabled = true; resetOut.textContent = "Sending…";
+    const res = await send({ type: "pentest-resend", request: { url: resetUrl.value || base.url, method: "POST", headers: base.headers, body: base.body } });
+    if (!res || res.ok === false) { resetOut.className = "fuzz-row finding"; resetOut.textContent = (res && res.error) || "the reset request failed"; running = false; resetBtn.disabled = false; return; }
+    const f = resetTokenFinding(res);
+    resetOut.className = "fuzz-row " + (f.dangerous ? "finding" : "muted");
+    resetOut.textContent = f.dangerous ? `Weak reset token${f.token ? ` (${f.token})` : ""}: it is numeric/sequential or too short — an attacker can guess it and take over the account. Use a long, random, single-use token with a short expiry.` : `No weak token seen (${res.status}). ${f.token ? "The token looks long/random." : "No token was returned here."}`;
+    send({ type: "pentest-log", entry: { action: "auth-reset", host, count: 1 } });
+    running = false; resetBtn.disabled = false;
+  });
+}
+
 function addToScopeBtn(host) {
   const b = el("button", { textContent: "Add to scope" });
   let armed = false;
@@ -1674,6 +1726,7 @@ export function initView(a) {
   $("graphql")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openGraphql(rec); });
   $("proto")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openProto(rec); });
   $("deser")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openDeser(rec); });
+  $("auth")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openAuth(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);

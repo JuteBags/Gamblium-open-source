@@ -1057,3 +1057,28 @@ export function deserFinding(res) {
   const flag = /lab-flag\{[^}]*deser/i.test(body);
   return { hit: instantiated || flag, instantiated, flag, dangerous: instantiated || flag };
 }
+
+// ---- Auth: missing rate limit + weak reset token (owner, Dec 30 2026) -------
+// Two checks on authentication endpoints. Rate limit: resend a login several times and flag the
+// absence of any throttle (no 429, no "rate limited"). Reset token: read a password-reset response
+// and flag a token that is numeric/sequential or too short to resist guessing.
+
+export const AUTH_RATE_ATTEMPTS = 8;
+
+/** No throttle: none of the repeated attempts was rate-limited (429 / a rate-limit message). */
+export function rateLimitFinding(responses) {
+  const list = responses || [];
+  const limited = list.some((r) => (r?.status ?? 0) === 429 || /rate.?limit|too many requests|"rate_limited"\s*:\s*true/i.test(String(r?.body || "")));
+  return { limited, attempts: list.length, dangerous: list.length >= 5 && !limited };
+}
+
+/** A weak password-reset token: numeric/sequential or shorter than 16 chars (guessable), or the lab
+ *  flag. Extracts the first token-like value from the response. */
+export function resetTokenFinding(res) {
+  const body = String(res?.body || "");
+  const flag = /lab-flag\{[^}]*(weak-reset|reset)/i.test(body);
+  const m = body.match(/"?(?:reset_?token|token|code|otp)"?\s*[:=]\s*"?([A-Za-z0-9_-]{3,})/i);
+  const token = m ? m[1] : "";
+  const weak = !!token && (/^\d{1,12}$/.test(token) || token.length < 16);
+  return { token, weak, flag, dangerous: weak || flag };
+}
