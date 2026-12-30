@@ -44,7 +44,7 @@ try {
   // Every page in turn by its link, and one opened by its plain address: nothing is reported as an error.
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  for (const h of ['dashboard', 'sessions', 'downloads', 'history', 'phone', 'watching', 'security', 'settings']) {
+  for (const h of ['dashboard', 'sessions', 'downloads', 'history', 'phone', 'macros', 'security', 'settings']) {
     await frame().click(`.bar nav a[href="${h}.html"]`);
     await sleep(700);
   }
@@ -76,7 +76,7 @@ try {
   const menu = await p.evaluate(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     [...document.querySelectorAll('[role=tab]')].find((x) => x.textContent.trim() === 'Menu').click(); await wait(300);
-    [...document.querySelectorAll('#menuRows .mrow')].find((x) => x.textContent.startsWith('Macros')).click(); await wait(40);
+    [...document.querySelectorAll('#menuRows .mrow')].find((x) => x.textContent.startsWith('Repeat')).click(); await wait(40);
     const f = document.getElementById('flyout'); const a = getComputedStyle(f).animationName; await wait(400);
     document.querySelector('.subback').click(); await wait(40); const c = getComputedStyle(document.getElementById('menuRows')).animationName; await wait(400);
     return [a, c, document.getAnimations().length];
