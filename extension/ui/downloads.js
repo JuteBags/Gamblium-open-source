@@ -4,7 +4,7 @@
 import { $, send, el, td, button, say, whileVisible } from './page.js';
 import { rowMenu } from './rowmenu.js';
 import { DOWNLOAD_DEFAULTS, OWN_DEFAULTS } from '../download-rules.js';
-import { downloadAddress, fmtAgo, downloadView, anyInProgress, rulesFromRows, DOWNLOAD_ACTION_NAMES, WHENS, FILE_KINDS, filterDownloads, fileKind, baseName, dlFold, dlView, dlActive, DL_ACTION_NAMES, dlDetail, fmtSize } from './pages-logic.js';
+import { downloadAddress, fmtAgo, downloadView, anyInProgress, rulesFromRows, DOWNLOAD_ACTION_NAMES, WHENS, FILE_KINDS, filterDownloads, fileKind, baseName, dlFold, dlView, downloadsFound, dlActive, DL_ACTION_NAMES, dlDetail, fmtSize } from './pages-logic.js';
 
 // ---- The list -------------------------------------------------------------------
 
@@ -149,10 +149,9 @@ function detail(j) {
 
 /** The line under the title counts both lists: the browser's downloads and Gamblium's downloader's. */
 function paintLine() {
-  const all = list.length + jobs.length;
-  const running = list.filter((d) => d.state === 'in_progress').length + jobs.filter((j) => ['starting', 'downloading'].includes(j.state)).length;
   // Nothing at all: the card says so once; the line under the title stays empty.
-  $('line').textContent = !all ? '' : running ? `${running} in progress, ${all} in the list.` : `${all} in the list, none in progress.`;
+  const { need, rest } = downloadsFound(list, jobs);
+  $('line').replaceChildren(...(need ? [el('b', { className: 'bad', textContent: need }), rest && ` · ${rest}`].filter(Boolean) : [rest]));
 }
 
 function renderJobs(available) {

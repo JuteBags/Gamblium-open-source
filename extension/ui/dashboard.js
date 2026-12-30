@@ -6,8 +6,9 @@
 import { $, send, el, td, pill, button, whileVisible } from './page.js';
 import { faultLine } from './fault.js';
 import {
-  fmtMb, fmtPct, fmtDelay, siteLabel, stateOf, countStates, statesLine, tabPill, sortTabs, meterPct, weightOf, freeLevel, cpuLevel, WEIGHT_MB, kindRows, reasonRows,
+  tabsFound, fmtMb, fmtPct, fmtDelay, siteLabel, stateOf, countStates, statesLine, tabPill, sortTabs, meterPct, weightOf, freeLevel, cpuLevel, WEIGHT_MB, kindRows, reasonRows,
   filterTabs, mapBlocks, groupByWindow, GROUP_COLOURS, sleepSaid,
+  countsAsTab,
 } from './pages-logic.js';
 import { splitGroupIcon, GROUP_ICONS } from '../tabstats.js';
 import { CPU_LIMIT_CHOICES, hostOf } from '../cpulimit.js';
@@ -46,6 +47,7 @@ function renderFacts(counts, stats, status) {
     : !s.enabled ? 'Automatic sleep is off'
     : status.delaySecNow < s.delaySec ? `Short on memory: hidden tabs sleep after ${fmtDelay(status.delaySecNow)}`
     : `Hidden tabs sleep after ${fmtDelay(s.delaySec)}`;
+  if (!stats.late) $('found').textContent = tabsFound(rows);
   $('line').textContent = [statesLine(counts), rule].filter(Boolean).join(' · ');
   const heavy = rows.filter((r) => r.state === 'awake' && weightOf(r.memoryMb) === 'heavy').length;
   $('fLegend').replaceChildren(
@@ -64,10 +66,11 @@ function renderFacts(counts, stats, status) {
 
 // One block per tab. Clicking a block finds that tab's row in the table.
 function renderMap() {
-  const list = mapBlocks(rows);
+  const web = rows.filter((r) => countsAsTab(r.url)); // the browser's own pages are not tabs here, as in the line above
+  const list = mapBlocks(web);
   // The count says what the strip shows: "2 of 7" when tabs without a reading are left out.
-  $('fTabs').textContent = list.length < rows.length ? `${list.length} of ${rows.length}` : String(rows.length);
-  $('fTabs').title = list.length < rows.length ? 'Tabs with no memory reading (the browser’s own pages) have no block' : '';
+  $('fTabs').textContent = list.length < web.length ? `${list.length} of ${web.length}` : String(web.length);
+  $('fTabs').title = list.length < web.length ? 'Tabs with no memory reading have no block' : '';
   const blocks = list.map((b) => {
     const r = b.row;
     const label = `${nameOf(r)}, ${r.state}${r.memoryMb === null ? '' : ', ' + fmtMb(r.memoryMb)}`;
@@ -303,19 +306,29 @@ function renderSide(stats, status) {
     $('kinds').replaceChildren(el('div', { className: 'tablewrap' }, el('table', {}, [el('thead', {}, head), el('tbody', {}, body)])));
   } else {
     $('kinds').classList.add('muted');
-    $('kinds').textContent = 'Needs the Gamblium helper.';
+    $('kinds').textContent = stats.late ? 'Reading…' : 'Needs the Gamblium helper.';
   }
   $('reasons').replaceChildren(
     ...reasonRows(status.reasons).map((r) => el('li', {}, [el('span', { textContent: r.label }), el('span', { className: 'num', textContent: String(r.count) })])),
   );
 }
 
+// The figures come from the helper, the tabs from the browser. The tabs never wait for the figures:
+// a helper that is slow to start left this page on "Reading…" with no tab in it.
+let drawn = false;
+const within = (answer, ms) => Promise.race([answer, new Promise((r) => { setTimeout(() => r({ ok: false, late: true }), ms); })]);
 async function read({ keepTable = false } = {}) {
-  const [stats, status, tabs, lim] = await Promise.all([send({ type: 'tab-stats' }), send({ type: 'status' }), chrome.tabs.query({}), send({ type: 'cpu-limit-get' })]);
+  const asked = [send({ type: 'tab-stats' }), send({ type: 'cpu-limit-get' })];
+  const first = !drawn;
+  const ms = first ? 700 : 8000;
+  const [stats, status, tabs, lim] = await Promise.all([within(asked[0], ms), send({ type: 'status' }), chrome.tabs.query({}), within(asked[1], ms)]);
+  drawn = true;
+  if (first && stats.late) Promise.all(asked).then(() => read({ keepTable: true }));
   cpu = lim?.ok ? { ok: true, limits: lim.limits || {}, capped: lim.capped || {} } : { ok: false, limits: {}, capped: {}, error: lim?.error };
   rows = stats.ok ? stats.tabs : rowsFromTabs(tabs);
-  $('helperNote').hidden = !!stats.ok;
-  if (!stats.ok) $('helperNote').textContent = `Memory and processor figures are missing. ${faultLine(stats, '')}`.trim();
+  $('helperNote').hidden = !!stats.ok || (first && !!stats.late);
+  if (stats.late) $('helperNote').textContent = 'Memory and processor figures are taking longer than usual. The tabs below are right.';
+  else if (!stats.ok) $('helperNote').textContent = `Memory and processor figures are missing. ${faultLine(stats, '')}`.trim();
   renderFacts(countStates(rows), stats, status);
   renderMap();
   // Do not pull a row out from under someone who is working in the table.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  fmtMb, fmtPct, fmtSize, fmtAgo, fmtDelay, clampInt, hostOf, countStates, countsAsTab, statesLine, stateShares, tabPill, sortTabs,
+  fmtMb, fmtPct, fmtSize, fmtAgo, fmtDelay, clampInt, hostOf, countStates, countsAsTab, statesLine, tabsFound, downloadsFound, stateShares, tabPill, sortTabs,
   meterPct, weightOf, freeLevel, cpuLevel, kindRows, siteLabel, sessionFrom, reasonRows, cleanHost, parseHosts, hostListed, toggleHost, siteScheme, flipSiteScheme, schemeHost, downloadAddress, vpnLook, checkpointName, sessionSize, savedLine,
   restoredLine, exportFileName, downloadView, anyInProgress, ruleFromFields, rulesFromRows, proxyLocked, bridgeLine,
 } from './pages-logic.js';
@@ -48,6 +48,7 @@ test('tabs are counted by state, from rows or from browser tabs', () => {
   ]);
   assert.deepEqual([mixed.total, mixed.awake, mixed.asleep], [3, 2, 1]);
   assert.ok(countsAsTab('https://x.example/') && countsAsTab('chrome://settings/') && countsAsTab(''));
+  assert.ok(!countsAsTab('chrome://newtab/#/tabs') && !countsAsTab('chrome://newtab/?x=1') && countsAsTab('chrome://newtab-takeover/'));
   assert.ok(!countsAsTab('chrome://newtab/') && !countsAsTab('chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html'));
   assert.deepEqual(c, { total: 4, awake: 1, frozen: 2, asleep: 1 });
   assert.equal(statesLine(c), '4 tabs · 1 awake · 2 frozen · 1 asleep');
@@ -57,10 +58,28 @@ test('tabs are counted by state, from rows or from browser tabs', () => {
   assert.deepEqual(stateShares({ total: 0, awake: 0, frozen: 0, asleep: 0 }), { awake: 0, frozen: 0, asleep: 0 });
 });
 
+test('Tabs and memory says what the hidden tabs hold', () => {
+  const r = (o) => ({ state: 'awake', active: false, url: 'https://a.example/', memoryMb: 100, ...o });
+  assert.equal(tabsFound([]), 'No hidden tabs.');
+  assert.equal(tabsFound([r({ active: true })]), 'No hidden tabs.');
+  assert.equal(tabsFound([r({ active: true }), r({}), r({ state: 'frozen', memoryMb: 50 }), r({ state: 'asleep', memoryMb: null })]), '2 hidden tabs hold 150 MB.');
+  assert.equal(tabsFound([r({ state: 'asleep' }), r({ state: 'asleep' })]), 'All 2 hidden tabs are asleep.');
+  assert.equal(tabsFound([r({ url: 'https://big.example/x', memoryMb: 900 }), r({})]), '2 hidden tabs hold 1000 MB, 900 MB of it in big.example.');
+  assert.equal(tabsFound([r({ memoryMb: null })]), '1 hidden tab not asleep.'); // no helper, so no figures
+  assert.equal(tabsFound([r({ url: 'chrome://newtab/' })]), 'No hidden tabs.');
+});
+
+test('Downloads says what needs you, then what runs', () => {
+  assert.deepEqual(downloadsFound([], []), { need: '', rest: '' });
+  assert.deepEqual(downloadsFound([{ state: 'complete' }], []), { need: '', rest: '1 download, none running' });
+  const jobs = [{ state: 'error', error: 'x' }, { state: 'downloading', speed: 1e6, size: 10, done: 1 }, { state: 'downloading', speed: 2e6, size: 10, done: 1 }, { state: 'paused', size: 10, done: 1 }];
+  assert.deepEqual(downloadsFound([{ state: 'in_progress', paused: true }], jobs), { need: '1 needs you', rest: `2 downloading at ${fmtSpeed(3e6)} · 2 paused` });
+});
+
 test('only a tab in use gets a coloured pill', () => {
   assert.deepEqual(tabPill({ state: 'awake', active: true }), { text: 'showing', cls: 'now' });
   assert.deepEqual(tabPill({ state: 'awake', audible: true }), { text: 'playing', cls: 'now' });
-  assert.deepEqual(tabPill({ state: 'awake' }), { text: 'awake', cls: '' });
+  assert.deepEqual(tabPill({ state: 'awake' }), { text: 'awake', cls: 'plain' });
   assert.deepEqual(tabPill({ state: 'frozen', audible: true }), { text: 'frozen', cls: 'frozen' });
   assert.deepEqual(tabPill({ state: 'asleep' }), { text: 'asleep', cls: 'asleep' });
 });

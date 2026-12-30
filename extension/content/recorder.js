@@ -16,7 +16,7 @@
     const root = bar.attachShadow({ mode: 'closed' });
     const css = new CSSStyleSheet();
     css.replaceSync(`:host { all: initial; position: fixed; z-index: 2147483647; left: 50%; bottom: 20px; transform: translateX(-50%); }
-      div { display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 16px; border-radius: 999px; background: #17181b; color: #e6e8ec; font: 500 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; white-space: nowrap; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 8px 28px rgb(0 0 0 / 0.35); }
+      div { display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 16px; border-radius: 999px; background: #222C40; color: #e6e8ec; font: 500 13px/1 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; white-space: nowrap; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 8px 28px rgb(0 0 0 / 0.35); }
       i { width: 9px; height: 9px; border-radius: 50%; background: #e5484d; }
       span { color: #a3a7b0; font-variant-numeric: tabular-nums; }
       button { height: 30px; padding: 0 16px; border: 0; border-radius: 999px; background: #e6e8ec; color: #121316; font: inherit; font-weight: 600; cursor: pointer; }
