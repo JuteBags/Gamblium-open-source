@@ -1,82 +1,207 @@
 // The vertical film: fast, on the beat, planned in bars. Its own film, not a cut of the wide one. 1080x1920 (?fmt=v).
-// ROUGH: only bars 13 to 22 of 35 exist, the freeze through to the figures. Tempo and first bar are set here and nowhere else.
-// Every time is worked out from its bar number, so nothing drifts from the music.
+// 35 bars at 140 BPM, 60 s. The tempo is set here and nowhere else; every time is worked out from its bar number.
+// Phone apps draw their buttons over the film: below y = 850 no words or buttons past x = 920, nothing to read below 1500.
 import * as K from './kit.js';
-const { W, H, X, COL, rr, font, mix, alpha, stage, N, COLS, USED, used, CLICK, wall, clamp, lerp, seg, ss, eio, eo, ei, back, hash } = K;
-const BPM = 140, BEAT = 60 / BPM, BAR = 4 * BEAT, FIRST = 13, CX = W / 2;
+const { W, H, X, COL, rr, font, mix, alpha, stage, N, COLS, USED, used, CLICK, wall, cursor, logo, clamp, lerp, seg, ss, eio, eo, ei, back, hash } = K;
+const BPM = 140, BEAT = 60 / BPM, BAR = 4 * BEAT, FPS = 30, CX = W / 2;
 // The measured test (docs/features-diff.md). Brave's tab states were not recorded: nothing here says anything about them.
-const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, big: [['Same 45 tabs.', '6 in use.', '8 minutes.'], ['16 GB laptop,', 'memory nearly full.'], ['Both as installed.', 'Median of 3 runs.']], small: ['Same 45 tabs. 6 in use. 8 minutes.', '16 GB laptop, memory nearly full.', 'Both as installed. Median of 3 runs.'], asleep: ['28 of Gamblium\'s tabs were asleep.', 'They reload when opened.'] };
+const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs. 6 in use. 8 minutes.', '16 GB laptop, 5 to 6 GB free at the start.', 'Both as installed. Median of 3 runs.'], asleep: ['28 of Gamblium\'s tabs were asleep.', 'They reload when opened.'] };
+
+/* ---------- words ---------- */
 let texts = [];
-const say = (id, s, x, y, px, col, o = {}) => { font(px, o.wt || 700, o.fam); X.textAlign = o.align || 'center'; X.textBaseline = 'middle'; X.fillStyle = col; X.fillText(s, x, y); const w = X.measureText(s).width, x0 = o.align === 'left' ? x : o.align === 'right' ? x - w : x - w / 2; if (id) { const m = X.getTransform(), at = (p, q) => [m.a * p + m.e, m.d * q + m.f], [a, b] = at(x0, y - px / 2), [c, d] = at(x0 + w, y + px / 2); texts.push({ id, text: s, pass: o.pass, x0: a, x1: c, y0: b, y1: d }); } return w; };
+const say = (id, s, x, y, px, col, o = {}) => { font(px, o.wt || 700, o.fam); X.textAlign = o.align || 'center'; X.textBaseline = 'middle'; X.fillStyle = col; X.fillText(s, x, y); const w = X.measureText(s).width, x0 = o.align === 'left' ? x : x - w / 2; if (id) { const m = X.getTransform(), at = (p, q) => [m.a * p + m.e, m.d * q + m.f], [a, b] = at(x0, y - px / 2), [c, d] = at(x0 + w, y + px / 2); texts.push({ id, text: s, pass: o.pass, x0: a, x1: c, y0: b, y1: d }); } return w; };
+const fit = (s, px, w, wt = 700, fam) => { font(px, wt, fam); return Math.min(px, px * w / X.measureText(s).width); };
 // Ripple: words arrive letter by letter, each a little after the last. Never used on figures or on the interface.
-function ripple(id, s, y, px, col, u) { font(px, 700); const w = X.measureText(s).width; let x = CX - w / 2; X.textAlign = 'left'; X.textBaseline = 'middle'; [...s].forEach((c, i) => { const q = seg(u, i * .008, i * .008 + .15), cw = X.measureText(c).width; if (q > 0) { X.save(); X.fillStyle = col; X.translate(x + cw / 2, y + (1 - eo(q)) * px * .5); const z = lerp(1.35, 1, eo(q)); X.scale(z, z); X.globalAlpha *= eo(q); X.fillText(c, -cw / 2, 0); X.restore(); } x += cw; }); if (u > 0) texts.push({ id, text: s, x0: CX - w / 2, x1: CX + w / 2, y0: y - px / 2, y1: y + px / 2 }); }
+function ripple(id, s, y, px, col, u, pass) { font(px, 700); const w = X.measureText(s).width; let x = CX - w / 2; X.textAlign = 'left'; X.textBaseline = 'middle'; [...s].forEach((c, i) => { const q = seg(u, i * .008, i * .008 + .15), cw = X.measureText(c).width; if (q > 0) { X.save(); X.fillStyle = col; X.translate(x + cw / 2, y + (1 - eo(q)) * px * .5); const z = lerp(1.35, 1, eo(q)); X.scale(z, z); X.globalAlpha *= eo(q); X.fillText(c, -cw / 2, 0); X.restore(); } x += cw; }); if (u > 0) texts.push({ id, text: s, pass, x0: CX - w / 2, x1: CX + w / 2, y0: y - px / 2, y1: y + px / 2 }); }
+const title = (s, light, px = 104) => say('name', s, CX, 290, fit(s, px, 960), light ? COL.ink : COL.white);
+const under = (id, s) => say(id, s, CX, 402, 60, '#3F5A85', { wt: 600 });
+const note = (s, light) => say('note', s, 70, 1482, 32, light ? '#6A707C' : '#9DA1AA', { wt: 500, fam: 'Inter', pass: true, align: 'left' });
 const hit = (u, t, amt) => (u < t ? 0 : amt * Math.exp(-(u - t) * 14));
+const grow = (cx, cy, z, f) => { X.save(); X.translate(cx, cy); X.scale(z, z); X.translate(-cx, -cy); f(); X.restore(); };
+
+/* ---------- real pages ---------- */
+const IMG = {}, load = (k, f) => new Promise((r, j) => { const i = new Image(); i.onload = () => { IMG[k] = i; r(); }; i.onerror = () => j(new Error('missing ' + f)); i.src = 'shots/' + f; });
+const FILES = [['light', 'lockup-light.svg'], ['dark', 'lockup-dark.svg'], ['qr', 'qr.png'], ['save', 'tour/save.png'], ['ask', 'tour/ask-login.png'], ['song0', 'lyrics/1.png'], ['song1', 'lyrics/5.png'], ['song2', 'lyrics/9.png'],
+  ...['video-v', 'video-menu-v', 'video', 'pdf-edited-v', 'pdf-sign-v', 'pdf-signed-v', ...[0, 1, 2, 3, 4, 5, 6].map((n) => `pdf-type-${n}-v`), ...[1, 2, 3, 4, 5, 6, 8].map((n) => `macro-${n}-v`), 'downloads', 'file', 'commandbar', 'security', 't-look', 't-organize', 't-lock', 't-shortcuts', 'x-schedule', 'newtab-light', 't-scratch', 'x-compress', 'inbox-asha'].map((k) => [k, `tour/${k}.png`]),
+  ...[100, 120, 140, 160, 180].map((n) => ['xv' + n, `tour/x-vol-${n}.png`])];
+const SPOT = await (await fetch('shots/tour/spots.json')).json(), spot = (n, fx = .5, fy = .5) => [SPOT[n].x + SPOT[n].w * fx, SPOT[n].y + SPOT[n].h * fy];
+const PIC = { x: 60, y: 480, w: 960, h: 960, r: 34 };
+const lerpR = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), w: lerp(a.w, b.w, t), h: lerp(a.h, b.h, t), r: lerp(a.r, b.r, t) });
+const lerpV = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: Math.exp(lerp(Math.log(a.z), Math.log(b.z), t)) });
+// view {x, y: the centre, in page pixels; z: screen pixels per page pixel}. Never shows past the page's edge.
+function frame(img, r, v, dpr = 2) { const pw = img.width / dpr, ph = img.height / dpr, z = Math.max(v.z, r.w / pw, r.h / ph), vw = r.w / z, vh = r.h / z, sx = clamp(v.x - vw / 2, 0, pw - vw), sy = clamp(v.y - vh / 2, 0, ph - vh); return { sx, sy, vw, vh, z, at: (p) => [r.x + (p[0] - sx) * z, r.y + (p[1] - sy) * z] }; }
+const card = (x, y, w, h, r, fill, shadow = 'rgba(30,36,50,.26)') => { X.save(); X.shadowColor = shadow; X.shadowBlur = 50; X.shadowOffsetY = 18; X.fillStyle = fill; rr(x, y, w, h, r); X.fill(); X.restore(); };
+function page(img, r, v, dpr = 2) { const f = frame(img, r, v, dpr); card(r.x, r.y, r.w, r.h, r.r, '#fff'); X.save(); rr(r.x, r.y, r.w, r.h, r.r); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(img, f.sx * dpr, f.sy * dpr, f.vw * dpr, f.vh * dpr, r.x, r.y, r.w, r.h); X.restore(); X.strokeStyle = 'rgba(18,19,22,.14)'; X.lineWidth = 1.5; rr(r.x, r.y, r.w, r.h, r.r); X.stroke(); return f; }
+// The pointer: [when it arrives, where, does it click]. It takes 7 frames to get anywhere.
+function pointer(u, keys) {
+  let k = 0; while (k + 1 < keys.length && keys[k + 1][0] - .24 <= u) k++;
+  const at = (q) => (typeof q[1] === 'function' ? q[1](u) : q[1]), to = at(keys[k]); if (!to) return;
+  const from = (k && at(keys[k - 1])) || to, e = k ? eio(seg(u, keys[k][0] - .24, keys[k][0])) : 1, last = keys.filter((q) => q[2] && q[0] <= u).pop();
+  cursor(lerp(from[0], to[0], e), lerp(from[1], to[1], e), last ? seg(u, last[0], last[0] + .2) % 1 : 0);
+}
+const tick = (x, y, r) => { X.save(); X.fillStyle = '#3C8A5B'; X.beginPath(); X.arc(x, y, r, 0, 7); X.fill(); X.strokeStyle = '#fff'; X.lineWidth = r * .21; X.lineCap = 'round'; X.lineJoin = 'round'; X.beginPath(); X.moveTo(x - r * .42, y); X.lineTo(x - r * .1, y + r * .35); X.lineTo(x + r * .47, y - r * .35); X.stroke(); X.restore(); };
+
+/* ---------- the opening: 45 tabs, and the one from March ---------- */
+const opening = (u, lit) => wall({ x: CX, y: H / 2, z: 1 }, (i) => { const row = Math.floor(i / COLS), t = row < 3 ? -1 : Math.floor((row - 1) / 2) * BEAT, n = USED.indexOf(i), on = lit >= 0 && n >= 0 && lit >= n * .07; return u < t ? null : { white: on, clock: 3 + u, s: back(seg(u, t, t + .16), 1.2) * (on ? 1 + .14 * Math.sin(Math.PI * seg(lit, n * .07, n * .07 + .18)) : 1) }; });
+const JUNK = { x: 230, y: 660, w: 600, h: 640 };
+function dusty(u, fat) { // an old tab, eating memory: a cartoon, nobody's real page
+  const { x, y, w, h } = JUNK, cx = x + w / 2, b = 20 + fat * 30, chew = Math.exp(-((u % BEAT) * 9)), ink = '#2A2620';
+  X.save(); X.translate(cx, y + h); X.scale(1 + .03 * chew, 1 - .03 * chew); X.translate(-cx, -y - h);
+  X.save(); X.shadowColor = 'rgba(0,0,0,.6)'; X.shadowBlur = 60; X.shadowOffsetY = 26; X.fillStyle = '#D8CDB8'; X.beginPath(); X.moveTo(x + 30, y); X.lineTo(x + 300, y); X.lineTo(x + 320, y + 70); X.lineTo(x + w - 20, y + 70); X.bezierCurveTo(x + w + b, y + h * .35, x + w + b * 1.4, y + h * .8, x + w - 40, y + h); X.lineTo(x + 40, y + h); X.bezierCurveTo(x - b * 1.4, y + h * .8, x - b, y + h * .35, x + 10, y + 70); X.closePath(); X.fill(); X.restore();
+  X.fillStyle = '#A8997D'; for (const [a, c, d] of [[110, 28, 150], [80, 112, 300]]) { rr(x + a, y + c, d, 18, 9); X.fill(); }
+  for (const e of [-1, 1]) { X.fillStyle = ink; X.beginPath(); X.ellipse(cx + e * 92, y + 262, 24, 30, 0, 0, 7); X.fill(); X.strokeStyle = ink; X.lineWidth = 9; X.beginPath(); X.moveTo(cx + e * 60, y + 212); X.lineTo(cx + e * 126, y + 200); X.stroke(); X.fillStyle = '#B9AB8E'; X.beginPath(); X.ellipse(cx + e * 170, y + 344, 38, 24, 0, 0, 7); X.fill(); }
+  X.fillStyle = ink; X.beginPath(); X.ellipse(cx, y + 372, 58, 14 + 34 * (1 - chew), 0, 0, 7); X.fill();
+  X.strokeStyle = 'rgba(90,80,62,.55)'; X.lineWidth = 3; for (let i = 0; i < 4; i++) { const a = .1 + i * .42; X.beginPath(); X.moveTo(x + w - 24, y + 74); X.lineTo(x + w - 24 - Math.cos(a) * 170, y + 74 + Math.sin(a) * 170); X.stroke(); } for (const q of [60, 105, 150]) { X.beginPath(); X.arc(x + w - 24, y + 74, q, 1.7, 3.05); X.stroke(); }
+  X.restore(); X.fillStyle = 'rgba(226,217,198,.5)'; for (let i = 0; i < 26; i++) { X.beginPath(); X.arc(150 + 780 * hash(i), 620 + ((hash(i + 9) * 800 + u * (14 + 22 * hash(i + 4))) % 800), 2 + 4 * hash(i + 2), 0, 7); X.fill(); }
+}
+const chip = (x, y, z, a) => { X.save(); X.translate(x, y); X.rotate(a); X.scale(z, z); X.fillStyle = '#2F6B4C'; rr(-105, -42, 210, 84, 12); X.fill(); X.fillStyle = '#D6B45A'; for (let i = 0; i < 9; i++) X.fillRect(-92 + i * 21, 42, 12, 14); X.fillStyle = '#17191D'; for (const q of [-78, 38]) { rr(q, -26, 40, 46, 5); X.fill(); } say(null, 'RAM', 0, -2, 34, '#fff'); X.restore(); };
 
 /* ---------- the freeze ---------- */
 const frostAt = (i) => (i === CLICK ? .02 : BEAT * 2 + Math.floor(i / COLS) * BEAT / 2 + hash(i) * .1);           // the recipe tab, then a row every half beat
 const napping = [...Array(N).keys()].filter((i) => !used.has(i) && i !== CLICK).sort((a, b) => hash(a + 5) - hash(b + 5)).slice(0, 28), sleepAt = {};
 napping.forEach((i, n) => { sleepAt[i] = n < 20 ? 2 * BAR + Math.floor(n / 5) * BEAT + (n % 5) * .03 : 3 * BAR + Math.floor((n - 20) / 2) * BEAT + (n % 2) * .05; });   // five a beat, the last ones behind the question
 const wallAt = (u, z = 1) => wall({ x: CX, y: H / 2, z }, (i) => { const f = used.has(i) ? 0 : ss(seg(u, frostAt(i), frostAt(i) + .12)), big = i === CLICK ? .5 * (1 - eio(seg(u, BEAT, 2 * BEAT))) : 0; return { white: used.has(i), clock: f > .2 ? 6 + frostAt(i) : 6 + u, frost: f, sleep: sleepAt[i] !== undefined ? ss(seg(u, sleepAt[i], sleepAt[i] + .14)) : 0, s: 1 + big - .1 * Math.sin(Math.PI * seg(u, frostAt(i), frostAt(i) + .18)) * !used.has(i) }; });
+const slow = (u) => 1 + .03 * seg(u, 0, 4 * BAR);
 
-/* ---------- the test ---------- */
-const STACK = (i) => 384 + i * 58, stack = (n, light) => { for (let i = 0; i < n; i++) say('small' + i, TEST.small[i], CX, STACK(i), 42, light ? '#3A3F4A' : i ? '#AEB4C0' : COL.white, { wt: 600, fam: 'Inter' }); };
-const fit = (s, px, w) => { font(px, 700); return Math.min(px, px * w / X.measureText(s).width); };
-function bigWords(n, q) { // each line lands on its own beat, holds, then the three shrink into the small stack
-  const L = TEST.big[n], gap = L.length === 3 ? 128 : 138, o = ei(seg(q, BAR - .14, BAR));
-  X.save(); X.translate(CX, lerp(660, STACK(n), o)); X.scale(lerp(1, .3, o), lerp(1, .3, o)); X.translate(-CX, 0); L.forEach((s, i) => { const t = i * BEAT; if (q < t) return; const z = lerp(1.18, 1, eo(seg(q, t, t + .12))), y = (i - (L.length - 1) / 2) * gap; X.save(); X.translate(CX, y); X.scale(z, z); X.translate(-CX, -y); say(`big${n}${i}`, s, CX, y, fit(s, 122, 940), COL.white, { pass: true }); X.restore(); }); X.restore();
+/* ---------- the test and its figures ---------- */
+const conditions = (n, light) => { for (let i = 0; i < n; i++) say('cond' + i, TEST.lines[i], CX, 390 + i * 64, fit(TEST.lines[i], 48, 930, 600, 'Inter'), light ? '#3A3F4A' : i ? '#C3C8D2' : COL.white, { wt: 600, fam: 'Inter' }); };
+const BX = 90, BW = 820, BH = 66, rowY = (n) => 880 + n * 400;
+const asleepLine = (light) => TEST.asleep.forEach((s, i) => say('asleep' + i, s, BX, 1428 + i * 54, 42, light ? '#3A3F4A' : '#C3C8D2', { wt: 600, fam: 'Inter', align: 'left' }));
+const B = 84, G = 16, BC = 9, GRIDW = BC * B + (BC - 1) * G, LIT = [4, 11, 18, 25, 33, 41];                   // 45 blocks, 9 x 5; which six are lit is drawn
+function blocks(x, y, k, shown, lit) { for (let i = 0; i < N; i++) { const a = shown(i); if (a <= 0) continue; const s = lerp(1.5, 1, eo(a)), on = LIT.includes(i) && lit > 0; X.save(); X.globalAlpha *= Math.min(1, a * 3); X.translate(x + (i % BC) * (B + G) * k + B * k / 2, y + Math.floor(i / BC) * (B + G) * k + B * k / 2); X.scale(k * s * (on ? 1 + .14 * Math.sin(Math.PI * seg(lit, 0, .25)) : 1), k * s); X.fillStyle = on ? COL.white : '#4A4E58'; rr(-B / 2, -B / 2, B, B, 16); X.fill(); X.restore(); } }
+function laptop(cx, y, w, ram, shown, lit) { // a plain laptop: the blocks on its screen, and a gauge with no figure on it
+  const h = w * .66, x = cx - w / 2, k = (w - w * .14) / GRIDW; X.fillStyle = '#101114'; rr(x, y, w, h, w * .035); X.fill(); X.strokeStyle = '#8B909A'; X.lineWidth = w * .008; X.stroke(); X.fillStyle = '#8B909A'; rr(x - w * .07, y + h + w * .012, w * 1.14, w * .035, w * .0175); X.fill();
+  blocks(x + w * .07, y + w * .06, k, shown, lit); const gx = x + w * .2, gy = y + h - w * .115, gw = w * .73, gh = w * .055; say(null, 'RAM', x + w * .07, gy + gh / 2, w * .052, COL.white, { align: 'left' }); X.fillStyle = '#26292E'; rr(gx, gy, gw, gh, gh / 2); X.fill(); if (ram > 0) { X.fillStyle = COL.ember; rr(gx, gy, Math.max(gh, gw * ram), gh, gh / 2); X.fill(); }
 }
-const B = 84, G = 16, BC = 9, GRIDW = BC * B + (BC - 1) * G;                    // 45 blocks, 9 x 5
-const LIT = [4, 11, 18, 25, 33, 41];
-function blocks(x, y, k, shown, lit) { for (let i = 0; i < N; i++) { const a = shown(i); if (a <= 0) continue; const s = lerp(1.5, 1, eo(a)), bx = x + (i % BC) * (B + G) * k + B * k / 2, by = y + Math.floor(i / BC) * (B + G) * k + B * k / 2, n = LIT.indexOf(i), on = n >= 0 && lit > 0; X.save(); X.globalAlpha *= Math.min(1, a * 3); X.translate(bx, by); X.scale(k * s * (on ? 1 + .14 * Math.sin(Math.PI * seg(lit, 0, .25)) : 1), k * s); X.fillStyle = on ? COL.white : '#4A4E58'; rr(-B / 2, -B / 2, B, B, 16); X.fill(); X.restore(); } }
-function laptop(cx, y, w, ram, lineA = 1) { // a plain laptop: the blocks in its screen, and a gauge with no figure on it
-  const h = w * .66, x = cx - w / 2, k = (w - w * .14) / GRIDW; X.save(); X.fillStyle = '#101114'; rr(x, y, w, h, w * .035); X.fill(); X.strokeStyle = '#8B909A'; X.lineWidth = Math.max(4, w * .008); X.stroke(); X.fillStyle = '#8B909A'; rr(x - w * .07, y + h + w * .012, w * 1.14, w * .035, w * .0175); X.fill(); X.restore();
-  blocks(x + w * .07, y + w * .06, k, () => 1, 9); const gx = x + w * .2, gy = y + h - w * .115, gw = w * .73, gh = w * .055;
-  alpha(lineA, () => { say(null, 'RAM', x + w * .07, gy + gh / 2, w * .052, COL.white, { align: 'left', wt: 700 }); X.fillStyle = '#26292E'; rr(gx, gy, gw, gh, gh / 2); X.fill(); X.fillStyle = mix(COL.ember, COL.red, ram); rr(gx, gy, Math.max(gh, gw * ram), gh, gh / 2); X.fill(); });
-}
-const beats = (q, v, d = .14) => { let r = v[0]; for (let i = 1; i < v.length; i++) r = lerp(r, v[i], eo(seg(q, (i - 1) * BEAT, (i - 1) * BEAT + d))); return r; };   // steps from v[n] to v[n+1] on beat n
+const names = (light) => TEST.gb.forEach(([who], n) => say('who' + n, who, BX, rowY(n) - 236, 60, light ? COL.ink : COL.white, { align: 'left', wt: 600, pass: true }));
+const track = (n, inset, fill, line) => { rr(BX + inset, rowY(n) + inset * .25, BW - 2 * inset, BH - inset * .5, BH / 2); X.fillStyle = fill; X.fill(); if (line) { X.strokeStyle = line; X.lineWidth = 4; X.stroke(); } };
+const BREATH = [33.11 - 19 * BAR, 33.26 - 19 * BAR], EXTRA = [34.97, 35.44, 35.87, 36.26].map((t) => t - 20 * BAR);   // the music's breath, and its hits that fall between the beats
 
-/* ---------- the figures ---------- */
-const BX = 90, BW = 900, TH = 66, rowY = (n) => 930 + n * 410;
-const names = (light) => TEST.gb.forEach(([who], n) => say('who' + n, who, BX, rowY(n) - 96, 62, light ? COL.ink : COL.white, { align: 'left', wt: 600, pass: true }));
-const track = (n, inset, fill, line) => { const y = rowY(n); X.fillStyle = fill; rr(BX + inset, y + inset * .25, BW - 2 * inset, TH - inset * .5, TH / 2); X.fill(); if (line) { X.strokeStyle = line; X.lineWidth = 4; X.stroke(); } };
-const BREATH = [33.11 - 19 * BAR, 33.26 - 19 * BAR], EXTRA = [34.97, 35.44, 35.87, 36.26].map((t) => t - 20 * BAR);   // hits in the track that fall between the beats
+/* ---------- where things happen in the features ---------- */
+const VA = { x: 300, y: 380, z: 1.68 }, VB = { x: 390, y: 420, z: 2.1 }, RC = [311, 278], videoV = (u) => lerpV(VA, VB, eio(seg(u, BEAT, BEAT + .24))), onVideo = (p) => (u) => frame(IMG['video-v'], PIC, videoV(u)).at(p);
+const SH = { x: 70, y: 590, k: 1.86 }, onSheet = (p) => [SH.x + p[0] * SH.k, SH.y + p[1] * SH.k];
+// The sign in the sample video, in the video's pixels: its words are read off the frame.
+const SIGN = [['Ferry times', 385, 104, 500], ['First boat 06:40', 562, 68, 740], ['Every hour until 18:40', 666, 68, 740], ['Last boat 19:15', 770, 68, 740]], READ = (i) => (2.5 + i * .5) * BEAT;
+const volAt = (u) => 100 + 80 * eio(seg(u, BEAT, 5 * BEAT)), VR = { x: 60, y: 430, w: 960, h: 170, r: 30 }, VV = { x: 190, y: 29.5, z: 2.53 };
+const PV = { x: 310, y: 222, z: 2.5 }, SIGNV = { x: 300, y: 500, z: 1.72 }, DONEV = { x: 270, y: 555, z: 2.3 };
+const MV = { x: 300, y: 260, z: 1.68 }, MST = ['m-q', 'm-go', 'm-link', 'm-add'], MT = [.5, 1.5, 2.5, 3.25].map((n) => n * BEAT), ROWV = { x: 236, y: 856, z: 2.3 }, MPLAY = 5 * BEAT, RT = [6, 6.5, 7, 7.5].map((n) => n * BEAT), MDONE = 8 * BEAT;
+const ASKR = { x: 60, y: 500, w: 960, h: 720, r: 40 }, askV = (u) => lerpV({ x: 280, y: 210, z: 1.71 }, { x: 265, y: 215, z: 1.85 }, eio(seg(u, 3 * BEAT, 3 * BEAT + .3)));
+const GRID = [['downloads', 'Torrents', 395, 590, 1.3], ['file', 'Big downloads', 560, 220, .8], ['commandbar', 'Command bar', 160, 85, 1.1], ['security', 'Security check-up', 420, 95, .85], ['t-look', 'Four themes', 735, 432, .8], ['t-organize', 'PDF merge', 180, 160, .85], ['t-lock', 'PDF lock', 640, 372, .75], ['t-shortcuts', 'Shortcuts', 838, 312, 1.7], ['x-schedule', 'Scheduled macros', 412, 446, 1.2], ['newtab-light', 'New Tab cards', 480, 200, .62], ['t-scratch', 'Scratchpad', 200, 110, .8], ['x-compress', 'PDF compress', 66, 640, 2.2]];
+const URL_ = 'github.com/JuteBags/Gamblium-open-source';
 
+/* ---------- the shots: name, bars, picture ---------- */
 const SHOTS = [
-  ['frost', 3, (u) => { stage(false); wallAt(u, 1 + .03 * seg(u, 0, 4 * BAR)); ripple('name', 'Tab pausing', 300, 136, COL.white, u);
-    if (u > BEAT * 2) ripple('line', 'Unused tabs pause, then sleep', 414, 64, '#C9D3E6', u - BEAT * 2); if (u > BAR) say('note', 'Sleeping tabs reload', CX, 482, 38, '#AEB4C0', { wt: 500, fam: 'Inter' }); }],
-  ['question', 1, (u) => { stage(false); wallAt(3 * BAR + u, 1 + .03 * seg(3 * BAR + u, 0, 4 * BAR)); X.fillStyle = `rgba(3,3,4,${.74 * eo(seg(u, 0, .12))})`; X.fillRect(0, 0, W, H); ripple('q1', 'Does it', 710, 180, COL.white, u + .08); ripple('q2', 'save RAM?', 905, 180, COL.white, u + .04); if (u > BEAT * 2) ripple('q3', 'We measured.', 1130, 124, '#8FA3C4', u - BEAT * 2 + .02); }],
-  ['test', 3, (u) => { // one picture that keeps changing, one line of the conditions a bar
-    stage(false); const n = Math.min(2, Math.floor(u / BAR)), q = u - n * BAR; stack(n);
-    if (n === 0) blocks((W - GRIDW) / 2, 900, 1, (i) => seg(q, Math.min(2, Math.floor(i / 15)) * BEAT + (i % 15) * .008, Math.min(2, Math.floor(i / 15)) * BEAT + (i % 15) * .008 + .12), q - 3 * BEAT);
-    if (n === 1) { const s = eio(seg(q, 0, .3)), w = lerp(1180, 820, s); alpha(s, () => laptop(CX, 900, w, beats(q, [.1, .3, .55, .78, .93]))); if (s < 1) alpha(1 - s, () => blocks((W - GRIDW * lerp(1, .8, s)) / 2, lerp(900, 950, s), lerp(1, .8, s), () => 1, 9)); }
-    if (n === 2) { const s = eio(seg(q, 0, .28)), w = lerp(820, 430, s); if (s < 1) alpha(1 - s, () => laptop(CX, 900, w, .93)); alpha(Math.min(1, s * 2), () => [-1, 1].forEach((d) => laptop(CX + d * 245 * s, lerp(900, 960, s), w, .93)));
-      for (let i = 0; i < 3; i++) { const t = (i + 1) * BEAT; if (q < t) continue; const mid = i === 1, last = q >= 3 * BEAT, z = lerp(1.6, 1, eo(seg(q, t, t + .12))) * (mid && last ? 1.12 : 1); X.fillStyle = mid && last ? COL.white : last ? '#4A4E58' : '#8B909A'; X.beginPath(); X.arc(CX + (i - 1) * 96, 1410, 26 * z, 0, 7); X.fill(); } }
-    bigWords(n, q);
+  ['hook', 1, (u) => { stage(false); say('h1', '45 tabs open.', CX, 330, 150, COL.white); opening(u, -1); }],
+  ['six', 1, (u) => { stage(false); say('h2', 'You use 6.', CX, 330, 170, COL.white); opening(9, u); }],
+  ['roast', 2, (u) => { stage(false); const n = Math.min(7, Math.floor(u / BEAT)), q = u - n * BEAT, f = seg(q, .16, BEAT); grow(CX, 1000, lerp(.24, 1, eo(seg(u, 0, .3))), () => dusty(u, n + eo(seg(q, 0, .12))));
+    if (u > .3 && f > 0 && f < 1) chip(lerp(n % 2 ? 1180 : -100, CX, eio(f)), lerp(820, JUNK.y + 372, eio(f)), lerp(1, .3, f * f), (n % 2 ? -1 : 1) * f * 1.6);
+    if (u < BAR) { ripple('r1', 'That recipe?', 300, 136, COL.white, u + .05); if (u > BEAT) ripple('r2', 'From March.', 440, 110, '#E9C98F', u - BEAT); } else { ripple('r3', 'It\'s still here', 300, 136, COL.white, u - BAR + .02); ripple('r4', 'for the RAM.', 440, 136, COL.white, u - BAR); } note('A cartoon', false); }],
+  ['mark', 1, (u) => { stage(true); grow(CX, 860, lerp(.8, 1, back(seg(u, 0, .2), 1.3)) * (1 + .02 * seg(u, 0, BAR)), () => logo(IMG.light, CX, 860, 860)); if (u > BEAT / 2) ripple('m1', 'A Windows browser', 1060, 84, COL.ink, u - BEAT / 2); }],
+  ['video', 2, (u) => { // right-click a video, keep it
+    stage(true); const t1 = BEAT + .06, t2 = 3 * BEAT + .06, t3 = 5 * BEAT + .06; page(IMG[u >= t1 && u < t2 ? 'video-menu-v' : 'video-v'], PIC, videoV(u)); title('Built-in video downloader', true); note('Sample page', true);
+    if (u >= t2 && u < t3) { X.save(); rr(PIC.x, PIC.y, PIC.w, PIC.h, PIC.r); X.clip(); X.fillStyle = 'rgba(20,24,30,.45)'; X.fillRect(0, 0, W, H); X.restore(); grow(CX, 940, lerp(.8, 1, back(seg(u, t2, t2 + .14), 1.2)), () => { const w = 460 * SH.k, h = 384 * SH.k; card(SH.x, SH.y, w, h, 30, '#fff'); X.save(); rr(SH.x, SH.y, w, h, 30); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG.save, 0, 0, 920, 768, SH.x, SH.y, w, h); X.restore(); }); }
+    if (u >= t3) grow(CX, 940, back(seg(u, t3, t3 + .18), 1.4), () => { card(110, 850, 800, 180, 44, COL.ink, 'rgba(0,0,0,.5)'); tick(202, 940, 46); say(null, 'Lecture 4.mp4', 276, 912, 58, '#fff', { align: 'left' }); say(null, 'Saved to Downloads', 276, 974, 42, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); });
+    pointer(u, [[0, onVideo([330, 330])], [BEAT, onVideo(RC), 1], [3 * BEAT, onVideo([400, 435]), 1], [5 * BEAT, onSheet([413, 352]), 1], [6 * BEAT, null]]);
+  }],
+  ['words', 2, (u) => { // the same frame: its words, as text
+    stage(true); const t1 = BEAT * .5 + .06, t2 = 2 * BEAT + .06, sc = 572 / 2560, f = page(IMG[u >= t1 && u < t2 ? 'video-menu-v' : 'video-v'], PIC, lerpV(VB, { x: 208, y: 420, z: 2.55 }, eio(seg(u, t2, t2 + .24)))); title('Copy text from video', true); note('Sample page. Words drawn over the real frame', true);
+    if (u >= t2) { grow(CX, 1215, back(seg(u, t2, t2 + .16), 1.2), () => card(100, 1015, 800, 395, 34, '#fff', 'rgba(0,0,0,.4)')); SIGN.forEach(([s, y, h, w], i) => { const k = eo(seg(u, READ(i), READ(i) + .14)); if (!k) return; const p = f.at([14 + 372 * sc, 218 + (y + h * .1) * sc]); X.fillStyle = 'rgba(143,163,196,.6)'; rr(p[0], p[1], w * sc * f.z * k, h * 1.25 * sc * f.z, 8); X.fill(); X.save(); X.globalAlpha *= k; say(null, s, 150, 1082 + i * 86 + (i ? 10 : 0), i ? 54 : 68, COL.ink, { align: 'left', wt: i ? 500 : 700, fam: i ? 'Inter' : 'InterTight' }); X.restore(); }); }
+    const g = (p) => () => frame(IMG['video-v'], PIC, VB).at(p); pointer(u, [[0, g([330, 330])], [.5 * BEAT, g(RC), 1], [2 * BEAT, g([410, 467]), 1], [2.7 * BEAT, null]]);
+  }],
+  ['volume', 2, (u) => { // two tabs play; one goes past 100 %, the other stays
+    stage(true); title('Volume per tab', true, 124); note('Illustration. The slider is the real one', true); const vol = volAt(u);
+    [['Lecture 4', vol], ['Night radio', 100]].forEach(([s, v0], n) => { const y = 650 + n * 400, loud = v0 > 105; card(60, y, 960, 370, 34, '#fff'); if (n) { X.fillStyle = '#4B3A6B'; rr(100, y + 40, 176, 99, 14); X.fill(); X.strokeStyle = '#fff'; X.lineWidth = 8; for (const q of [16, 32]) { X.beginPath(); X.arc(188, y + 89, q, 0, 7); X.stroke(); } } else { const p = SPOT.video; X.save(); rr(100, y + 40, 176, 99, 14); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG.video, p.x * 2, p.y * 2, p.w * 2, p.h * 2, 100, y + 40, 176, 99); X.restore(); }
+      say(null, s, 310, y + 90, 62, COL.ink, { align: 'left' }); say(null, Math.round(v0 / 20) * 20 + '%', 690, y + 90, 62, n ? '#555B66' : loud ? '#A87510' : COL.ink, { align: 'left', fam: 'Inter' });
+      for (let i = 0; i < 24; i++) { const h = v0 * (.35 + .65 * Math.abs(Math.sin(u * (6 + 3 * hash(i + n * 40)) + i * 1.3))); X.fillStyle = n ? '#8FA3C4' : loud ? '#D09A22' : COL.deep; rr(100 + i * 34, y + 345 - h, 23, h, 10); X.fill(); } });
+    const f = page(IMG['xv' + (100 + 20 * Math.round((vol - 100) / 20))], VR, VV, 5); pointer(u, [[.1, (w) => { const x = volAt(w); return f.at([72 + (x > 105 ? 157 : 204) * x / 300, 30]); }, 1]]);
+  }],
+  ['lyrics', 3, (u) => { // a new line and a new look a bar, moving with the beat
+    stage(true); page(IMG['inbox-asha'], PIC, { x: 300, y: 330, z: 1.75 }); title('Floating lyrics', true, 124); note('Illustration. An invented song', true);
+    const n = Math.min(2, Math.floor(u / BAR)), q = u - n * BAR, im = IMG['song' + n], sw = [1240, 1240, 1340][n], w = 860, h = w * im.height / sw, x = CX - 40 - w / 2, y = 1100 - h / 2; grow(CX - 40, 1100, (1 + .03 * Math.exp(-((u % BEAT) * 10))) * lerp(.86, 1, back(seg(q, 0, .14), 1.4)), () => { card(x, y, w, h, 40, '#2A2C31', 'rgba(0,0,0,.5)'); X.save(); rr(x, y, w, h, 40); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(im, (im.width - sw) / 2, 0, sw, im.height, x, y, w, h); X.restore(); });
+  }],
+  ['frost', 3, (u) => { stage(false); wallAt(u, slow(u)); ripple('name', 'Tab pausing', 290, 136, COL.white, u);
+    if (u > BEAT * 2) ripple('line', 'Unused tabs pause, then sleep', 408, 64, '#C9D3E6', u - BEAT * 2); if (u > BAR) say('nap', 'Sleeping tabs reload', CX, 480, 38, '#AEB4C0', { wt: 500, fam: 'Inter' }); }],
+  ['question', 1, (u) => { stage(false); wallAt(3 * BAR + u, slow(3 * BAR + u)); X.fillStyle = `rgba(3,3,4,${.74 * eo(seg(u, 0, .12))})`; X.fillRect(0, 0, W, H); ripple('q1', 'Does it', 710, 180, COL.white, u + .08); ripple('q2', 'save RAM?', 905, 180, COL.white, u + .04); if (u > BEAT * 2) ripple('q3', 'We measured.', 1130, 124, '#8FA3C4', u - BEAT * 2 + .02); }],
+  ['test', 1, (u) => { // one laptop, one line of the conditions a beat; the gauge is how full it was at the start, both times
+    stage(false); say('how', 'How we measured', CX, 280, 104, COL.white, { pass: true }); conditions(Math.min(3, 1 + Math.floor((u + .02) / BEAT))); const at = (i) => (i % 15) * .006 + Math.floor(i / 15) * .05, cx = CX - 30;
+    laptop(cx, 690, 800, .66 * eo(seg(u, BEAT, BEAT + .3)), (i) => seg(u, at(i), at(i) + .12), u - BEAT / 2);
+    for (let i = 0; i < 3; i++) { const t = (2 + i / 3) * BEAT, done = u >= 3 * BEAT; if (u < t) continue; X.fillStyle = !done ? '#8B909A' : i === 1 ? COL.white : '#4A4E58'; X.beginPath(); X.arc(cx + (i - 1) * 96, 1360, 26 * lerp(1.6, 1, eo(seg(u, t, t + .12))) * (done && i === 1 ? 1.12 : 1), 0, 7); X.fill(); }
   }],
   ['tension', 1, (u) => { // two empty tracks, tighter on every beat; the picture takes its breath with the music
-    const out = u >= BREATH[0] && u < BREATH[1]; stage(false, out ? 0 : 1); const k = Math.min(3, Math.floor(u / BEAT)), inset = beats(u, [0, 0, 14, 28, 42]);
-    if (out) { X.fillStyle = COL.black; X.fillRect(0, 0, W, H); [0, 1].forEach((n) => { X.strokeStyle = 'rgba(143,163,196,.28)'; X.lineWidth = 2; rr(BX + inset, rowY(n), BW - 2 * inset, TH, TH / 2); X.stroke(); }); return; }
-    stack(3); names(false); const g = eo(seg(u, 0, .16)); X.save(); X.translate(CX, 0); X.scale(lerp(.5, 1, g), 1); X.translate(-CX, 0); [0, 1].forEach((n) => track(n, inset, '#26292E', `rgba(242,244,248,${.12 + .2 * k + hit(u, k * BEAT, .3)})`)); X.restore();
+    const out = u >= BREATH[0] && u < BREATH[1], k = Math.min(3, Math.floor(u / BEAT)), inset = 14 * [1, 2, 3].reduce((a, n) => a + eo(seg(u, n * BEAT, n * BEAT + .14)), 0); stage(false, out ? 0 : 1);
+    if (out) { X.fillStyle = COL.black; X.fillRect(0, 0, W, H); [0, 1].forEach((n) => track(n, inset, COL.black, 'rgba(143,163,196,.28)')); return; }
+    say('name', 'RAM in use', CX, 280, 104, COL.white); conditions(3); names(false); asleepLine(false); [0, 1].forEach((n) => track(n, inset, '#26292E', `rgba(242,244,248,${.12 + .2 * k + hit(u, k * BEAT, .3)})`));
   }],
   ['figures', 2, (u) => { // both land together on the drop; the one flash turns the picture white, and it stays white
-    stage(true); say('name', 'RAM in use', CX, 290, 104, COL.ink); stack(3, true); names(true);
-    TEST.gb.forEach(([, val], n) => { const y = rowY(n), g = back(seg(u, 0, .12), 1.1), col = n ? COL.deep : '#D9542F'; track(n, 0, '#D9DEE7');
-      X.fillStyle = col; rr(BX, y, Math.max(TH, BW * val / TEST.scale * g), TH, TH / 2); X.fill();
-      const e = EXTRA.filter((t) => u >= t).pop(); if (e !== undefined) { const p = seg(u, e, e + .32), d = 6 + 26 * eo(p); if (p < 1) { X.strokeStyle = col; X.globalAlpha = .55 * (1 - p); X.lineWidth = 6; rr(BX - d, y - d, BW + 2 * d, TH + 2 * d, TH / 2 + d); X.stroke(); X.globalAlpha = 1; } }   // the extra hits move the edges, never the figures
-      const z = lerp(1.2, 1, eo(seg(u, 0, .14))); X.save(); X.translate(BX + BW, y - 112); X.scale(z, z); say('gb' + n, val.toFixed(1) + ' GB', 0, 0, 204, col, { align: 'right' }); X.restore();
-      for (let k = 0; k <= TEST.scale; k++) say(null, k + (k === TEST.scale ? ' GB' : ''), BX + 20 + (BW - 60) * k / TEST.scale, y + 100, 30, '#6A707C', { wt: 500, fam: 'Inter' }); });
-    TEST.asleep.forEach((s, i) => say('asleep' + i, s, CX, 1492 + i * 58, 42, '#3A3F4A', { wt: 600, fam: 'Inter' }));
+    stage(true); say('name', 'RAM in use', CX, 280, 104, COL.ink); conditions(3, true); names(true); asleepLine(true);
+    TEST.gb.forEach(([, val], n) => { const y = rowY(n), g = back(seg(u, 0, .12), 1.1), col = n ? COL.deep : '#D9542F'; track(n, 0, '#D9DEE7'); X.fillStyle = col; rr(BX, y, Math.max(BH, BW * val / TEST.scale * g), BH, BH / 2); X.fill();
+      const e = EXTRA.filter((t) => u >= t).pop(), p = e === undefined ? 1 : seg(u, e, e + .32), d = 6 + 22 * eo(p); if (p < 1) { X.strokeStyle = col; X.globalAlpha = .55 * (1 - p); X.lineWidth = 6; rr(BX - d, y - d, BW + 2 * d, BH + 2 * d, BH / 2 + d); X.stroke(); X.globalAlpha = 1; }   // the extra hits move the edges, never the figures
+      const z = lerp(1.2, 1, eo(seg(u, 0, .14))); X.save(); X.translate(BX - 8, y - 112); X.scale(z, z); say('gb' + n, val.toFixed(1) + ' GB', 0, 0, 192, col, { align: 'left' }); X.restore();
+      for (let k = 0; k <= TEST.scale; k++) say(null, k + (k === TEST.scale ? ' GB' : ''), BX + 20 + (BW - 60) * k / TEST.scale, y + 94, 30, '#6A707C', { wt: 500, fam: 'Inter' }); });
     const fl = 1 - seg(u, 0, .12); if (fl > 0) { X.fillStyle = `rgba(255,255,255,${fl})`; X.fillRect(0, 0, W, H); }
   }],
+  ['pdf', 2, (u) => { // type over a word, then sign
+    stage(true); title('PDF editor', true, 132); const n = clamp(Math.floor((u - BEAT) / .1), 0, 6);
+    if (u < BAR) page(IMG[u < BEAT + .8 ? `pdf-type-${n}-v` : 'pdf-edited-v'], PIC, lerpV(PV, { ...PV, z: 2.62 }, seg(u, 0, BAR))); else if (u < 6 * BEAT + .05) page(IMG['pdf-sign-v'], PIC, SIGNV); else page(IMG['pdf-signed-v'], PIC, lerpV({ ...DONEV, z: 1.8 }, DONEV, eo(seg(u, 6 * BEAT, 6 * BEAT + .3))));
+    pointer(u, [[0, () => frame(IMG['pdf-type-0-v'], PIC, PV).at(spot('pdf-word-v')), 1], [BEAT, null], [BAR + .1, [620, 1300]], [6 * BEAT, () => frame(IMG['pdf-sign-v'], PIC, SIGNV).at(spot('pdf-ok-v')), 1], [7 * BEAT, null]]);
+  }],
+  ['phone', 2, (u) => { // scan, and the signed booking crosses to the phone
+    stage(true); title('Send to phone', true, 132); under('line', 'No app, no account'); note('Illustration', true); const on = u >= 2 * BEAT, L = { x: 60, y: 490, w: 560, h: 620 }, F = { x: 520, y: 640, w: 400, h: 780 };
+    card(L.x, L.y, L.w, L.h, 30, '#fff'); X.fillStyle = '#E6EAF0'; X.beginPath(); X.roundRect(L.x, L.y, L.w, 56, [30, 30, 0, 0]); X.fill(); X.fillStyle = '#AEB4C0'; for (let i = 0; i < 3; i++) { X.beginPath(); X.arc(L.x + 38 + i * 28, L.y + 28, 8, 0, 7); X.fill(); }
+    if (!on) { X.imageSmoothingEnabled = false; X.drawImage(IMG.qr, L.x + 40, L.y + 110, 380, 380); X.imageSmoothingEnabled = true; } else if (u < 3 * BEAT) grow(L.x + 230, L.y + 260, back(seg(u, 2 * BEAT, 2 * BEAT + .16), 1.4), () => { tick(L.x + 230, L.y + 220, 70); say(null, 'Connected', L.x + 230, L.y + 350, 62, COL.ink); });
+    card(F.x, F.y, F.w, F.h, 60, '#101114', 'rgba(20,24,34,.45)'); X.fillStyle = '#F7F8FA'; rr(F.x + 16, F.y + 16, F.w - 32, F.h - 32, 46); X.fill();
+    if (!on) { const m = seg(u, BEAT * .6, 2 * BEAT), z = 280, bx = F.x + 60, by = F.y + 230; X.imageSmoothingEnabled = false; X.drawImage(IMG.qr, bx + 30, by + 30, z - 60, z - 60); X.imageSmoothingEnabled = true; X.strokeStyle = COL.deep; X.lineWidth = 9; for (const [px, py, a, c] of [[bx, by, 1, 1], [bx + z, by, -1, 1], [bx, by + z, 1, -1], [bx + z, by + z, -1, -1]]) { X.beginPath(); X.moveTo(px + a * 46, py); X.lineTo(px, py); X.lineTo(px, py + c * 46); X.stroke(); } X.fillStyle = COL.deep; X.fillRect(bx, by + z * m, z, 6); }
+    if (u >= 3 * BEAT) { const g = eio(seg(u, 4 * BEAT - .2, 4 * BEAT + .2)), R = lerpR({ x: L.x + 70, y: L.y + 90, w: 260, h: 520, r: 14 }, { x: F.x + 16, y: F.y + 16, w: F.w - 32, h: F.h - 32, r: 46 }, g); R.y -= Math.sin(Math.PI * g) * 90; const vw = 306, top = 56 * R.w / 368, vh = vw * (R.h - top) / R.w;
+      grow(R.x + R.w / 2, R.y + R.h / 2, lerp(.7, 1, back(seg(u, 3 * BEAT, 3 * BEAT + .16), 1.2)), () => { card(R.x, R.y, R.w, R.h, R.r, '#fff', g < 1 ? undefined : 'transparent'); X.save(); rr(R.x, R.y, R.w, R.h, R.r); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG['pdf-signed-v'], 138 * 2, 114 * 2, vw * 2, vh * 2, R.x, R.y + top, R.w, R.h - top); X.restore(); }); }
+    X.fillStyle = '#101114'; rr(F.x + F.w / 2 - 50, F.y + 32, 100, 24, 12); X.fill();
+  }],
+  ['macro', 3, (u) => { // show it once; it does the rest
+    stage(true); title('Macros', true, 140); under('line' + +(u >= MPLAY), u < MPLAY ? 'Show it once' : 'It does the rest'); note('Sample shop. Sequence shortened', true); const f = frame(IMG['macro-1-v'], PIC, MV), again = u >= MPLAY;
+    if (u >= BAR && u < MPLAY + .16) page(IMG['macro-6-v'], PIC, ROWV); else if (u >= MDONE) page(IMG['macro-8-v'], PIC, lerpV({ x: 300, y: 600, z: 1.6 }, { x: 250, y: 860, z: 1.9 }, eio(seg(u, MDONE, MDONE + .3)))); else {
+      const n = (again ? RT : MT).filter((t) => u >= t + .1).length, im = IMG[`macro-${n + 1}-v`]; page(im, PIC, MV);
+      if (!again) { const s = SPOT['m-stop-v'], w = 236 * 2.6, h = 46 * 2.6, x = CX - w / 2 - 30, y = PIC.y + PIC.h - h - 40; X.save(); rr(x, y, w, h, h / 2); X.clip(); X.drawImage(im, (s.x - 164) * 2, (s.y - 1) * 2, 472, 92, x, y, w, h); X.restore(); }   // the page's own recording bar sits below this close view; bring it into it
+      else MST.forEach((m, i) => { const q = SPOT[m + '-v'], p = f.at([q.x, q.y]), k = seg(u, RT[i] - .1, RT[i] + .16), g = 8 + 24 * eo(k); if (k <= 0 || k >= 1) return; X.strokeStyle = `rgba(63,90,133,${1 - k})`; X.lineWidth = 7; rr(p[0] - g, p[1] - g, q.w * f.z + 2 * g, q.h * f.z + 2 * g, 18 + g); X.stroke(); });
+    }
+    pointer(u, [...MST.map((m, i) => [MT[i], f.at(spot(m + '-v', i ? .5 : .3)), 1]), [MPLAY, () => frame(IMG['macro-6-v'], PIC, ROWV).at(spot('m-replay-v')), 1], [MPLAY + .4, null]]);
+  }],
+  ['agent', 2, (u) => { // the person is asked, and answers
+    stage(false); title('Built for AI agents', false, 112); ripple('line', 'Your AI asks first', 402, 64, '#C9D3E6', u + .1);
+    X.save(); X.shadowColor = 'rgba(190,200,222,.35)'; X.shadowBlur = 90; X.fillStyle = '#EEF0F3'; rr(ASKR.x, ASKR.y, ASKR.w, ASKR.h, 40); X.fill(); X.restore(); const f = page(IMG.ask, ASKR, askV(u)), b = SPOT['ask-1h'], p = f.at([b.x, b.y]);
+    if (u >= 5 * BEAT) grow(p[0] + b.w * f.z / 2, p[1] + b.h * f.z / 2, 1 + .1 * Math.sin(Math.PI * seg(u, 5 * BEAT, 5 * BEAT + .2)), () => { X.fillStyle = COL.ink; rr(p[0], p[1], b.w * f.z, b.h * f.z, 18); X.fill(); say(null, '1 hour', p[0] + b.w * f.z / 2, p[1] + b.h * f.z / 2 + 1, 15 * f.z, '#fff', { fam: 'Inter', wt: 600 }); });
+    pointer(u, [[3 * BEAT, [860, 1330]], [5 * BEAT, () => frame(IMG.ask, ASKR, askV(9)).at(spot('ask-1h')), 1]]);
+  }],
+  ['grid', 1, (u) => { // six a beat for two beats, then all twelve hold
+    stage(false); say('more', 'And more', CX, 290, 124, COL.white, { pass: true }); const gw = 280, gh = 250, gx = 18;
+    GRID.forEach(([k, s, px, py, z], i) => { const t = (i < 6 ? 0 : BEAT) + (i % 6) * .03 - .02, x = 50 + (i % 3) * (gw + gx), y = 420 + Math.floor(i / 3) * (gh + gx); if (u < t) return; grow(x + gw / 2, y + gh / 2, back(seg(u, t, t + .16), 1.3), () => { const R = { x, y, w: gw, h: gh - 62 }, f = frame(IMG[k], R, { x: px, y: py, z }); X.fillStyle = '#17191D'; rr(x, y, gw, gh, 22); X.fill(); X.save(); rr(x, y, gw, gh, 22); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG[k], f.sx * 2, f.sy * 2, f.vw * 2, f.vh * 2, R.x, R.y, R.w, R.h); X.restore(); X.strokeStyle = 'rgba(255,255,255,.22)'; X.lineWidth = 1.5; rr(x, y, gw, gh, 22); X.stroke(); say(null, s, x + gw / 2, y + gh - 30, fit(s, 33, gw - 24, 600), COL.white, { wt: 600 }); }); });
+  }],
+  ['end', 3, (u) => { stage(false); grow(CX, 720, lerp(.7, 1, back(seg(u, 0, .22), 1.3)) * (1 + .03 * seg(u, 0, 3 * BAR)), () => logo(IMG.dark, CX, 720, 880));
+    if (u > BEAT) ripple('e1', 'A Windows browser', 930, 84, COL.white, u - BEAT); if (u > 2 * BEAT) ripple('e2', 'Free and open source', 1040, 64, '#AEB4C0', u - 2 * BEAT); if (u > 2 * BEAT) alpha(seg(u, 2 * BEAT, 2 * BEAT + .15), () => say('e3', URL_, CX - 20, 1200, fit(URL_, 46, 820, 600, 'Inter'), COL.white, { wt: 600, fam: 'Inter' }));
+    say('credit', 'Music: "Ultra Lag" by Alex-Productions, CC BY 3.0, shortened', 70, 1482, 28, '#8B909A', { wt: 500, fam: 'Inter', align: 'left', pass: true }); }],
 ];
-const CUT = []; { const at = (q) => Math.round((FIRST - 1 + q) * BAR * 30) / 30 - Math.round((FIRST - 1) * BAR * 30) / 30; let b = 0; for (const [k, n, draw] of SHOTS) { CUT.push({ k, t0: at(b), d: at(b + n) - at(b), draw }); b += n; }   /* each cut on the frame nearest its beat */ }
-const DUR = CUT.reduce((a, c) => a + c.d, 0), START = Object.fromEntries(CUT.map((c) => [c.k, c.t0]));
+
+/* ---------- the cut ---------- */
+// How a shot comes in, when it is not a hard cut. Both halves meet on the cut itself, so the beat is the moment of change.
+const COMES = { mark: 'zoom', video: 'whip', words: 'whip', volume: 'whip', lyrics: 'whip', pdf: 'whip', phone: 'whip', macro: 'whip', agent: 'zoom' }, HALF = { whip: .1, zoom: .15 };
+const onFrame = (bar) => Math.round(bar * BAR * FPS) / FPS, CUT = []; { let b = 0; for (const [k, n, draw] of SHOTS) { CUT.push({ k, bar: b + 1, t0: onFrame(b), d: onFrame(b + n) - onFrame(b), draw }); b += n; } }
+const DUR = CUT.reduce((a, c) => a + c.d, 0), S = Object.fromEntries(CUT.map((c) => [c.k, c.t0]));
+const shot = (c, u) => { X.save(); c.draw(clamp(u, 0, c.d - 1e-4)); X.restore(); };
+function draw(t) {
+  const at = CUT.findIndex((q) => t < q.t0 + q.d - 1e-6), n = at < 0 ? CUT.length - 1 : at, c = CUT[n], next = CUT[n + 1], mine = COMES[c.k], its = next && COMES[next.k];
+  const go = mine && t - c.t0 < HALF[mine] ? [CUT[n - 1], c, mine] : its && next.t0 - t < HALF[its] ? [c, next, its] : null; if (!go) return shot(c, t - c.t0);
+  const [a, b, kind] = go, half = HALF[kind], p = eio(seg(t, b.t0 - half, b.t0 + half)), side = (s, u, dx) => { X.save(); X.translate(dx, 0); X.beginPath(); X.rect(0, 0, W, H); X.clip(); shot(s, u); X.restore(); };
+  if (kind === 'whip') { side(a, t - a.t0, -p * W); side(b, t - b.t0, (1 - p) * W); }
+  else if (t < b.t0) grow(CX, 960, 1 + 5 * ei(clamp(p * 2)), () => shot(a, t - a.t0));
+  else { X.fillStyle = b.k === 'mark' ? COL.fog : COL.black; X.fillRect(0, 0, W, H); grow(CX, 960, lerp(.55, 1, eo(clamp(p * 2 - 1))), () => shot(b, t - b.t0)); }
+  texts = [];                                                          // words on the move are not there to be read
+}
 window.DUR = DUR;
-window.render = (t) => { t = clamp(t, 0, DUR - 1e-4); texts = []; X.setTransform(1, 0, 0, 1, 0, 0); X.globalAlpha = 1; X.shadowColor = 'transparent'; X.setLineDash([]); const c = CUT.find((q) => t < q.t0 + q.d - 1e-6) || CUT[CUT.length - 1]; c.draw(Math.max(0, t - c.t0)); };
+window.render = (t) => { texts = []; X.setTransform(1, 0, 0, 1, 0, 0); X.globalAlpha = 1; X.shadowColor = 'transparent'; X.setLineDash([]); X.lineCap = 'butt'; X.lineJoin = 'miter'; X.imageSmoothingEnabled = true; draw(clamp(t, 0, DUR - 1e-4)); };
 window.TEXTS = () => texts;
-const T = START.test, Z = START.tension, ROWS = [...Array(Math.ceil(N / COLS)).keys()];
-window.EV = [...CUT.map((c) => ({ t: c.t0, type: 'shot', k: c.k, d: c.d, bar: FIRST + Math.round(c.t0 / BAR) })), { t: .02, type: 'freeze', n: 9 }, ...ROWS.map((n) => ({ t: BEAT * 2 + n * BEAT / 2, type: 'freeze', n })), ...[0, 1, 2, 3].map((n) => ({ t: 2 * BAR + n * BEAT, type: 'sleep', n })),
-  ...[0, 1, 2].map((n) => ({ t: T + n * BEAT, type: 'land', n })), { t: T + 3 * BEAT, type: 'light' }, ...[0, 1, 2, 3].map((n) => ({ t: T + BAR + n * BEAT, type: 'step', n })), ...[1, 2, 3].map((n) => ({ t: T + 2 * BAR + n * BEAT, type: 'mark', n })),
-  ...[0, 1, 2, 3].map((n) => ({ t: Z + n * BEAT, type: 'tighten', n })), { t: START.figures, type: 'drop' }].sort((a, b) => a.t - b.t);
-await Promise.all([document.fonts.load('700 40px InterTight'), document.fonts.load('600 40px InterTight'), document.fonts.load('500 40px Inter'), document.fonts.load('600 40px Inter')]);
+const on = (k, type, beats, o) => beats.map((b, n) => ({ t: S[k] + b * BEAT, type, n, ...o }));
+window.EV = [...CUT.map((c) => ({ t: c.t0, type: 'shot', k: c.k, d: c.d, bar: c.bar, comes: COMES[c.k] })),
+  ...on('hook', 'land', [1, 2, 3]), ...[0, 1, 2, 3, 4, 5].map((n) => ({ t: S.six + n * .07, type: 'light', n })), ...on('roast', 'gulp', [1, 2, 3, 4, 5, 6, 7]), ...on('video', 'click', [1, 3, 5]), ...on('video', 'done', [5.3]), ...on('words', 'click', [.5, 2]), ...on('words', 'step', [2.5, 3, 3.5, 4]), ...on('volume', 'click', [.25]), ...on('lyrics', 'step', [4, 8]),
+  { t: S.frost + .02, type: 'freeze', n: 9 }, ...on('frost', 'freeze', [...Array(9).keys()].map((n) => 2 + n / 2)), ...on('frost', 'sleep', [8, 9, 10, 11]),
+  ...on('test', 'land', [0]), ...on('test', 'light', [.5]), ...on('test', 'step', [1]), ...on('test', 'mark', [2, 2 + 1 / 3, 2 + 2 / 3]), ...on('tension', 'tighten', [0, 1, 2, 3]), ...on('figures', 'drop', [0]),
+  ...on('pdf', 'click', [.05, 6]), ...[1, 2, 3, 4, 5, 6].map((n) => ({ t: S.pdf + BEAT + n * .1, type: 'key', n })), ...on('phone', 'done', [2]), ...on('phone', 'step', [4]), ...on('macro', 'click', [.5, 1.5, 2.5, 3.25, 5]), ...on('macro', 'step', [6, 6.5, 7, 7.5]), ...on('macro', 'done', [8]), ...on('agent', 'click', [5]), ...on('grid', 'land', [0, 1])].sort((a, b) => a.t - b.t);
+await Promise.all([...FILES.map(([k, f]) => load(k, f)), document.fonts.load('700 40px InterTight'), document.fonts.load('600 40px InterTight'), document.fonts.load('500 40px Inter'), document.fonts.load('600 40px Inter')]);
 window.render(0); window.READY = true;

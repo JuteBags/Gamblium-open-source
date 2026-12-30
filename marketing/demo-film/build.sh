@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Gamblium demo film, 16:9. FORMS=v builds the vertical, a film of its own: for now a silent rough, with its clicks as a separate track.   LIB=<lemo-opuscar library> [WORKERS=4] sh marketing/demo-film/build.sh
+# Builds the Gamblium demo film, 16:9. FORMS=v builds the vertical, a film of its own: silent, with its clicks and effects as separate tracks (its music is not in the repository, see score-v.py).   LIB=<lemo-opuscar library> [WORKERS=4] sh marketing/demo-film/build.sh
 # Heavy: run it on GitHub Actions (.github/workflows/demo-film.yml), not on a laptop. The pictures in shots/ come from
 # capture.mjs, which needs an installed Gamblium and is run by hand.
 set -e

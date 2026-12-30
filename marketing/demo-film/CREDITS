@@ -14,6 +14,7 @@ Numbers
 Sound
 - Versilian Community Sample Library (VCSL), github.com/sgossner/VCSL, CC0 1.0: marimba, vibraphone, glockenspiel, shaker.
 - Karoryfer Samples (jazz double bass), github.com/sfzinstruments, CC0 1.0.
-- Everything else is synthesized in code (score.py). The score is original.
+- Everything else is synthesized in code (score.py, score-v.py). The wide film's score is original.
+- The vertical film's music: "Ultra Lag" by Alex-Productions, CC BY 3.0 (creativecommons.org/licenses/by/3.0), shortened and mixed with the film's own sounds. The track is not in this repository.
 
 Made with the Lemo-Opuscar film library (MIT), in its Dark Tech Keynote style.
