@@ -1025,12 +1025,12 @@ fn start_window(dir: &Path) -> Result<(), String> {
 
 /// `start`, with addresses to open as its first tabs (a window only).
 fn start_with(dir: &Path, hidden: bool, urls: &[String]) -> Result<BridgeInfo, String> {
-    let hidden = launch_session(dir, hidden, urls)?;
+    let (hidden, _) = launch_session(dir, hidden, urls)?;
     wait_for_bridge(dir, hidden)
 }
 
-/// Starts the session's browser through the launcher and notes how. Returns whether it is hidden.
-fn launch_session(dir: &Path, hidden: bool, urls: &[String]) -> Result<bool, String> {
+/// Returns the actual visibility and the PID spawned by this launcher, if reported.
+fn launch_session(dir: &Path, hidden: bool, urls: &[String]) -> Result<(bool, Option<u32>), String> {
     // One gate for every start (review 4, B1: hide, fork, clone and set still started a person's
     // session hidden, which means as an agent's browser that reads every cookie): a person's
     // session always starts as their own window.
@@ -1042,6 +1042,7 @@ fn launch_session(dir: &Path, hidden: bool, urls: &[String]) -> Result<bool, Str
     // Or the browser inherits the terminal's pipe and whoever called us waits for it.
     crate::launch::keep_our_output_to_ourselves();
     let mut cmd = Command::new(me);
+    cmd.env("GAMBLIUM_REPORT_LAUNCH_PID", "1");
     crate::launch::no_console_window(&mut cmd);
     if is_person(dir) && !hidden {
         // As the desktop shortcut starts Gamblium (bin/gamblium-app.rs), in this session's folder;
@@ -1084,7 +1085,27 @@ fn launch_session(dir: &Path, hidden: bool, urls: &[String]) -> Result<bool, Str
     let mut n = note(dir);
     n["hidden"] = json!(hidden);
     write_note(dir, &n);
-    Ok(hidden)
+    let pid = String::from_utf8_lossy(&out.stdout).lines()
+        .find_map(|line| line.strip_prefix("gamblium-launched-pid=")?.parse::<u32>().ok());
+    Ok((hidden, pid))
+}
+
+/// A copy may temporarily need an otherwise stopped source. Keep its saved tab
+/// snapshot intact, and never stop a pre-existing browser or its replacement.
+fn with_copy_source<T>(dir: &Path, copy: impl FnOnce(&BridgeInfo) -> Result<T, String>) -> Result<T, String> {
+    if pid_of(dir).is_some() {
+        return copy(&ready(dir)?);
+    }
+    let (hidden, launched) = launch_session(dir, true, &[])?;
+    let pid = launched.ok_or("launcher did not identify the temporary source browser")?;
+    let result = wait_for_bridge(dir, hidden).and_then(|bridge| copy(&bridge));
+    if pid_of(dir) == Some(pid) {
+        stop_process(dir, pid, hidden);
+        if pid_of(dir) == Some(pid) {
+            return Err(format!("{}the temporary source session did not stop", result.err().map(|e| format!("{e}. ")).unwrap_or_default()));
+        }
+    }
+    result
 }
 
 /// Waits until the started browser's extension takes commands, then sets it up for its work.
@@ -1125,9 +1146,13 @@ fn wait_for_bridge(dir: &Path, hidden: bool) -> Result<BridgeInfo, String> {
                 }
             }
         }
-        // They come back asleep: no page is loaded, no memory or CPU is used,
-        // until a command is sent to one of them, which wakes that tab alone.
+        // Chromium may already have queued restores before the bridge came
+        // online. A queued navigation can wake a just-discarded background tab.
         ask(&bridge, json!({ "op": "sleep-others" }));
+        if hidden {
+            std::thread::sleep(Duration::from_millis(750));
+            ask(&bridge, json!({ "op": "sleep-others" }));
+        }
     }
     Ok(bridge)
 }
@@ -1213,10 +1238,15 @@ fn ready(dir: &Path) -> Result<BridgeInfo, String> {
 /// Writes the open tabs down and stops the browser. True if one was running.
 fn stop(dir: &Path) -> bool {
     let Some(pid) = pid_of(dir) else { return false };
+    let mut settle_ms = 0;
     if let Some(bridge) = bridge_of(dir) {
-        if let Some(tabs) = ask(&bridge, json!({ "op": "tabs" })) {
+        if let Some(tabs) = ask(&bridge, json!({ "op": "tabs", "closing": true })).filter(|t| t["tabs"].is_array()) {
             let mut n = note(dir);
             let web = web_tabs(&tabs);
+            settle_ms = tabs["cookieWaitMs"].as_u64().unwrap_or(0).min(31_000);
+            if !web.is_empty() {
+                settle_ms = settle_ms.max(5_000);
+            }
             n["tabs"] = json!(web.iter().map(|(_, u)| u.clone()).collect::<Vec<_>>());
             n["tabIds"] = json!(web.iter().map(|(id, _)| *id).collect::<Vec<_>>());
             write_note(dir, &n);
@@ -1224,9 +1254,25 @@ fn stop(dir: &Path) -> bool {
     }
     // Every window at once (launch::stop_whole_browser): closed one by one, all but the last
     // went to Recently closed and did not come back.
-    if note(dir)["hidden"] == false {
+    let n = note(dir);
+    let hidden = n["hidden"] != false;
+    // Hidden browsers have no graceful window close. Give pending site storage
+    // writes a chance to reach disk before terminating an active web session.
+    if hidden && settle_ms > 0 {
+        std::thread::sleep(Duration::from_millis(settle_ms));
+        let current = pid_of(dir);
+        if current != Some(pid) {
+            return current.is_none();
+        }
+    }
+    stop_process(dir, pid, hidden);
+    true
+}
+
+fn stop_process(dir: &Path, pid: u32, hidden: bool) {
+    if !hidden {
         crate::launch::stop_whole_browser(pid, dir);
-        return true;
+        return;
     }
     // A hidden browser has no window to ask (and closing its last tab does
     // not end it: tried), so it is stopped, and the exit marked as clean.
@@ -1238,7 +1284,6 @@ fn stop(dir: &Path) -> bool {
         std::thread::sleep(Duration::from_millis(100));
     }
     let _ = crate::launch::mark_clean_exit(dir);
-    true
 }
 
 /// Packs a closed profile folder in a program of its own at background priority (pack-dir: it
@@ -1654,8 +1699,9 @@ pub fn command(args: &[String]) -> Result<Value, String> {
                 return fork_from_main(name, hidden);
             }
             let parent = existing(from)?;
-            let bridge = if pid_of(&parent).is_none() { start(&parent, true)? } else { ready(&parent)? };
-            let answer = crate::ctl_with_own(&bridge, "fork", &[format!("name={name}"), format!("hidden={hidden}")], 90)?;
+            let answer = with_copy_source(&parent, |bridge| {
+                crate::ctl_with_own(bridge, "fork", &[format!("name={name}"), format!("hidden={hidden}")], 90)
+            })?;
             if answer["ok"] != true {
                 return Err(answer["error"].as_str().unwrap_or("the fork could not be made").to_owned());
             }
@@ -1676,9 +1722,12 @@ pub fn command(args: &[String]) -> Result<Value, String> {
                 return Err(format!("a session called '{}' is already there (#{}): pick another name", e.name, e.id));
             }
             let window = args.iter().skip(3).any(|a| a == "--window");
-            let bridge = if pid_of(&src).is_none() { start(&src, true)? } else { ready(&src)? };
-            let urls = ask(&bridge, json!({ "op": "tabs" })).map(|t| web_addresses(&t)).unwrap_or_default();
-            let answer = crate::ctl_with_own(&bridge, "fork", &[format!("name={name}"), format!("hidden={}", !window)], 90)?;
+            let (urls, answer) = with_copy_source(&src, |bridge| {
+                let tabs = ask(bridge, json!({ "op": "tabs" })).filter(|t| t["tabs"].is_array())
+                    .ok_or("could not read the source session's tabs")?;
+                let answer = crate::ctl_with_own(bridge, "fork", &[format!("name={name}"), format!("hidden={}", !window)], 90)?;
+                Ok((web_addresses(&tabs), answer))
+            })?;
             if answer["ok"] != true {
                 return Err(answer["error"].as_str().unwrap_or("the clone could not be made").to_owned());
             }

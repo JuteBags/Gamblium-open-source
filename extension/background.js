@@ -1,4 +1,4 @@
-import { discardTab } from "./discard.js";
+import { discardTab, inSplit, markSplitShown, onScreen } from "./discard.js";
 import { attachBook } from "./attachbook.js";
 import { volumeLevel, volumeInPage, volumeAfterClose } from "./volume.js";
 import { mediaSite, hasSignIn } from "./mediasite.js";
@@ -463,17 +463,6 @@ function mark(tabId, on) {
 // sight. Every list of tabs the planners see goes through here.
 async function allTabs() {
   return markSplitShown(await chrome.tabs.query({}));
-}
-function markSplitShown(tabs) {
-  const shownSplits = new Set(tabs.filter((t) => t.active && t.splitViewId > 0).map((t) => t.splitViewId));
-  if (shownSplits.size) for (const t of tabs) if (!t.active && shownSplits.has(t.splitViewId)) { t.active = true; t.splitPartner = true; }
-  return tabs;
-}
-async function onScreen(t) {
-  if (!t) return false;
-  if (t.active) return true;
-  if (!(t.splitViewId > 0)) return false;
-  return (await chrome.tabs.query({ windowId: t.windowId, active: true }).catch(() => [])).some((a) => a.splitViewId === t.splitViewId);
 }
 
 async function wakeBriefly(tabId, seconds) {
@@ -3841,7 +3830,7 @@ chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   if (frozen[tabId]) thaw(tabId);
   // The other half of a split view comes on screen with it.
   const t = await chrome.tabs.get(tabId).catch(() => null);
-  if (t && t.splitViewId > 0) for (const p of await chrome.tabs.query({ windowId: t.windowId })) if (p.id !== tabId && p.splitViewId === t.splitViewId && (frozen[p.id] || p.frozen)) thaw(p.id);
+  if (inSplit(t)) for (const p of await chrome.tabs.query({ windowId: t.windowId })) if (p.id !== tabId && p.splitViewId === t.splitViewId && (frozen[p.id] || p.frozen)) thaw(p.id);
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
