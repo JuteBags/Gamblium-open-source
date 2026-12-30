@@ -2,8 +2,8 @@
 // played once, so a page left open runs nothing. Less motion asked for: it waits for Play.
 import { $ } from './page.js';
 
-export function demoVideo() {
-  const [b, v] = [$('demoBtn'), $('demo')];
+export function demoVideo(buttonId, videoId) {
+  const [b, v] = [$(buttonId), $(videoId)];
   b.addEventListener('click', () => {
     const show = v.hidden;
     v.hidden = !show;

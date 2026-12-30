@@ -56,7 +56,7 @@ let browser;
 for (let i = 0; i < 40 && !browser; i++) { browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: { width: 1000, height: 700 } }).catch(() => null); if (!browser) await sleep(250); }
 try {
   const ui = await browser.newPage();
-  await ui.goto(`chrome-extension://${EXT}/ui/watching.html`);
+  await ui.goto(`chrome-extension://${EXT}/ui/macros.html?raw`);
   const send = (m) => ui.evaluate((m) => chrome.runtime.sendMessage(m), m);
   const shop = await browser.newPage();
   await shop.goto(base + '/');
@@ -130,7 +130,7 @@ try {
   await ui.evaluate(() => chrome.storage.session.remove('macroDraft'));
   // The Watching page's own form.
   const wp = await browser.newPage();
-  await wp.goto(`chrome-extension://${EXT}/ui/watching.html?raw`); await sleep(400);
+  await wp.goto(`chrome-extension://${EXT}/ui/macros.html?raw`); await sleep(400);
   await wp.type('#addUrl', base.replace('http://', '') + '/news'); await wp.$eval('#addEvery', (e) => { e.value = '7'; }); await wp.click('#addBtn'); await sleep(1500);
   const wl = (await send({ type: 'watch-list' })).watches;
   const mine = wl.find((w) => w.url === base + '/news');

@@ -44,7 +44,7 @@ try {
   await tab.goto(page);
   await tab.evaluate(() => Promise.all([a.play(), b.play()]));
   const ui = await browser.newPage();
-  await ui.goto(`chrome-extension://${EXT}/ui/watching.html`);
+  await ui.goto(`chrome-extension://${EXT}/ui/macros.html?raw`);
   const tabId = await ui.evaluate(async (u) => (await chrome.tabs.query({ url: u + '*' }))[0].id, page);
   const set = (level) => ui.evaluate((tabId, level) => chrome.runtime.sendMessage({ type: 'volume-set', tabId, level }), tabId, level);
   const real = () => tab.evaluate(() => {

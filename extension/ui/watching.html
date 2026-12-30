@@ -2,47 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="color-scheme" content="dark light">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Watching · Gamblium</title>
-<link rel="icon" href="icons/icon-32.png">
-<link rel="stylesheet" href="tokens.css">
-<link rel="stylesheet" href="app.css">
-<script src="scheme.js"></script>
-<script src="../content/menu.js" defer></script>
+<title>Repeat · Gamblium</title>
+<!-- Watching is part of Repeat since Dec 30 2026. Old links and notifications still come here. -->
+<script src="watching-moved.js"></script>
 </head>
-<body>
-<header class="bar">
-  <img class="mark" alt="" width="22" height="22">
-  <span class="product">Gamblium</span>
-  <script src="nav.js"></script>
-</header>
-
-<main class="page watching">
-  <div class="title">
-    <h1>Watching</h1>
-    <p class="sub" id="line">&nbsp;</p>
-  </div>
-  <section class="panel" aria-labelledby="addTitle">
-    <h2 id="addTitle">Watch a page</h2>
-    <form id="addForm" class="startform" autocomplete="off">
-      <label class="sr" for="addUrl">Page to watch</label>
-      <input type="text" id="addUrl" inputmode="url" spellcheck="false" placeholder="Page to watch, such as example.com/news">
-      <span class="every"><label for="addEvery">Every</label><input type="number" id="addEvery" class="num" min="1" max="10080" value="60"> minutes</span>
-      <button type="submit" class="primary" id="addBtn">Watch</button>
-    </form>
-    <p id="said" class="notice" role="status" hidden></p>
-    <p class="hint">To watch just one part, such as a price, right-click it on its page: More &rsaquo; Watch this part. If the page needs a click or a sign-in first, <a href="macros.html">schedule a macro</a>.</p>
-    <div class="howto">
-      <button type="button" class="quiet" id="demoBtn" aria-expanded="false" aria-controls="demo">See how it works</button>
-      <video id="demo" src="demo/watch.webm" width="960" height="600" muted playsinline controls preload="none" hidden aria-label="Demo without sound: a page is watched every 5 minutes and its price changes"></video>
-    </div>
-  </section>
-  <section class="panel">
-    <p id="none" class="empty" hidden>Nothing watched yet.</p>
-    <ul id="list" class="watches"></ul>
-  </section>
-</main>
-<script type="module" src="watching.js"></script>
-</body>
+<body><p><a href="macros.html#watch">Watched pages are on Repeat now.</a></p></body>
 </html>

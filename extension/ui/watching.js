@@ -1,11 +1,14 @@
-// Watching: the page watcher's list (../watch.js, background.js watch*). Each watch with what
+// The watched pages on Repeat (repeat.js): the page watcher's list (../watch.js, background.js watch*). Each watch with what
 // changed last (the old words struck, the new ones green), how often it is checked, Check now,
 // Pause and Remove. Opened from a change's notification (with #<id>), the command bar or the menu.
 import { $, send, el, say } from './page.js';
 import { fmtAgo } from './pages-logic.js';
 import { WATCH_EVERY } from '../watch.js';
 import { webAddress } from '../webaddress.js';
-import { demoVideo } from './demo.js';
+
+let tell = () => {};
+/** Calls back with how many pages are watched and how many changed since the last look. */
+export const onWatches = (fn) => { tell = fn; };
 
 $('addForm').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -22,7 +25,6 @@ $('addForm').addEventListener('submit', async (e) => {
   say($('said'), 'ok', r?.already ? 'You watch that page already.' : 'Watching. You get a notification when it changes, while Gamblium is open.');
   load();
 });
-demoVideo();
 
 const focus = location.hash.slice(1);
 
@@ -60,17 +62,27 @@ function card(w, now) {
   return el('li', { className: 'watch' + (w.id === focus ? ' focus' : ''), id: 'w-' + w.id }, [head, where, status, ...(change ? [change] : []), acts]);
 }
 
+let told = null;
+let seeing = null;
 async function load() {
   const r = await send({ type: 'watch-list' });
   const ws = (r && r.watches) || [];
   const now = Date.now();
-  $('none').hidden = ws.length > 0;
+  $('watchPanel').hidden = !ws.length;
   const changed = ws.filter((w) => w.unseen).length;
-  $('line').textContent = !ws.length ? '' : `${ws.length} watched${changed ? ` · ${changed} changed since you last looked` : ''}`;
-  $('list').replaceChildren(...[...ws].sort((a, b) => (b.changedAt || 0) - (a.changedAt || 0)).map((w) => card(w, now)));
+  if (changed || !told) tell(ws.length, changed); // marking them seen draws this again: what changed stays said
+  else tell(ws.length, told.changed);
+  told = { changed: Math.max(changed, told?.changed ?? 0) };
+  $('watches').replaceChildren(...[...ws].sort((a, b) => (b.changedAt || 0) - (a.changedAt || 0)).map((w) => card(w, now)));
   if (focus) document.getElementById('w-' + focus)?.scrollIntoView({ block: 'center' });
-  // Seen now.
-  for (const w of ws.filter((x) => x.unseen)) send({ type: 'watch-set', id: w.id, seen: true });
+  // Seen once the page has been in view a moment. Not at once: opened from a notification it loads
+  // twice (ui/address.js moves it to its clean address), and the first load would use the news up.
+  clearTimeout(seeing);
+  const fresh = ws.filter((x) => x.unseen);
+  if (fresh.length) seeing = setTimeout(() => {
+    if (document.visibilityState !== 'visible') return document.addEventListener('visibilitychange', load, { once: true });
+    for (const w of fresh) send({ type: 'watch-set', id: w.id, seen: true });
+  }, 1500);
 }
 load();
 chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.watches) setTimeout(load, 300); });

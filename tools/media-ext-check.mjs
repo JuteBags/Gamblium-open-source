@@ -41,7 +41,7 @@ const waitDone = async (id) => { for (let i = 0; i < 120; i++) { await sleep(500
 const same = (f) => f && existsSync(f) && createHash('sha256').update(readFileSync(f)).digest('hex') === createHash('sha256').update(video).digest('hex');
 try {
   const ui = await browser.newPage();
-  await ui.goto(`chrome-extension://${EXT}/ui/watching.html`);
+  await ui.goto(`chrome-extension://${EXT}/ui/macros.html?raw`);
   const send = (m) => ui.evaluate((m) => chrome.runtime.sendMessage(m), m);
   const url = (n) => `${base}/media/clip${n}.mp4`;
   let st = await send({ type: 'media-login-state', url: url(1) });

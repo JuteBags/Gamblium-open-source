@@ -367,7 +367,7 @@ const GO = {
   taskmanager: () => browserTool('task-manager'),
   pentest: async () => { const t = (await chrome.tabs.query({ active: true, currentWindow: true }))[0]; send({ type: 'pentest-open', tabId: t?.id }); },
   sessions: () => openPage('ui/sessions.html'),
-  macros: () => openPage('ui/macros.html'),
+  macros: () => openPage('ui/macros.html', '#steps', { reuse: true }),
   record: async () => {
     const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
     const r = await send({ type: 'macro-record-start', tabId: t?.id });
@@ -377,7 +377,7 @@ const GO = {
     return 'stay';
   },
   phone: () => openPage('ui/phone.html'),
-  watching: () => openPage('ui/watching.html'),
+  watching: () => openPage('ui/macros.html', '#watch', { reuse: true }),
   watch: async () => {
     if (!web()) throw new Error('Only web pages can be watched.');
     say('Reading the page once, to compare with later…');
@@ -446,7 +446,7 @@ const MENU = [
   ['downloads', 'Downloads', 'Ctrl+J'],
   ['phone', 'Send to phone', ''],
   // Record and replay (owner, Dec 18 2026): record on the page in front, keep, replay or schedule.
-  { label: 'Macros', icon: 'macro', sub: [['record', 'Record steps on this page', ''], ['macros', 'Saved macros', ''], null, ['watch', 'Watch this page for changes', ''], ['watching', 'Watched pages', '']] },
+  { label: 'Repeat', icon: 'macro', sub: [['record', 'Record steps on this page', ''], ['macros', 'Saved macros', ''], null, ['watch', 'Watch this page for changes', ''], ['watching', 'Watched pages', '']] },
   null,
   'zoom',
   null,

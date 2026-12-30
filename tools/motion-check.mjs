@@ -24,7 +24,7 @@ try {
   const shot = (n) => out && p.screenshot({ path: path.join(out, `${n}.png`) });
   const running = (f = p) => f.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName || a.transitionProperty || a.constructor.name));
   // Each page, left open: nothing runs.
-  for (const u of ['ui/dashboard.html', 'ui/sessions.html?demo', 'ui/downloads.html?demo', 'ui/history.html', 'ui/phone.html?demo', 'ui/macros.html?demo', 'ui/watching.html', 'ui/security.html', 'ui/settings.html', 'popup.html']) {
+  for (const u of ['ui/dashboard.html', 'ui/sessions.html?demo', 'ui/downloads.html?demo', 'ui/history.html', 'ui/phone.html?demo', 'ui/macros.html?demo', 'ui/security.html', 'ui/settings.html', 'popup.html']) {
     await p.goto(X + u + (u.includes('?') ? '&raw' : '?raw'));
     await sleep(1500);
     const r = await running();

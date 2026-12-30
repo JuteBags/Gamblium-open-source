@@ -32,7 +32,7 @@ let browser;
 for (let i = 0; i < 40 && !browser; i++) { browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: null }).catch(() => null); if (!browser) await sleep(250); }
 try {
   const ui = await browser.newPage();
-  await ui.goto(`chrome-extension://${EXT}/ui/watching.html`);
+  await ui.goto(`chrome-extension://${EXT}/ui/macros.html?raw`);
   const spin = await browser.newPage();
   await spin.goto(`http://127.0.0.1:${site.address().port}/`);
   await sleep(1500);
@@ -45,7 +45,7 @@ try {
   const measure = async (ms = 4000) => { const t = Date.now(), c = cpu(pid); await sleep(ms); return (100 * (cpu(pid) - c)) / (Date.now() - t); };
   const tabOf = (u) => ui.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url.startsWith(u))?.id, u);
   const spinId = await tabOf('http://127.0.0.1');
-  const uiId = await tabOf(`chrome-extension://${EXT}/ui/watching.html`);
+  const uiId = await tabOf(`chrome-extension://${EXT}/ui/macros.html?raw`);
 
   const shown = await measure(3000);
   check('the page spins while shown', shown > 70, `${shown.toFixed(1)}% of a core`);

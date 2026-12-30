@@ -123,7 +123,7 @@ try {
   }
   if (only !== 'macro') {
     const f = film('watch');
-    const p = await ours('watching.html');
+    const p = await ours('macros.html');
     await f.view(p);
     f.say('Type the page to watch, and how often to check it');
     await f.hold(1);

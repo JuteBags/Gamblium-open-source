@@ -656,3 +656,13 @@ test('tabsAsked: a link names a state, a search or one tab, and anything else sh
   assert.deepEqual(tabsAsked('?state=<b>&tab=-3'), { state: 'all', query: '', tab: null });
   assert.deepEqual(tabsAsked(''), { state: 'all', query: '', tab: null });
 });
+
+test('Repeat: what changed is said first, and an address picks how to start', async () => {
+  const { repeatLine, repeatStart } = await import('./pages-logic.js');
+  assert.equal(repeatLine({ macros: 0, watches: 0, changed: 0 }), 'Nothing repeats yet.');
+  assert.equal(repeatLine({ macros: 1, watches: 3, changed: 1 }), '1 changed since you last looked · 3 pages watched · 1 macro');
+  assert.equal(repeatStart('#draft'), 'steps');
+  assert.equal(repeatStart('#steps'), 'steps');
+  assert.equal(repeatStart('#w8x2'), 'watch');
+  assert.equal(repeatStart(''), 'watch');
+});
