@@ -395,7 +395,13 @@ function newOpen(open) {
   $('named').hidden = !open;
   $('newBtn').setAttribute('aria-expanded', String(open));
   if (open) $('namedName').focus();
-  else $('newBtn').focus();
+  else {
+    $('namedForm').reset();
+    $('namedProxy').hidden = true;
+    $('namedProxyShow').hidden = false;
+    $('namedProxyShow').setAttribute('aria-expanded', 'false');
+    $('newBtn').focus();
+  }
 }
 $('newBtn').addEventListener('click', () => newOpen($('named').hidden));
 $('newBtn2').addEventListener('click', () => newOpen(true));
@@ -411,8 +417,6 @@ $('namedForm').addEventListener('submit', async (e) => {
   const addr = proxyAddress($('namedProxy').value);
   if (!addr.ok) return say($('namedSaid'), 'bad', addr.error);
   const args = [name, ...(addr.value === 'none' ? [] : [`proxy=${addr.value}`]), ...(e.submitter === $('namedOpen') ? ['--window'] : [])];
-  $('namedName').value = '';
-  $('namedProxy').value = '';
   newOpen(false);
   named = [{ name, state: 'stopped', applies: { proxy: addr.value === 'none' ? null : addr.value, always: true } }, ...named];
   await namedDo('create', ...args);
@@ -883,6 +887,7 @@ $('sSettings').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.
 // The proxy of a new session: only when asked for (almost nobody sets one at creation).
 $('namedProxyShow').addEventListener('click', () => {
   $('namedProxy').hidden = false;
+  $('namedProxyShow').setAttribute('aria-expanded', 'true');
   $('namedProxyShow').hidden = true;
   $('namedProxy').focus();
 });
