@@ -1,0 +1,68 @@
+# Renders the demo film (marketing/demo-film) on a runner, not a laptop. By hand only:
+#   gh workflow run demo-film.yml --ref <branch>
+# The films, posters, subtitles and contact sheets come out as an artifact.
+name: Demo film
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      LIB: ${{ github.workspace }}/lemo-opuscar
+      LEMO_OPUSCAR_HOME: ${{ github.workspace }}/lemo-opuscar
+      FILM: ${{ github.workspace }}/marketing/demo-film
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+      # The film tools need ffmpeg 7 or newer; Ubuntu 24.04 has 6.1.
+      - name: ffmpeg 7
+        run: |
+          curl -fsSL -o ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-linux64-gpl-7.1.tar.xz
+          mkdir ff && tar -xf ff.tar.xz -C ff --strip-components 1
+          ff/bin/ffmpeg -version | head -1
+          echo "$PWD/ff/bin" >> "$GITHUB_PATH"
+      - name: Film library, its tools and two CC0 instrument packs
+        run: |
+          git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/lemomo-ai/lemo-opuscar.git "$LIB"
+          git -C "$LIB" sparse-checkout set --no-cone '/*' '!/styles/*/demo/' '!/styleboard/' '!/docs/'
+          git -C "$LIB" config lemo.managed true
+          sh "$LIB/plugin/skills/lemo-opuscar/scripts/setup.sh" deps
+          cd "$LIB" && sudo env PATH="$PATH" node node_modules/playwright-core/cli.js install-deps chromium-headless-shell
+          sh tools/fetch.sh instruments karoryfer && sh tools/fetch.sh instruments vcsl
+      - name: Render
+        run: LEMO_FETCH=0 WORKERS=4 sh marketing/demo-film/build.sh
+      - name: Checks
+        run: |
+          fail=0
+          for n in gamblium-demo gamblium-demo-vertical; do
+            F="$FILM/out/$n.mp4"; echo "--- $n"
+            ffprobe -v error -show_entries stream=width,height,r_frame_rate:format=duration,size -of csv=p=0 "$F"
+            I=$(ffmpeg -hide_banner -nostats -i "$F" -af ebur128=framelog=quiet -f null - 2>&1 | awk '/I:/{v=$2} END{print v}')
+            echo "loudness $I LUFS"; awk -v i="$I" 'BEGIN{exit !(i>-15 && i<-13)}' || { echo "loudness is off target"; fail=1; }
+            ffmpeg -hide_banner -i "$F" -vf blackdetect=d=0.1:pic_th=0.999:pix_th=0.01 -an -f null - 2>&1 | grep black_start && fail=1 || echo "no black frames"
+          done
+          cd "$LIB"
+          node core/render/readcheck.mjs "$FILM" || fail=1
+          node core/render/readcheck.mjs "$FILM" --q fmt=v --size 1080x1920 || fail=1
+          for f in h v; do
+            [ $f = v ] && a="--q fmt=v --size 1080x1920" || a=""
+            node core/render/still.mjs "$FILM" --range 0:59:1 $a --out "$FILM/out/contact-$f" > /dev/null
+            .venv/bin/python core/render/sheet.py "$FILM/out/contact-$f.jpg" $(ls "$FILM/out/contact-$f"/*.jpg | sort -V) --cols 10 --w 320
+          done
+          exit $fail
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: demo-film
+          path: |
+            marketing/demo-film/out/gamblium-demo*
+            marketing/demo-film/out/contact-*.jpg
