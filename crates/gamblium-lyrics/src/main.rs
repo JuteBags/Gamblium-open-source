@@ -206,6 +206,7 @@ mod win {
             return;
         }
         // `--snapshot DIR`: every look drawn to DIR\<preset>.png at the time `--at`, no window.
+        // `--lyrics FILE`: the words from an LRC file instead of looking the song up; `--zoom 2`: larger.
         if let Some(out) = arg(&args, "--snapshot") {
             let t = Track {
                 title: arg(&args, "--title").unwrap_or_else(|| "Kalyani".into()),
@@ -215,8 +216,14 @@ mod win {
                 duration_s: arg(&args, "--duration").and_then(|d| d.parse().ok()).unwrap_or(0.0),
             };
             let at_ms = (arg(&args, "--at").and_then(|d| d.parse::<f64>().ok()).unwrap_or(60.0) * 1000.0) as i64;
-            let lines = match lrc::find(&t) {
-                Ok(f) => f.synced.as_deref().map(lrc::parse).unwrap_or_default(),
+            let zoom = arg(&args, "--zoom").and_then(|z| z.parse::<f32>().ok()).unwrap_or(1.0).clamp(1.0, 4.0);
+            let own = arg(&args, "--lyrics").map(|f| std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}")));
+            let found = match own {
+                Some(text) => text.map(|x| lrc::parse(&x)),
+                None => lrc::find(&t).map(|f| f.synced.as_deref().map(lrc::parse).unwrap_or_default()),
+            };
+            let lines = match found {
+                Ok(l) => l,
                 Err(e) => {
                     eprintln!("{e}");
                     Vec::new()
@@ -286,15 +293,15 @@ mod win {
                         position_s: at_ms as f64 / 1000.0, duration_s: t.duration_s, hover, pointer: None, pressed: None,
                         panel_open: false, stage, looking_s: 0.5, compilation: None, notches: &[], shine, sparkle: Some(0.4),
                     };
-                    r.draw_card(&st, &card, &items, 1.0).0
+                    r.draw_card(&st, &card, &items, zoom).0
                 } else if st.layout == "words" {
                     let wd = crate::words::Words {
                         title: &song, playing: !paused, position_s: at_ms as f64 / 1000.0, duration_s: t.duration_s, hover,
                         pointer: None, pressed: None, dragging: None, panel_open: false, stage, mood, shine, sparkle: Some(0.4), click_through: false,
                     };
-                    r.draw_words(&st, &wd, &items, 1.0).0
+                    r.draw_words(&st, &wd, &items, zoom).0
                 } else {
-                    r.draw(&st, &items, if st.progress_bar { Some(at_ms as f32 / (t.duration_s.max(1.0) as f32 * 1000.0)) } else { None }, 0.45, 1.0, &[]).0
+                    r.draw(&st, &items, if st.progress_bar { Some(at_ms as f32 / (t.duration_s.max(1.0) as f32 * 1000.0)) } else { None }, 0.45, zoom, &[]).0
                 };
                 // `--bench`: how long a frame takes in each look (the slab and text layouts cached,
                 // as in a running window).
