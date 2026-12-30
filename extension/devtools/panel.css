@@ -158,7 +158,7 @@ table.reqs tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
 .dh-meta .code { font-weight: 700; }
 .chip { display: inline-flex; align-items: center; height: 20px; padding: 0 9px; border-radius: 6px; font-size: 11px; font-weight: 700; background: var(--surface-raised); border: 1px solid var(--border); }
 .chip.POST, .chip.PUT, .chip.PATCH, .chip.DELETE { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.dh-row2 { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.dh-row2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .oos-banner { color: var(--warn); background: var(--warn-fill); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); padding: 5px 10px; border-radius: 8px; font-size: 12px; display: inline-flex; gap: 8px; align-items: center; }
 .oos-banner button { padding: 2px 8px; font-size: 11px; }
 
@@ -181,7 +181,10 @@ tr.hinted td.k { color: var(--warn); }
 tr.hinted td.v { color: var(--warn); }
 
 .finding { border-left: 3px solid var(--warn); background: var(--warn-fill); padding: 8px 10px; border-radius: 6px; margin: 6px 0; font-size: 12px; }
-.finding.cookie { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+.finding.bad, .finding.cookie { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+/* A request that could not be sent says nothing about the target. */
+.sendfail { border-left: 3px solid var(--border); background: var(--surface-raised); color: var(--text-muted); padding: 8px 10px; border-radius: 6px; margin: 6px 0; font-size: 12px; }
+.scope-ok { color: var(--ok); font-size: 12px; margin: 0 0 10px; }
 .callout { background: var(--warn-fill); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); color: var(--text); padding: 8px 12px; border-radius: 6px; font-size: 12px; margin-bottom: 10px; }
 .callout b { color: var(--warn); }
 
@@ -223,4 +226,4 @@ textarea { width: 100%; background: var(--surface-raised); color: var(--text); b
 .fuzz-row { display: flex; align-items: baseline; gap: 6px; font-size: 12px; padding: 3px 6px; border-radius: 5px; }
 .fuzz-row code { background: var(--nested, #0003); padding: 1px 5px; border-radius: 4px; }
 .fuzz-row.finding { background: color-mix(in srgb, var(--warn, #d08770) 18%, transparent); }
-#race, #fuzz { margin-left: 4px; }
+.fuzz-row.finding.bad { background: color-mix(in srgb, var(--danger) 16%, transparent); }
