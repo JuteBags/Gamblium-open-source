@@ -8,6 +8,7 @@ import { faultLine } from './fault.js';
 import {
   tabsFound, fmtMb, fmtPct, fmtDelay, siteLabel, stateOf, countStates, statesLine, tabPill, sortTabs, meterPct, weightOf, freeLevel, cpuLevel, WEIGHT_MB, kindRows, reasonRows,
   filterTabs, mapBlocks, groupByWindow, GROUP_COLOURS, sleepSaid,
+  countsAsTab,
 } from './pages-logic.js';
 import { splitGroupIcon, GROUP_ICONS } from '../tabstats.js';
 import { CPU_LIMIT_CHOICES, hostOf } from '../cpulimit.js';
@@ -65,10 +66,11 @@ function renderFacts(counts, stats, status) {
 
 // One block per tab. Clicking a block finds that tab's row in the table.
 function renderMap() {
-  const list = mapBlocks(rows);
+  const web = rows.filter((r) => countsAsTab(r.url)); // the browser's own pages are not tabs here, as in the line above
+  const list = mapBlocks(web);
   // The count says what the strip shows: "2 of 7" when tabs without a reading are left out.
-  $('fTabs').textContent = list.length < rows.length ? `${list.length} of ${rows.length}` : String(rows.length);
-  $('fTabs').title = list.length < rows.length ? 'Tabs with no memory reading (the browser’s own pages) have no block' : '';
+  $('fTabs').textContent = list.length < web.length ? `${list.length} of ${web.length}` : String(web.length);
+  $('fTabs').title = list.length < web.length ? 'Tabs with no memory reading have no block' : '';
   const blocks = list.map((b) => {
     const r = b.row;
     const label = `${nameOf(r)}, ${r.state}${r.memoryMb === null ? '' : ', ' + fmtMb(r.memoryMb)}`;

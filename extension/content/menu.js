@@ -282,11 +282,11 @@
   };
   const CSS = `
     :host { all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none; }
-    .m { --bg: rgba(20,21,26,.86); --text: #E9EBF0; --muted: #9DA1AA; --faint: #6F7480; --rim: rgba(255,255,255,.11); --hi: rgba(233,235,240,.14); --shade: 0 22px 60px rgba(0,0,0,.6), 0 3px 10px rgba(0,0,0,.45);
+    .m { --bg: rgba(34,44,64,.96); --text: #E9EDF6; --muted: #B4BED2; --faint: #93A0B8; --rim: rgba(255,255,255,.11); --hi: rgba(233,235,240,.14); --shade: 0 22px 60px rgba(0,0,0,.6), 0 3px 10px rgba(0,0,0,.45);
       position: fixed; min-width: 252px; max-width: 320px; padding: 6px; border-radius: 16px; background: var(--bg); color: var(--text);
       -webkit-backdrop-filter: blur(26px) saturate(1.4); backdrop-filter: blur(26px) saturate(1.4);
       box-shadow: var(--shade), inset 0 0 0 1px var(--rim), inset 0 1px 0 rgba(255,255,255,.06); font: 400 13px/1 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; pointer-events: auto; user-select: none; -webkit-user-select: none; }
-    @media (prefers-color-scheme: light) { .m { --bg: rgba(250,250,252,.9); --text: #121316; --muted: #555B66; --faint: #8A909C; --rim: rgba(0,0,0,.10); --hi: rgba(18,19,22,.08); --shade: 0 22px 60px rgba(0,0,0,.2), 0 3px 10px rgba(0,0,0,.12); } }
+    @media (prefers-color-scheme: light) { .m { --bg: rgba(248,250,254,.97); --text: #131A28; --muted: #4D5972; --faint: #66728A; --rim: rgba(0,0,0,.10); --hi: rgba(18,19,22,.08); --shade: 0 22px 60px rgba(0,0,0,.2), 0 3px 10px rgba(0,0,0,.12); } }
     .strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 0 0 2px; }
     button { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 11px; width: 100%; height: 32px; padding: 0 10px; border-radius: 10px; color: var(--text); font: inherit; cursor: default; white-space: nowrap; }
     .strip button { grid-template-columns: 1fr; justify-items: center; height: 34px; padding: 0; color: var(--muted); background: rgba(127,127,127,.09); }
@@ -523,11 +523,11 @@
     Object.assign(host.style, { position: 'fixed', left: `${pos.left}px`, top: `${pos.top}px`, zIndex: 2147483647 });
     const root = host.attachShadow({ mode: 'closed' });
     root.innerHTML = `<style>
-      .c{font:13px/1.35 'Segoe UI',system-ui,sans-serif;background:#17181B;color:#E4E6EB;border:1px solid #2B2D33;border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:8px;min-width:280px;max-width:380px}
+      .c{font:13px/1.35 'Segoe UI',system-ui,sans-serif;background:#222C40;color:#E4E6EB;border:1px solid #3A4863;border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.35);display:flex;flex-direction:column;gap:8px;min-width:280px;max-width:380px}
       .t{display:flex;align-items:center;gap:8px;font-weight:600}.t i{width:8px;height:8px;border-radius:50%;background:#6CC48F;display:inline-block}
-      .p{font:13px 'Cascadia Mono',Consolas,monospace;background:#0D0E10;border:1px solid #2B2D33;border-radius:8px;padding:6px 8px;letter-spacing:.5px;word-break:break-all}
+      .p{font:13px 'Cascadia Mono',Consolas,monospace;background:#182030;border:1px solid #3A4863;border-radius:8px;padding:6px 8px;letter-spacing:.5px;word-break:break-all}
       .r{display:flex;gap:6px;align-items:center}.s{color:#9DA1AA;font-size:12px;flex:1}
-      button{font:inherit;color:inherit;background:#232428;border:1px solid #2B2D33;border-radius:8px;padding:4px 10px;cursor:pointer}button:hover{border-color:#9DA1AA}
+      button{font:inherit;color:inherit;background:#2D3950;border:1px solid #3A4863;border-radius:8px;padding:4px 10px;cursor:pointer}button:hover{border-color:#9DA1AA}
       @media (prefers-color-scheme: light){.c{background:#fff;color:#121316;border-color:#CDD1D9}.p{background:#F7F8FA;border-color:#CDD1D9}button{background:#F2F3F5;border-color:#CDD1D9}.s{color:#555B66}}
     </style><div class="c" role="status"><div class="t"><i></i>Strong password filled${twin ? ' in both fields' : ''}</div><div class="p" id="p">${'•'.repeat(pw.length)}</div><div class="r"><span class="s">Gamblium offers to save it when you send the form.</span><button id="show">Show</button><button id="copy">Copy</button><button id="x" aria-label="Close">✕</button></div></div>`;
     let shown = false;
