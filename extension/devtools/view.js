@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding, protoInject, protoPollutionFinding, deserPayloads, deserFinding } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding, protoInject, protoPollutionFinding, deserPayloads, deserFinding, CACHE_MARKER, CACHE_UNKEYED_HEADERS, cacheFinding } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -259,8 +259,8 @@ function showScope(rec) {
   }
 }
 function raceFuzzEnabled(rec, on) {
-  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)", nosql: "Inject NoSQL query operators ($ne/$gt/$regex) into a parameter to test for auth bypass", graphql: "Send a GraphQL introspection query to check whether the full schema is exposed", proto: "Inject a __proto__ key into a JSON body to test for prototype pollution", deser: "Send serialized-object gadgets (Java/PHP/Python markers) to test for insecure deserialization" };
-  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe", "nosql", "graphql", "proto", "deser"]) {
+  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)", nosql: "Inject NoSQL query operators ($ne/$gt/$regex) into a parameter to test for auth bypass", graphql: "Send a GraphQL introspection query to check whether the full schema is exposed", proto: "Inject a __proto__ key into a JSON body to test for prototype pollution", deser: "Send serialized-object gadgets (Java/PHP/Python markers) to test for insecure deserialization", cache: "Inject an unkeyed header (X-Forwarded-Host) and check whether a poisoned response would be cached" };
+  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe", "nosql", "graphql", "proto", "deser", "cache"]) {
     const b = $(id);
     if (!b) continue;
     b.disabled = !on;
@@ -1034,6 +1034,50 @@ function openDeser(rec) {
   });
 }
 
+// Web cache poisoning: inject an unkeyed header with a marker host and flag a response that reflects
+// it, is cacheable, and isn't keyed on that header — a poisoned copy would be served to others.
+function openCache(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "Web cache poisoning — unkeyed-header probe (in-scope target)" }), authBanner(host));
+  pane.append(el("div", { className: "muted", textContent: "Re-sends the request with an unkeyed header (X-Forwarded-Host, …) set to a marker host, and flags a response that reflects it, is cacheable, and isn't keyed (no Vary) on that header. A read only." }));
+  const run = el("button", { id: "cacheRun", className: "primary", textContent: "Probe unkeyed headers" });
+  const out = el("div", { style: "margin-top:10px" });
+  const rows = el("div", { className: "fuzz-rows" });
+  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out, rows);
+  let armed = false, running = false;
+  run.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true; run.className = "danger"; run.textContent = `Confirm: send ${CACHE_UNKEYED_HEADERS.length} header probes to ${host}`;
+      setTimeout(() => { if (armed) { armed = false; run.className = "primary"; run.textContent = "Probe unkeyed headers"; } }, 6000);
+      return;
+    }
+    armed = false; run.className = "primary"; run.textContent = "Probe unkeyed headers";
+    if (running) return;
+    running = true; run.disabled = true;
+    rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Running…" }));
+    let hit = null;
+    for (const header of CACHE_UNKEYED_HEADERS) {
+      const headers = base.headers.filter((h) => h.name.toLowerCase() !== header.toLowerCase()).concat([{ name: header, value: CACHE_MARKER }]);
+      const res = await send({ type: "pentest-resend", request: { ...base, headers } });
+      if (!res || res.ok === false) { rows.append(el("div", { className: "fuzz-row muted" }, [el("code", { textContent: header }), el("span", { textContent: `  ${(res && res.error) || "failed"}` })])); await wait(400); continue; }
+      const f = cacheFinding(res, CACHE_MARKER, header);
+      const tell = f.dangerous ? "  · POISONABLE" : f.reflected ? (f.keyed ? "  · reflected but keyed (Vary)" : "  · reflected, not cacheable") : "  · not reflected";
+      rows.append(el("div", { className: "fuzz-row " + (f.dangerous ? "finding" : "") }, [el("code", { textContent: header }), el("span", { className: "muted", textContent: `  ${res.status}` }), el("span", { textContent: tell })]));
+      if (f.dangerous) { hit = { header, f }; break; }
+      await wait(400);
+    }
+    out.replaceChildren(el("div", { className: hit ? "finding" : "muted", textContent: hit ? `Web cache poisoning (${hit.header}): the server reflected an unkeyed header into a cacheable response that isn't keyed on it — a poisoned copy would be served to every user. Key the cache on the header, or stop reflecting it.` : "No poisonable header this run. Reflected headers were either not cacheable or keyed on (Vary)." }));
+    send({ type: "pentest-log", entry: { action: "cache-poison", host, count: CACHE_UNKEYED_HEADERS.length } });
+    running = false; run.disabled = false;
+  });
+}
+
 function addToScopeBtn(host) {
   const b = el("button", { textContent: "Add to scope" });
   let armed = false;
@@ -1674,6 +1718,7 @@ export function initView(a) {
   $("graphql")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openGraphql(rec); });
   $("proto")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openProto(rec); });
   $("deser")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openDeser(rec); });
+  $("cache")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openCache(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);

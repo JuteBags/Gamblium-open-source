@@ -581,3 +581,19 @@ test("deserialization: the gadget payloads carry known markers, and an instantia
   assert.ok(deserFinding({ body: "Fatal error: __wakeup() called" }).instantiated);
   assert.equal(deserFinding({ body: '{"object_instantiated":false}' }).dangerous, false);
 });
+
+import { CACHE_MARKER, CACHE_UNKEYED_HEADERS, cacheFinding } from "./lib.js";
+
+test("cache poisoning: reflected + cacheable + unkeyed is dangerous; Vary or no-store clears it", () => {
+  assert.ok(CACHE_UNKEYED_HEADERS.includes("X-Forwarded-Host"));
+  const reflected = (cc, vary) => ({ body: `<link href="//${CACHE_MARKER}/x">`, headers: [{ name: "Cache-Control", value: cc }].concat(vary ? [{ name: "Vary", value: vary }] : []) });
+  assert.ok(cacheFinding(reflected("public, max-age=60", ""), CACHE_MARKER, "X-Forwarded-Host").dangerous);
+  // keyed on the header (Vary) → the poisoned copy isn't shared → safe
+  assert.equal(cacheFinding(reflected("public, max-age=60", "X-Forwarded-Host"), CACHE_MARKER, "X-Forwarded-Host").dangerous, false);
+  // not cacheable → safe
+  assert.equal(cacheFinding(reflected("private, no-store", ""), CACHE_MARKER, "X-Forwarded-Host").dangerous, false);
+  // reflected but not cacheable at all
+  assert.equal(cacheFinding({ body: `//${CACHE_MARKER}/x`, headers: [] }, CACHE_MARKER, "X-Forwarded-Host").dangerous, false);
+  // the lab flag is a hit regardless
+  assert.ok(cacheFinding({ body: "lab-flag{cache-poison}", headers: [] }, CACHE_MARKER, "X-Forwarded-Host").dangerous);
+});
