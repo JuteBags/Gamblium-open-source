@@ -1,6 +1,6 @@
 # Install and first start
 
-You need a PC with Windows, 64-bit. You don't need admin rights or any other program.
+You need a PC with Windows 11, 64-bit. We haven't tested Windows 10. You don't need admin rights or any other program.
 
 1. Open the [latest release](https://github.com/JuteBags/Gamblium-open-source/releases/latest) and download
    **`Gamblium-Setup-`** followed by the version number.

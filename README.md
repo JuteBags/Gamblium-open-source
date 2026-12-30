@@ -87,7 +87,7 @@ checksum, and shows **Restart to update** in its menu; your windows and tabs com
 ![Torrent view](docs/design/torrent-view-dark.png)
 
 ### Made to be driven by AI agents
-- **`gamblium ctl`** and named sessions (**`gamblium-cli`**): 113 commands for tabs, pages,
+- **`gamblium ctl`** and named sessions (**`gamblium-cli`**): 114 commands for tabs, pages,
   forms, input, downloads, cookies, network rules and capture, traces, video and screenshots, from any terminal or script.
   Reference: [docs/agent-cli.md](docs/agent-cli.md).
 - Sessions run **hidden** (no window) and **lean**: a page loads, the agent acts, the page freezes
