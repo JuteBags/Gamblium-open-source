@@ -237,3 +237,25 @@ test("refs, modifier keys, points and wheel ticks are read strictly", async () =
   assert.deepEqual(wheelDelta("left"), [-300, 0]);
   assert.equal(wheelDelta("sideways"), null);
 });
+
+test("hidden shutdown gets a bounded write hint without exposing cookie contents", async (t) => {
+  let changed;
+  const before = globalThis.chrome;
+  t.after(() => { if (before) globalThis.chrome = before; else delete globalThis.chrome; });
+  globalThis.chrome = {
+    tabs: { query: async () => [] },
+    cookies: { onChanged: { addListener: (fn) => { changed = fn; } } },
+  };
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const ctl = makeCtl({ noWindow: true });
+  const closing = () => ctl({ op: "tabs", closing: true });
+  changed({ cookie: { session: true } });
+  assert.equal((await closing()).cookieWaitMs, undefined);
+  changed({ cookie: { session: false, value: "fixture" } });
+  now += 12000;
+  assert.deepEqual(await ctl({ op: "tabs" }), { ok: true, tabs: [] });
+  assert.deepEqual(await closing(), { ok: true, tabs: [], cookieWaitMs: 19000 });
+  now += 20000;
+  assert.equal((await closing()).cookieWaitMs, 0);
+});

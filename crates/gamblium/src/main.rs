@@ -2122,7 +2122,10 @@ fn run_launch(mut a: LaunchArgs) -> Result<(), String> {
         println!("prepared: the profile's one-time steps are done; no window opened");
         return Ok(());
     }
-    launch::spawn_detached(&brave, &args).map_err(|e| format!("could not start Brave: {e}"))?;
+    let pid = launch::spawn_detached_pid(&brave, &args).map_err(|e| format!("could not start Brave: {e}"))?;
+    if std::env::var_os("GAMBLIUM_REPORT_LAUNCH_PID").is_some() {
+        println!("gamblium-launched-pid={pid}");
+    }
     Ok(())
 }
 

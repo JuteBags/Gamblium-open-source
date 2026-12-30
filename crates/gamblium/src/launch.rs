@@ -535,14 +535,18 @@ pub fn no_console_window(cmd: &mut std::process::Command) -> &mut std::process::
 }
 
 pub fn spawn_detached(exe: &Path, args: &[String]) -> io::Result<()> {
+    spawn_detached_pid(exe, args).map(|_| ())
+}
+
+pub fn spawn_detached_pid(exe: &Path, args: &[String]) -> io::Result<u32> {
     use std::process::{Command, Stdio};
     keep_our_output_to_ourselves();
     let mut args = args.to_vec();
     if exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case(crate::sessions::BROWSER_EXE)) {
         recover_after_crash(exe, &mut args);
     }
-    no_console_window(Command::new(exe).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())).spawn()?;
-    Ok(())
+    let child = no_console_window(Command::new(exe).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())).spawn()?;
+    Ok(child.id())
 }
 
 /// A file in the profile folder: when a start last brought the tabs back after an unclean exit.

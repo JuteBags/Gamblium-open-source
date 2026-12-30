@@ -259,8 +259,14 @@ gamblium-cli delete work                 stop it and delete its folder
   sleep; it keeps its place and a command for it wakes it. Add `keep=true`
   to one `open`, or `set work keep-tabs=on`, to leave it awake.
 - A stopped session starts by itself, hidden, when a command is sent to it.
-- When a session starts, its tabs come back asleep: nothing is loaded and
-  they use no memory or CPU. A command for a tab (`text tab=<id>`, `click`,
+- A clone or fork can start a stopped source temporarily. The source stops
+  again after the copy. A source that was already running stays running.
+- Closing a hidden session with web tabs allows five seconds for delayed
+  storage writes. A recent persistent cookie change can extend that wait
+  to 31 seconds from the change. This is a best effort, and a browser
+  crash or worker restart can still lose recent writes.
+- When a session starts, its tabs come back asleep. The browser may fetch
+  site icons. A command for a tab (`text tab=<id>`, `click`,
   `screenshot` ...) wakes that one tab and waits for its page; the others
   stay asleep. `sleep tab=<id>` puts one back.
 - A session brings its own environment every time it is used: its logins,

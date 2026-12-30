@@ -1774,6 +1774,12 @@ export function wallHint(wall, noWindow) {
 const agentProfileOnly = () => (chrome.runtime.getManifest().host_permissions || []).includes("<all_urls>");
 
 export function makeCtl(deps) {
+  // Hidden Chromium batches persistent cookie writes. Remember only when a
+  // change happened, never a cookie or site. A worker restart can drop this hint.
+  let cookieChangedAt = 0;
+  if (deps.noWindow) globalThis.chrome?.cookies?.onChanged?.addListener(({ cookie }) => {
+    if (!cookie.session) cookieChangedAt = Date.now();
+  });
   const idMaps = async () => (deps.idMaps ? deps.idMaps() : null);
   if (deps.idMaps) idNow = async (id) => followId(await deps.idMaps(), id);
   if (deps.lastUrl) lastUrlOf = (id) => deps.lastUrl(id);
@@ -1819,6 +1825,9 @@ export function makeCtl(deps) {
       if (c.q !== undefined) {
         const q = String(c.q).toLowerCase();
         tabs = tabs.filter((t) => t.title.toLowerCase().includes(q) || t.url.toLowerCase().includes(q));
+      }
+      if (c.closing && cookieChangedAt) {
+        return { ok: true, tabs, cookieWaitMs: Math.max(0, 31000 - (Date.now() - cookieChangedAt)) };
       }
       return { ok: true, tabs };
     },
