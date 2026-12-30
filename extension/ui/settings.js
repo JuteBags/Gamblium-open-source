@@ -863,8 +863,11 @@ $('lyrKnobFile').addEventListener('change', async () => {
 let skillTargets = [];
 function showSkillTarget() {
   const t = skillTargets.find((x) => x.id === $('skillAgent').value);
-  $('skillWhere').textContent = t ? `Into ${t.folder}${t.installed ? ' (there already: it is replaced with this version)' : ''}${t.found ? '' : '. This agent was not found on this computer.'}` : '';
-  $('skillAdd').disabled = !t;
+  const update = !t?.installed ? '' : t.backsUpPrevious
+    ? ' Your existing skill will be backed up before the update.'
+    : ' Update the Gamblium helper first to protect your existing skill.';
+  $('skillWhere').textContent = t ? `Into ${t.folder}.${update}${t.found ? '' : ' This agent was not found on this computer.'}` : '';
+  $('skillAdd').disabled = !t || (t.installed && !t.backsUpPrevious);
   $('skillAdd').textContent = t && t.installed ? 'Update the skill' : 'Add the skill';
 }
 async function loadSkillTargets(keep) {
@@ -890,6 +893,7 @@ $('skillAdd').addEventListener('click', async () => {
   $('skillSaid').textContent = 'Adding…';
   const r = await helper({ type: 'skill-install', agent: id }).catch((e) => ({ ok: false, error: String(e) }));
   $('skillSaid').textContent = r && r.ok ? `Added to ${r.agent} (${r.folder}). It is used from the agent's next session.` : faultLine(r, 'The skill was not added.');
+  if (r?.ok && r.backup) $('skillSaid').append(` Previous files saved at ${r.backup}`);
   await loadSkillTargets(id);
 });
 $('skillDownload').addEventListener('click', async () => {

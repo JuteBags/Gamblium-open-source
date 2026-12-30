@@ -15,6 +15,10 @@ Baseline fda03e3 · 30 December 2026 · [Feature inventory](features-diff.md). P
 Run [the headed checks](../tools/live-ui.mjs) with `node tools/live-ui.mjs` after installing dependencies and building the release executable. The checks launch a visible Brave window with a fresh profile, load this checkout’s extension and use a local sample page. Leave the test window in front. The script prints the temporary evidence directory. It closes the browser and retains the profile.
 
 - **13 and 56** · Opened two pages in split view from the toolbar. Both kept the same split ID and remained unfrozen and undiscarded after bulk sleep. Left the split, entered Focus and returned via the right-click menu to the same window and active tab.
+- **05, policy tests only** · The low-memory tests verified candidate order and protected work. No live memory-pressure test yet.
+- **14 and 16** · The command dispatcher and help agreed on all 114 operations. Both generated references passed `node tools/gen-agent-docs.mjs --check`. The hidden-session fixture preserved a loopback storage marker on reopen, and the live Sessions page preserved project preferences.
+- **31, partial** · The installer test covered missing directories, a modified old copy, an unrelated neighbouring folder and missing source files. Previous files now survive an update in a separate backup. The owner-only installation path still needs UI verification.
+- **35, partial** · Saved sets are deliberately hidden on the Sessions page. Tested the injected functions on a real local HTML form. Capture omitted dummy password, code, labelled card and API-key inputs and a token-named storage key. Restore skipped a field changed to password and a legacy token. Ordinary text and layout survived. Filtering uses names and labels and cannot identify every sensitive value.
 - **32 and 34** · Use `node tools/live-ui.mjs --sessions` with the native helper installed. Created six named projects from the Sessions page. Three used distinct loopback proxy settings and three had no proxy. Stopped each pair using the bulk control, reopened all six from the row menus and verified that names, IDs, separate folders and proxy settings were preserved. All six stopped at the end. This checks settings isolation only. It does not test network routing. Cancel now clears unfinished input and restores the Proxy button.
 - **54** · Opened the toolbar command bar over Brave Settings. Keyboard search found Download video, explained why it was disabled and ignored Enter. Escape closed the bar. The OS-level Alt+K binding still needs a separate check.
 - **55 and 57** · Escape inside the preview returned focus to the original link. A custom search alias with extra spaces routed two words to the loopback server. Removing the alias restored ordinary search suggestions.
@@ -53,9 +57,9 @@ Verify foreground, split view, upload and audio exclusions on dummy tabs. Compar
 
 Check permissions, private logs, failed saves and stopped sessions with offline examples.
 
-- [ ] 14 · `gamblium-cli` · [sessions.rs](../crates/gamblium/src/sessions.rs) — Check help and generated command reference against actual dispatch.
+- [x] 14 · `gamblium-cli` · [sessions.rs](../crates/gamblium/src/sessions.rs) — Check help and generated command reference against actual dispatch.
 - [ ] 15 · Works on the browser you use · [agent.js](../extension/agent.js) — Decline a request for access to a personal window and verify no side effect.
-- [ ] 16 · Hidden named sessions · [sessions.rs](../crates/gamblium/src/sessions.rs) — Stop and reopen a test session, verifying a harmless local preference.
+- [x] 16 · Hidden named sessions · [sessions.rs](../crates/gamblium/src/sessions.rs) — Stop and reopen a test session, verifying a harmless local preference.
 - [ ] 17 · Show or hide a session · [sessions.rs](../crates/gamblium/src/sessions.rs) — Toggle visibility twice and confirm a single browser instance.
 - [ ] 18 · Load, then stop · [background.js](../extension/background.js) — Verify that stopping load preserves offline form state.
 - [ ] 19 · Change the network · [netroute.js](../extension/netroute.js) — Reset a synthetic network setting and verify no effect in a second session.

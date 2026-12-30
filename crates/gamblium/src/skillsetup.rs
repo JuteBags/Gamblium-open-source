@@ -45,6 +45,7 @@ pub fn targets_in(home: &Path) -> Vec<Value> {
                 "id": id, "name": name,
                 "found": under(home, root).is_dir(),
                 "installed": dir.join("SKILL.md").is_file(),
+                "backsUpPrevious": true,
                 "folder": dir.display().to_string(),
             })
         })
@@ -56,19 +57,47 @@ pub fn targets() -> Result<Value, String> {
     Ok(json!({ "ok": true, "targets": targets_in(&home), "skill": source().is_some() }))
 }
 
-/// Copies the skill into one agent's skills folder (replacing an older copy of it).
+/// Stage outside the agent's skill search path. Preserve the entire prior
+/// directory, including local edits and files not shipped by Gamblium.
 pub fn install_in(home: &Path, src: &Path, id: &str) -> Result<Value, String> {
     let (_, name, _, skills) = TARGETS.iter().find(|t| t.0 == id).ok_or("unknown agent")?;
     let dest = under(home, skills).join(SKILL);
-    let staged = dest.with_file_name(format!("{SKILL}.new"));
-    let _ = fs::remove_dir_all(&staged);
-    fs::create_dir_all(staged.parent().unwrap()).map_err(|e| e.to_string())?;
-    let files = crate::install::copy_tree(src, &staged).map_err(|e| e.to_string())?;
-    if dest.is_dir() {
-        fs::remove_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    if !src.join("SKILL.md").is_file() {
+        return Err("the skill source is missing SKILL.md".into());
     }
-    fs::rename(&staged, &dest).map_err(|e| e.to_string())?;
-    Ok(json!({ "ok": true, "agent": name, "folder": dest.display().to_string(), "files": files }))
+    let updating = dest.try_exists().map_err(|e| e.to_string())?;
+    if updating && (!dest.join("SKILL.md").is_file() || dest.is_symlink()) {
+        return Err(format!("{} is already in use. No files were changed.", dest.display()));
+    }
+    let mut nonce = [0u8; 8];
+    getrandom::getrandom(&mut nonce).map_err(|e| e.to_string())?;
+    let backups = home.join(".gamblium-skill-backups");
+    let work = backups.join(format!("{id}-{:016x}", u64::from_le_bytes(nonce)));
+    fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&backups).map_err(|e| e.to_string())?;
+    fs::create_dir(&work).map_err(|e| e.to_string())?;
+    let staged = work.join("new");
+    let previous = work.join(SKILL);
+    let result = (|| {
+        let files = crate::install::copy_tree(src, &staged).map_err(|e| e.to_string())?;
+        if updating {
+            fs::rename(&dest, &previous).map_err(|e| format!("{}: {e}", dest.display()))?;
+        }
+        if let Err(e) = fs::rename(&staged, &dest) {
+            if updating && fs::rename(&previous, &dest).is_err() {
+                return Err(format!("Update failed ({e}). Previous files are at {}", previous.display()));
+            }
+            return Err(e.to_string());
+        }
+        Ok(json!({ "ok": true, "agent": name, "folder": dest.display().to_string(), "files": files,
+            "backup": updating.then(|| previous.display().to_string()) }))
+    })();
+    // Only the private staging directory is disposable. Never remove a backup.
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&staged);
+    }
+    let _ = fs::remove_dir(&work);
+    result
 }
 
 pub fn install(id: &str) -> Result<Value, String> {
@@ -126,7 +155,21 @@ mod tests {
         install_in(&home, &src, "claude").unwrap();
         assert!(home.join(".claude").join("skills").join("gamblium-cli").join("references").join("commands.md").is_file());
         assert_eq!(targets_in(&home).iter().find(|x| x["id"] == "claude").unwrap()["installed"], true);
-        install_in(&home, &src, "claude").unwrap(); // again: replaced, not nested
+        let dest = home.join(".claude/skills/gamblium-cli");
+        fs::write(dest.join("SKILL.md"), "my edits").unwrap();
+        fs::write(dest.join("local.md"), "keep").unwrap();
+        let other = dest.with_file_name("gamblium-cli.new");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("draft"), "keep").unwrap();
+        let updated = install_in(&home, &src, "claude").unwrap();
+        let backup = Path::new(updated["backup"].as_str().unwrap());
+        assert_eq!(fs::read_to_string(backup.join("SKILL.md")).unwrap(), "my edits");
+        assert_eq!(fs::read_to_string(backup.join("local.md")).unwrap(), "keep");
+        assert_eq!(fs::read_to_string(other.join("draft")).unwrap(), "keep");
+        assert_eq!(fs::read(dest.join("SKILL.md")).unwrap(), fs::read(src.join("SKILL.md")).unwrap());
+        assert!(install_in(&home, &base.join("missing"), "claude").is_err());
+        assert!(dest.join("SKILL.md").is_file());
+        assert!(install_in(&home, &src, "codex").unwrap()["backup"].is_null());
         assert!(!home.join(".claude").join("skills").join("gamblium-cli").join("gamblium-cli").exists());
         assert!(install_in(&home, &src, "../evil").is_err());
 
