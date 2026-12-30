@@ -1215,7 +1215,14 @@ table.tabs tbody tr.lit td.actions button { opacity: 1; }
 
 /* ==== Group icons (Tabs and memory > Groups): an emoji in front of the group's name ==== */
 .gname { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.gname .gdot { white-space: nowrap; }
+.gname { max-width: 100%; }
+.gname .gdot { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.gname .iconbtn { flex: none; }
+/* The card is narrow: the awake count sits under the name and a long name is shortened, so the limit button at
+   the end of the row is never cut off. */
+#groups tr:not(.limitedit) > td:first-child { width: 100%; max-width: 0; }
+#groups .gawake { display: block; margin-left: 18px; color: var(--text-muted); font-size: 13px; white-space: nowrap; }
+#groups td.num button { white-space: pre; height: auto; min-height: 28px; line-height: 1.25; text-align: right; }
 .iconbtn { font-size: 12px; padding: 1px 7px; height: auto; min-height: 0; opacity: .7; }
 tr:hover .iconbtn, .iconbtn[aria-expanded="true"] { opacity: 1; }
 tr.limitedit td { white-space: normal; }
