@@ -1057,3 +1057,30 @@ export function deserFinding(res) {
   const flag = /lab-flag\{[^}]*deser/i.test(body);
   return { hit: instantiated || flag, instantiated, flag, dangerous: instantiated || flag };
 }
+
+// ---- Web cache poisoning (owner, Dec 30 2026) ------------------------------
+// Sends an unkeyed request header (X-Forwarded-Host, …) with a marker host, and flags a response
+// that (a) reflects the marker into the body AND (b) is cacheable AND (c) does not key the cache on
+// that header (no Vary) — so the poisoned response would be served to other users. A read only.
+
+export const CACHE_MARKER = "gxcache.evil.example";
+export const CACHE_UNKEYED_HEADERS = ["X-Forwarded-Host", "X-Forwarded-Scheme", "X-Host", "X-Forwarded-Server", "X-Original-URL"];
+
+/** headerValue, case-insensitive (local copy to avoid import churn). */
+function hv(headers, name) {
+  const n = name.toLowerCase();
+  return (headers || []).find((h) => String(h.name).toLowerCase() === n)?.value || "";
+}
+
+/** The response reflects our injected unkeyed header into the body, is cacheable, and is not keyed on
+ *  that header — i.e. a poisoned copy would be cached and served to others. */
+export function cacheFinding(res, marker, headerName) {
+  const body = String(res?.body || "");
+  const reflected = body.includes(marker);
+  const cc = hv(res?.headers, "cache-control");
+  const vary = hv(res?.headers, "vary");
+  const cacheable = (/public|max-age=[1-9]|s-maxage=[1-9]/i.test(cc) || (!cc && hv(res?.headers, "expires"))) && !/no-store|private|no-cache/i.test(cc);
+  const keyed = new RegExp(headerName.replace(/[-]/g, "\\-"), "i").test(vary);
+  const flag = /lab-flag\{[^}]*cache/i.test(body);
+  return { reflected, cacheable: !!cacheable, keyed, flag, dangerous: (reflected && !!cacheable && !keyed) || flag };
+}
