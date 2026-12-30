@@ -988,3 +988,24 @@ export function nosqlFinding(baseline, res) {
   const dangerous = flag || statusFlip || (rStatus >= 200 && rStatus < 300 && authed);
   return { hit: dangerous, flag, statusFlip, status: [bStatus, rStatus], dangerous };
 }
+
+// ---- GraphQL introspection (owner, Dec 30 2026) -----------------------------
+// Sends an introspection query to a GraphQL endpoint and flags a server that answers with its full
+// schema — introspection left on in production hands an attacker the whole type/query/mutation map.
+// A read only.
+
+export const GRAPHQL_INTROSPECTION = JSON.stringify({ query: "query IntrospectionQuery { __schema { queryType { name } types { name kind } } }" });
+
+/** True if a request looks like GraphQL: a /graphql path, or a JSON body carrying a `query` string. */
+export function isGraphqlRequest(request) {
+  if (/\/graphql\b/i.test(request?.url || "")) return true;
+  try { return typeof JSON.parse(request?.body || "{}").query === "string"; } catch { return false; }
+}
+
+/** The endpoint answered the introspection query with a schema (introspection is enabled). */
+export function graphqlFinding(res) {
+  const body = String(res?.body || "");
+  const schema = /"__schema"|"queryType"|"__type"|"types"\s*:\s*\[/.test(body);
+  const flag = /lab-flag\{[^}]*graphql/i.test(body);
+  return { hit: schema || flag, introspectionEnabled: schema, flag, dangerous: schema || flag };
+}
