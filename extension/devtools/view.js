@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding } from "./lib.js";
+import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -259,8 +259,8 @@ function showScope(rec) {
   }
 }
 function raceFuzzEnabled(rec, on) {
-  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)", nosql: "Inject NoSQL query operators ($ne/$gt/$regex) into a parameter to test for auth bypass" };
-  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe", "nosql"]) {
+  const titles = { race: "Fire many identical requests together to find a race", fuzz: "Try a small safe payload set against one parameter", xss: "Check a parameter for reflected XSS and scan the page for DOM-XSS sinks", checks: "Check this request for open redirect, CORS misconfiguration and CSRF", inject: "Probe one parameter for path traversal, command injection, SSTI and SSRF", upload: "Re-send a captured file upload with dangerous extensions to test the type filter", xxe: "Re-send a captured XML request with an external-entity payload (XXE)", nosql: "Inject NoSQL query operators ($ne/$gt/$regex) into a parameter to test for auth bypass", graphql: "Send a GraphQL introspection query to check whether the full schema is exposed" };
+  for (const id of ["race", "fuzz", "xss", "checks", "inject", "upload", "xxe", "nosql", "graphql"]) {
     const b = $(id);
     if (!b) continue;
     b.disabled = !on;
@@ -913,6 +913,46 @@ function openNosql(rec) {
   });
 }
 
+// GraphQL: send an introspection query and flag a server that returns its full schema (introspection
+// left enabled in production). One scope-gated send; a read only.
+function openGraphql(rec) {
+  if (rec.scope !== "in") return;
+  const req = rec.har.request || {};
+  const host = hostOf(req.url || "");
+  const base = { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "" };
+  showPane("req");
+  const pane = $("pane-req");
+  pane.replaceChildren();
+  pane.append(el("h4", { textContent: "GraphQL — introspection probe (in-scope target)" }), authBanner(host));
+  if (!isGraphqlRequest({ url: base.url, body: base.body })) {
+    pane.append(el("div", { className: "muted", textContent: "This doesn't look like a GraphQL endpoint (no /graphql path and no JSON body with a \"query\"). Capture a GraphQL request and try again." }), backBtn(rec));
+    return;
+  }
+  pane.append(el("div", { className: "muted", textContent: "Sends an introspection query (POST, application/json) and checks whether the server returns its full schema. A read only." }));
+  const run = el("button", { id: "graphqlRun", className: "primary", textContent: "Check introspection" });
+  const out = el("div", { style: "margin-top:10px" });
+  pane.append(el("div", { className: "row" }, [run, backBtn(rec)]), out);
+  let armed = false, running = false;
+  run.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true; run.className = "danger"; run.textContent = `Confirm: send one introspection query to ${host}`;
+      setTimeout(() => { if (armed) { armed = false; run.className = "primary"; run.textContent = "Check introspection"; } }, 6000);
+      return;
+    }
+    armed = false; run.className = "primary"; run.textContent = "Check introspection";
+    if (running) return;
+    running = true; run.disabled = true;
+    out.replaceChildren(el("div", { className: "muted", textContent: "Sending…" }));
+    const headers = base.headers.filter((h) => h.name.toLowerCase() !== "content-type").concat([{ name: "Content-Type", value: "application/json" }]);
+    const res = await send({ type: "pentest-resend", request: { url: base.url, method: "POST", headers, body: GRAPHQL_INTROSPECTION } });
+    if (!res || res.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (res && res.error) || "the request failed" })); running = false; run.disabled = false; return; }
+    const f = graphqlFinding(res);
+    out.replaceChildren(el("div", { className: f.dangerous ? "finding" : "muted", textContent: f.dangerous ? `GraphQL introspection is ENABLED (${res.status}) — the server returned its full schema (types, queries, mutations) to an unauthenticated query. Disable introspection in production.` : `No schema returned (${res.status}). Introspection looks disabled, or this is not a GraphQL endpoint.` }));
+    send({ type: "pentest-log", entry: { action: "graphql", host, count: 1 } });
+    running = false; run.disabled = false;
+  });
+}
+
 function addToScopeBtn(host) {
   const b = el("button", { textContent: "Add to scope" });
   let armed = false;
@@ -1550,6 +1590,7 @@ export function initView(a) {
   $("upload")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openUpload(rec); });
   $("xxe")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openXxe(rec); });
   $("nosql")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openNosql(rec); });
+  $("graphql")?.addEventListener("click", () => { const rec = entries.find((e) => e.id === selected); if (rec) openGraphql(rec); });
   $("resend").addEventListener("click", () => {
     const rec = entries.find((e) => e.id === selected);
     if (rec) openResend(rec);

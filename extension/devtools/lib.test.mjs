@@ -540,3 +540,19 @@ test("NoSQL: a flip from a failing baseline to an authenticated response is the 
   assert.ok(nosqlFinding(base, { status: 200, body: "lab-flag{nosqli}" }).flag);
   assert.equal(nosqlFinding(base, { status: 401, body: '{"ok":false}' }).dangerous, false);
 });
+
+import { GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding } from "./lib.js";
+
+test("GraphQL: a /graphql or query-bearing request is recognised and the probe asks for the schema", () => {
+  assert.ok(isGraphqlRequest({ url: "https://h/graphql", body: "" }));
+  assert.ok(isGraphqlRequest({ url: "https://h/api", body: '{"query":"{me{id}}"}' }));
+  assert.equal(isGraphqlRequest({ url: "https://h/api", body: '{"x":1}' }), false);
+  assert.match(JSON.parse(GRAPHQL_INTROSPECTION).query, /__schema/);
+});
+
+test("GraphQL: a schema answer (or the lab flag) means introspection is enabled; an error/empty is not", () => {
+  assert.ok(graphqlFinding({ body: '{"data":{"__schema":{"types":[{"name":"Query"}]}}} lab-flag{graphql}' }).dangerous);
+  assert.ok(graphqlFinding({ body: '{"data":{"queryType":{"name":"Query"}}}' }).introspectionEnabled);
+  assert.equal(graphqlFinding({ body: '{"errors":[{"message":"introspection disabled"}]}' }).dangerous, false);
+  assert.equal(graphqlFinding({ body: '{"data":{}}' }).dangerous, false);
+});
