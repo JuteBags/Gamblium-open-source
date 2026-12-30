@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test } from "node:test";
-import { OPS, pageEval, adoptIds, idPairs, wallHint, answerIds, emptyIdMaps, firstId, followId, keyEvent, makeCtl, noteReplaced, openableUrl, sessionNameError, validateSetting } from "./agent.js";
+import { OPS, pageEval, adoptIds, idPairs, wallHint, answerIds, emptyIdMaps, firstId, followId, keyEvent, makeCtl, noteReplaced, openableUrl, recordWants, sessionNameError, validateSetting } from "./agent.js";
+
+test("the GIF recorder auto-frames the right commands per mode", () => {
+  // navigate (default): page-changing ops only — silent evals/clicks do not add frames.
+  assert.equal(recordWants("navigate", "navigate", false), true);
+  assert.equal(recordWants("navigate", "open", false), true);
+  assert.equal(recordWants("navigate", "back", false), true);
+  assert.equal(recordWants("navigate", "eval", false), false); // a silent background eval: no frame
+  assert.equal(recordWants("navigate", "click", false), false);
+  assert.equal(recordWants("navigate", "eval", true), true);   // unless eval=true was asked for
+  assert.equal(recordWants("navigate", "navigate", true), true);
+  // command: every acting command frames.
+  assert.equal(recordWants("command", "eval", false), true);
+  assert.equal(recordWants("command", "click", false), true);
+  // manual: only an explicit record-frame (the auto path never frames).
+  assert.equal(recordWants("manual", "navigate", true), false);
+  assert.equal(recordWants("manual", "eval", true), false);
+});
 
 test("an agent may open web pages only, never files or browser pages", async () => {
   assert.deepEqual(openableUrl("https://example.com/a?b=1"), { ok: true, url: "https://example.com/a?b=1" });

@@ -131,9 +131,10 @@ export const OPS = {
   "state-save": ["cookies", "out=<file.json> [domain=<example.com>] [origins=<https://a.com,https://b.com>]", "the sign-ins as a file: all cookies, and localStorage of the sites open now and those named. Playwright's storageState format, so either can use the other's (agent profile only)"],
   "state-load": ["cookies", "file=<file.json>", "take the sign-ins of such a file into this session (agent profile only)"],
 
-  "record-start": ["recording", "[tab=<id>]", "start a GIF of a tab: a picture now and one after every command on it given with tab=; labelled with where it clicked and what it did (labels never show typed text; the pictures show the page as it is)"],
+  "record-start": ["recording", "[tab=<id>] [on=navigate|command|manual] [eval=true] [cap=<60>]", "start a GIF of a tab (works with no window too). on=navigate (default): a picture when the page changes (navigate, open, reload, back, forward); on=command: after every command on it; on=manual: only when you call record-frame. eval=true also snaps when an eval changes the page. At most cap pictures (default 60). Identical consecutive pictures are dropped. Labels never show typed text"],
+  "record-frame": ["recording", "[label=<text>]", "take one picture of the recorded tab now (for a shot at the exact moment you want, e.g. just after a result appears)"],
   "record-stop": ["recording", "", "take the last picture and stop adding"],
-  "record-save": ["recording", "out=<file.gif> [width=<800>] [ms=<1000 per picture>] [labels=false] [clicks=false] [progress=false]", "draw the pictures into an animated GIF"],
+  "record-save": ["recording", "out=<file.gif> [width=<900>] [ms=<1200 per picture>] [labels=false] [clicks=false] [progress=false]", "draw the pictures into an animated GIF"],
   "record-clear": ["recording", "", "forget the recorded pictures"],
   "video-start": ["recording", "[tab=<id>] [viewport=<1280x720>] [fps=<8>]", "film a tab as it moves, 10 minutes at most; it works with no window too (agent's browser only)"],
   "video-stop": ["recording", "out=<file.webm>", "end the film and save it"],
@@ -1476,6 +1477,25 @@ export function noteReplaced(maps, added, removed) {
   return { fwd: trim(fwd), origin: trim(origin) };
 }
 
+// ---- GIF recorder (record-start) state, shared with background.js ------------------------------
+export const REC_KEY = "agentRecording";
+// Ops that change what the page shows (a new document, a reload, history). The default recording
+// mode frames only on these, so a run full of silent background evals does not fill the GIF.
+const FRAME_ON_NAVIGATE = new Set(["open", "navigate", "reload", "full-reload", "back", "forward", "activate"]);
+/** Does an auto (per-command) frame get taken for this op, in this recording mode? */
+export function recordWants(mode, op, snapEval) {
+  if (mode === "command") return true;
+  if (mode === "manual") return false;
+  // "navigate" (default): page-changing ops, plus eval when the recording opted into snapping on it.
+  return FRAME_ON_NAVIGATE.has(op) || (!!snapEval && op === "eval");
+}
+/** A hidden tab is discarded and comes back under a new id: keep the recording bound to it, so a
+ *  freeze/discard mid-run does not silently stop the GIF (called from background.js onReplaced). */
+export async function recordingTabReplaced(added, removed) {
+  const st = (await chrome.storage.local.get({ [REC_KEY]: null }))[REC_KEY];
+  if (st && st.on && st.tab === removed) await chrome.storage.local.set({ [REC_KEY]: { ...st, tab: added } });
+}
+
 export function followId(maps, id) {
   let i = id;
   const fwd = (maps && maps.fwd) || {};
@@ -2343,11 +2363,12 @@ export function makeCtl(deps) {
       const r = await inPage(await chrome.tabs.get(t.id), consoleRead, [c.pattern ? String(c.pattern) : null, c.errors === true, Math.max(1, Math.min(1000, Number(c.limit) || 100)), c.clear === true], "MAIN");
       return started && r && r.ok ? { ...r, tab: t.id, note: "this tab is watched from now on (also after it navigates); earlier messages are not known: run console again to read new ones" } : r && r.ok ? { ...r, tab: t.id } : r;
     },
-    "record-start": async (c) => recordStart(await resolveTab(c.tab)),
+    "record-start": async (c) => recordStart(await resolveTab(c.tab), c),
+    "record-frame": async (c) => recordFrameNow(c.label),
     "record-stop": async () => recordStop(),
     "record-save": async (c) => {
       if (!c.out) return { ok: false, error: "record-save needs out=<file.gif>" };
-      return recordSave({ labels: c.labels !== false, clicks: c.clicks !== false, progress: c.progress !== false, width: Number(c.width) || 800, delayMs: Number(c.ms) || 1000 });
+      return recordSave({ labels: c.labels !== false, clicks: c.clicks !== false, progress: c.progress !== false, width: Number(c.width) || 900, delayMs: Number(c.ms) || 1200 });
     },
     "record-clear": async () => recordClear(),
     "video-start": held(async (c) => net.videoStart(await wake(await resolveTab(c.tab)), c)),
@@ -2550,15 +2571,25 @@ export function makeCtl(deps) {
   // one (with where it clicked and what it did, never what was typed); record-stop takes the last;
   // record-save out=<file.gif> draws them into an animated GIF. Pictures are kept in the
   // extension's storage, not in the worker, so a worker restart in between loses nothing.
-  const REC = "agentRecording";
+  const REC = REC_KEY;
   const REC_MAX = 300;
   const recState = async () => (await chrome.storage.local.get({ [REC]: null }))[REC];
   const frameKey = (i) => `agentRecFrame:${i}`;
-  async function recordFrame(tabId, label, at) {
+  // `auto` frames (one per command) obey the recording's mode; explicit frames (start / end /
+  // record-frame) always take. Identical consecutive pictures are dropped (a frozen or just-woken
+  // tab repaints the same view), and the recording stops growing at its cap.
+  async function recordFrame(tabId, label, at, { auto = false, op } = {}) {
     const st = await recState();
-    if (!st || !st.on || st.tab !== tabId || st.frames >= REC_MAX) return;
+    if (!st || !st.on || st.tab !== tabId) return;
+    if (auto && !recordWants(st.mode, op, st.eval)) return;
+    if (st.frames >= (st.cap || REC_MAX)) return;
     const shot = await handlers.screenshot(chrome.debugger ? { tab: tabId, format: "jpeg", quality: 60 } : { tab: tabId }).catch(() => null);
     if (!shot || !shot.ok || !shot.dataUrl) return;
+    if (st.frames > 0) {
+      const k = frameKey(st.frames - 1);
+      const prev = (await chrome.storage.local.get(k))[k];
+      if (prev && prev.dataUrl === shot.dataUrl) return; // same pixels as the last one: a repaint, not a change
+    }
     await chrome.storage.local.set({ [frameKey(st.frames)]: { dataUrl: shot.dataUrl, label: String(label || "").slice(0, 80), at: at || null }, [REC]: { ...st, frames: st.frames + 1 } });
   }
   async function recordClear() {
@@ -2566,11 +2597,24 @@ export function makeCtl(deps) {
     if (st) await chrome.storage.local.remove([REC, ...Array.from({ length: st.frames }, (_, i) => frameKey(i))]);
     return { ok: true, cleared: st ? st.frames : 0 };
   }
-  async function recordStart(t) {
+  async function recordStart(t, c = {}) {
     await recordClear();
-    await chrome.storage.local.set({ [REC]: { on: true, tab: t.id, frames: 0, started: Date.now() } });
+    const mode = ["navigate", "command", "manual"].includes(c.on) ? c.on : "navigate";
+    const cap = Math.max(2, Math.min(REC_MAX, Number(c.cap) || 60));
+    const snapEval = c.eval === true || c.eval === "true";
+    await chrome.storage.local.set({ [REC]: { on: true, tab: t.id, frames: 0, started: Date.now(), mode, eval: snapEval, cap } });
     await recordFrame(t.id, "start");
-    return { ok: true, recording: true, tab: t.id, frames: (await recState()).frames, note: "every command on this tab adds a picture; record-stop, then record-save out=<file.gif>" };
+    const how = mode === "manual" ? "only record-frame adds a picture" : mode === "command" ? "every command on this tab adds a picture" : `a picture when the page changes${snapEval ? " or an eval changes it" : ""}`;
+    return { ok: true, recording: true, tab: t.id, mode, cap, frames: (await recState()).frames, note: `${how}; record-frame for an exact moment; record-stop, then record-save out=<file.gif>` };
+  }
+  // record-frame: take one picture of the recorded tab right now (an exact moment the agent chose).
+  async function recordFrameNow(label) {
+    const st = await recState();
+    if (!st || !st.on) return { ok: false, error: "nothing is being recorded: record-start first" };
+    const before = st.frames;
+    await recordFrame(st.tab, label || "mark");
+    const now = await recState();
+    return now.frames > before ? { ok: true, frames: now.frames } : { ok: true, frames: now.frames, note: "same as the last picture (dropped) or the cap is reached" };
   }
   async function recordStop() {
     const st = await recState();
@@ -2753,10 +2797,12 @@ export function makeCtl(deps) {
       if (asked !== undefined && answer && answer.ok === false && String(answer.error || "").includes(REF_ATTR)) {
         answer = { ...answer, stale: true, error: `${asked} is no longer on the page (it changed since it was read): read it again with tree or find` };
       }
-      // A GIF being recorded of this tab: a picture after each command that acts on it.
+      // A GIF being recorded of this tab: an auto picture after a command that acts on it (which
+      // ones depends on the recording's mode — navigate-only by default, so silent evals do not fill
+      // the GIF with duplicate frames).
       if (answer && answer.ok && ["act", "tabs"].includes(group) && !["tabs", "tab-ids-adopt", "sleep", "sleep-others", "close", "run"].includes(cmd.op)) {
         const recTab = answer.tab && typeof answer.tab === "object" ? answer.tab.id : typeof cmd.tab === "number" ? cmd.tab : touched;
-        if (typeof recTab === "number") await recordFrame(recTab, recordLabel(cmd, answer), typeof answer.x === "number" && typeof answer.y === "number" ? [answer.x, answer.y] : null).catch(() => {});
+        if (typeof recTab === "number") await recordFrame(recTab, recordLabel(cmd, answer), typeof answer.x === "number" && typeof answer.y === "number" ? [answer.x, answer.y] : null, { auto: true, op: cmd.op }).catch(() => {});
       }
       if (answer && answer.ok && deps.park) {
         const tab = answer.tab && typeof answer.tab === "object" ? answer.tab : null;
