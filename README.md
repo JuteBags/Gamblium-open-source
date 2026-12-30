@@ -166,7 +166,7 @@ Gamblium 1.4.2 is on Chromium 158, Brave was on Chromium 159.
 | A hidden tab coming to the front | 0.2 s | **0.04 s** |
 
 - **The laptop's memory was nearly full.** Loading 45 sites left under 2 GB free, and Gamblium puts hidden
-  tabs to sleep when memory is short: about half were asleep by then. A sleeping tab reloads when you open
+  tabs to sleep when memory is short: 28 of the 45 were asleep in the median run. A sleeping tab reloads when you open
   it, and that time is not in the 0.2 s. With plenty of free memory, expect a smaller difference.
 - **The sites are live**, so no two runs are the same. On the same day, with other programs open too, the
   medians were 1.3 against 2.0 GB.
