@@ -4,8 +4,10 @@ Many websites only come in white. Gamblium can make them dark, and leaves photos
 
 ![The same page, light and dark](img/dark.webp)
 
+If you chose the dark look at the first start, this may already be on. To switch it on or off:
+
 1. Open **Settings › Appearance**.
-2. Switch on **Make light-only websites dark**.
+2. Change **Make light-only websites dark**.
 3. Click **Restart now**. The change needs a restart, and your tabs come back.
 
 ## If one site looks wrong
