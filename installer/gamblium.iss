@@ -52,6 +52,11 @@ Filename: "{localappdata}\Gamblium\app\gamblium-app.exe"; Description: "Start Ga
 [UninstallRun]
 Filename: "{localappdata}\Gamblium\app\gamblium.exe"; Parameters: "install --remove"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveGamblium"
 
+; gamblium.exe cannot delete itself while it runs the line above. Left behind, it made the next install
+; look like an update, which skips the welcome steps (Dec 31 2026).
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\Gamblium\app"
+
 [Code]
 // Owner, Nov 14 2026:
 // - A new install (Gamblium not installed now, or uninstalled before) shows the welcome page
