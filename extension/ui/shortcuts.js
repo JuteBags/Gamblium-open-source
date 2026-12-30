@@ -36,7 +36,7 @@ async function read() {
     commands = [...own, ...USUAL_KEYS.map((c) => ({ ...c, keys: [...c.defaults] }))];
     canEdit = demo;
   }
-  say($('readonly'), '', canEdit && !demo ? '' : demo ? 'Demo: changes stay on this page and change no key.' : "These are the usual keys. To change one, use the browser's own editor.");
+  say($('readonly'), '', canEdit && !demo ? '' : demo ? 'Demo: changes stay on this page and change no key.' : "These are the default keys. In the browser’s editor, check the combination before saving. Pressing Tab can replace the shortcut you just entered.");
   if (!canEdit) $('readonly').append(' ', button('Open the browser\'s editor', () => chrome.tabs.create({ url: 'chrome://settings/system/shortcuts' }), 'quiet'));
   $('resetAll').hidden = !canEdit;
   render();

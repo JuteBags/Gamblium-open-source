@@ -579,7 +579,10 @@ $('sat').addEventListener('input', () => {
   applySet();
 });
 chrome.storage.local.get({ colourSet: null }).then(({ colourSet }) => {
-  if (colourSet && COLOUR_SETS.some((s) => s.id === colourSet.id)) preset = { id: colourSet.id, sat: Number(colourSet.sat) || 100 };
+  if (colourSet && COLOUR_SETS.some((s) => s.id === colourSet.id)) {
+    const sat = Number(colourSet.sat ?? 100);
+    preset = { id: colourSet.id, sat: Number.isFinite(sat) ? Math.min(100, Math.max(0, sat)) : 100 };
+  }
   paintSets();
 });
 

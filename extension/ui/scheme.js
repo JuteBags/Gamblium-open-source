@@ -13,6 +13,7 @@
   // A picked background decides the ink: light ink on a dark ground, dark on a light one.
   window.gambliumColours = (c) => {
     const s = document.documentElement.style;
+    s.removeProperty('color-scheme');
     for (const p of ['--accent', '--accent-strong', '--on-accent', '--bg', '--text', '--text-muted']) s.removeProperty(p);
     if (!c) return;
     if (ok(c.accent)) {
@@ -26,7 +27,7 @@
       s.setProperty('--text', dark ? '#e6e8ec' : '#121316');
       s.setProperty('--text-muted', dark ? '#a3a7b0' : '#50555f');
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-    } else document.documentElement.style.removeProperty('color-scheme');
+    }
   };
   try {
     const scheme = localStorage.getItem('gamblium.scheme');

@@ -10,6 +10,17 @@ Baseline fda03e3 · 30 December 2026 · [Feature inventory](features-diff.md). P
 - [x] Session Manager · verified refresh ordering and six synthetic rows, including bulk action failures.
 - [ ] Reporting · verify merged changes after Opus-1 integrates them.
 
+## Live browser checks · 30 December 2026
+
+Run [the headed checks](../tools/live-ui.mjs) with `node tools/live-ui.mjs` after installing dependencies and building the release executable. The checks launch a visible Brave window with a fresh profile, load this checkout’s extension and use a local sample page. Leave the test window in front. The script prints the temporary evidence directory. It closes the browser and retains the profile.
+
+- **13 and 56** · Opened two pages in split view from the toolbar. Both kept the same split ID and remained unfrozen and undiscarded after bulk sleep. Left the split, entered Focus and returned via the right-click menu to the same window and active tab.
+- **54** · Opened the toolbar command bar over Brave Settings. Keyboard search found Download video, explained why it was disabled and ignored Enter. Escape closed the bar. The OS-level Alt+K binding still needs a separate check.
+- **55 and 57** · Escape inside the preview returned focus to the original link. A custom search alias with extra spaces routed two words to the loopback server. Removing the alias restored ordinary search suggestions.
+- **58 and 59** · Closed Scratchpad immediately after typing. New Tab showed the exact note. After restarting Brave, the note, one to-do and the card height set with the keyboard persisted.
+- **76, partial** · Fixed a 0% colour strength reopening at 100% and a lingering colour scheme after reset. Both passed on the real Appearance page. The native theme mode buttons were hidden on the disposable profile, so automatic, light and dark comparisons remain open.
+- **78, partial** · Opened Brave’s own keyboard editor via Gamblium. Ctrl+R showed the Reload conflict. The editor captured Tab as the replacement shortcut while navigating to Save and persisted Tab after reload. Added a warning in Gamblium. The native editor behavior remains unresolved.
+
 ## Evidence and ownership
 
 - Startup fix `b138452` repairs both invalid strings. Commit `17e4d03` handles the history and session failures. Integration is pending. Opus-1 owns the shared parser guard and workbench changes.
@@ -35,7 +46,7 @@ Verify foreground, split view, upload and audio exclusions on dummy tabs. Compar
 - [ ] 10 · Videos remember their place · [resume.js](../extension/content/resume.js) — Return to a local video after sleep and compare playback position.
 - [ ] 11 · Spaces · [spaces.js](../extension/spaces.js) — Switch spaces twice and check tab visibility and focus.
 - [ ] 12 · Closed tab groups come back · [background.js](../extension/background.js) — Restore a closed group with name, colour and order intact.
-- [ ] 13 · Focus · [background.js](../extension/background.js) — Exit focus mode and confirm the original window and active tab.
+- [x] 13 · Focus · [background.js](../extension/background.js) — Exit focus mode and confirm the original window and active tab.
 
 ## 2. AI agents and the command line
 
@@ -101,12 +112,12 @@ Check missing dependencies, keyboard access and local data loss on close.
 - [ ] 51 · Phone drop · [phone.rs](../crates/gamblium/src/phone.rs) — Use a real phone and generated files to verify pairing, cancellations and disconnection.
 - [ ] 52 · Text from a picture or video frame · [ocr.rs](../crates/gamblium/src/ocr.rs) — Check a blank image and an offline sample with two languages.
 - [ ] 53 · Screenshot · [shot.js](../extension/shot.js) — Cancel a multi-part screenshot and verify existing output survives.
-- [ ] 54 · Command bar (Alt+K, or first in the toolbar menu) · [commandbar.js](../extension/commandbar.js) — Check keyboard access and disabled-action explanations on a browser-owned page.
-- [ ] 55 · Peek · [peek.js](../extension/content/peek.js) — Close preview with Escape and confirm focus returns to the original link.
-- [ ] 56 · Split view · [background.js](../extension/background.js) — Confirm both panes remain awake while the window is active.
+- [x] 54 · Command bar (Alt+K, or first in the toolbar menu) · [commandbar.js](../extension/commandbar.js) — Check keyboard access and disabled-action explanations on a browser-owned page.
+- [x] 55 · Peek · [peek.js](../extension/content/peek.js) — Close preview with Escape and confirm focus returns to the original link.
+- [x] 56 · Split view · [background.js](../extension/background.js) — Confirm both panes remain awake while the window is active.
 - [x] 57 · !bangs with your own · [bangs.js](../extension/bangs.js) — Verify whitespace, unknown aliases and custom alias removal. _`splitBang`/`parseBangs` trim and tolerate blank lines, tabs and surrounding spaces; an unknown alias resolves to null (tested); a custom alias is removed by dropping its line — `parseBangs` rebuilds the map from the full text, so removal leaves no stale state and restores any shadowed built-in. Regression test added (9 bangs tests pass)._
-- [ ] 58 · Scratchpad, notes, to-do · [scratch.js](../extension/ui/scratch.js) — Restart a disposable profile and verify notes are neither lost nor duplicated.
-- [ ] 59 · New Tab · [newtab.js](../extension/newtab/newtab.js) — Verify keyboard navigation and persistence of resized cards on the integrated layout.
+- [x] 58 · Scratchpad, notes, to-do · [scratch.js](../extension/ui/scratch.js) — Restart a disposable profile and verify notes are neither lost nor duplicated.
+- [x] 59 · New Tab · [newtab.js](../extension/newtab/newtab.js) — Verify keyboard navigation and persistence of resized cards on the integrated layout.
 - [ ] 60 · Right-click menu of our own · [menu.js](../extension/content/menu.js) — Check keyboard focus return and link cleanup on inert examples.
 - [ ] 61 · Bring your stuff over · [bring.rs](../crates/gamblium/src/bring.rs) — Cancel an import and verify no data was copied from a dummy profile.
 
