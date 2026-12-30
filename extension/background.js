@@ -1445,7 +1445,7 @@ async function frontTab(windowId) {
 // "Tell me when this page, or this part of it, changes." Each watch is fetched on its own interval
 // with this profile's cookies (so pages behind a login work), read in an offscreen document that
 // never runs the page's scripts, and compared as text. A change: a Windows notification, and the
-// Watching page shows what changed. Checked by a 5-minute alarm, at most 3 at a time.
+// Repeat page shows what changed. Checked by a 5-minute alarm, at most 3 at a time.
 // ---- Copy text from a picture or video frame (crates/gamblium/src/ocr.rs) -----------------
 // What is on screen in `rect` (CSS pixels of the tab's viewport), taken by the page's own
 // renderer through a debugger attached for one command (as the freezer and screenshots do):
@@ -2053,7 +2053,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 const WATCH_ALARM = "gamblium-watch";
-const WATCH_PAGE = chrome.runtime.getURL("ui/watching.html");
+const WATCH_PAGE = chrome.runtime.getURL("ui/macros.html");
 let watchQueue = Promise.resolve();
 const watchList = async () => (await chrome.storage.local.get({ watches: [] })).watches || [];
 // Changes to the list one after the other, so a check finishing never writes back an older list.
@@ -2129,7 +2129,7 @@ async function watchCheckNow(ids) {
 
 async function watchAdd(input) {
   const all = await watchList();
-  if (all.length >= WATCH_MAX) return { ok: false, error: `At most ${WATCH_MAX} watches: remove one on the Watching page.` };
+  if (all.length >= WATCH_MAX) return { ok: false, error: `At most ${WATCH_MAX} watches: remove one on the Repeat page.` };
   if (all.some((w) => w.url === input.url && (w.selector || "") === (input.selector || ""))) return { ok: true, already: true };
   const made = makeWatch(input, Date.now(), Math.random().toString(36).slice(2, 10));
   if (made.error) return { ok: false, error: made.error };
