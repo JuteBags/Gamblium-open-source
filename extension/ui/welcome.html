@@ -28,7 +28,8 @@
   </div>
 
   <div class="pick">
-    <section class="step" data-id="name" aria-label="Your name">
+    <!-- 1. You: a name and a light. The small new tab greets you and wears what you pick. -->
+    <section class="step" data-id="you" aria-label="Your name and theme">
       <label class="sr" for="name">Your first name</label>
       <input id="name" type="text" maxlength="30" placeholder="Your first name" autocomplete="off" spellcheck="false">
       <div class="preview" aria-hidden="true">
@@ -37,64 +38,38 @@
         <p class="p-time" id="pTime">&nbsp;</p>
         <i class="p-search"></i>
       </div>
-    </section>
-
-    <section class="step" data-id="look" aria-label="Theme" hidden>
       <div class="looks" role="radiogroup" aria-label="Theme">
         <label class="look" data-shows="dark">
           <input type="radio" name="look" value="moon-dark" checked>
           <span class="mini"><i class="m-bar"></i><i class="m-search"></i><i class="m-tiles"><b></b><b></b><b></b><b></b></i><i class="m-card"></i></span>
-          <span class="lname">Moonlight · dark</span>
-          <span class="lnote">Easy on the eyes at night.</span>
+          <span class="lname">Dark</span>
+          
         </label>
         <label class="look" data-shows="light">
           <input type="radio" name="look" value="moon-light">
           <span class="mini"><i class="m-bar"></i><i class="m-search"></i><i class="m-tiles"><b></b><b></b><b></b><b></b></i><i class="m-card"></i></span>
-          <span class="lname">Moonlight · light</span>
-          <span class="lnote">Clear in a bright room.</span>
+          <span class="lname">Light</span>
+          
         </label>
       </div>
-      <button type="button" id="customise" class="quiet" aria-expanded="false" aria-controls="own">Customise the colours</button>
-      <div id="own" class="own" hidden>
-        <label>Accent <input type="color" id="ownAccent" value="#c9ced8"></label>
-        <label>Background <input type="color" id="ownBg" value="#030304"></label>
-        <button type="button" id="ownReset" class="text">Back to the theme</button>
-      </div>
+      <label class="check" id="nightRow"><input type="checkbox" id="night" checked> Make white websites dark too</label>
     </section>
 
-    <section class="step" data-id="night" aria-label="Websites" hidden>
-      <div class="options" role="radiogroup" aria-label="Dark websites">
-        <label class="option"><input type="radio" name="night" value="yes" checked><span class="oname">YES, make white websites dark</span><span class="onote">Photos and videos are left alone.</span></label>
-        <label class="option"><input type="radio" name="night" value="no"><span class="oname">NO, leave websites as they are</span><span class="onote">Only Gamblium's own pages and frame are dark.</span></label>
-      </div>
-    </section>
-
-    <section class="step" data-id="search" aria-label="Search engine" hidden>
-      <div class="options" id="engines" role="radiogroup" aria-label="Search engine"></div>
-      <p class="hint">The address bar has its own setting. <button type="button" id="openSearch" class="text">Open it</button></p>
-    </section>
-
-    <section class="step" data-id="sites" aria-label="Sites you use most" hidden>
+    <!-- 2. Your things: what the other browser has, and tiles for the new tab. -->
+    <section class="step" data-id="things" aria-label="Your things" hidden>
+      <div id="bringBox" class="bring-welcome"></div>
+      <h2 class="mid">Sites you use most</h2>
       <ul id="starters" class="starters"></ul>
     </section>
 
-    <section class="step" data-id="import" aria-label="Import" hidden>
-      <!-- One click into the browser's own importer; Next goes on without importing. Also in
-           Settings > Bring your stuff over. -->
-      <div id="bringBox" class="bring-welcome"></div>
-    </section>
-
-    <section class="step" data-id="newtab" aria-label="New tab page" hidden>
-      <ul id="parts" class="parts"></ul>
-      <div class="seg" role="radiogroup" aria-label="Clock">
-        <label><input type="radio" name="clock" value="auto" checked>Clock as this computer</label>
-        <label><input type="radio" name="clock" value="12">12-hour</label>
-        <label><input type="radio" name="clock" value="24">24-hour</label>
-      </div>
-    </section>
-
+    <!-- 3. Ready: three things worth knowing, each opens. -->
     <section class="step" data-id="done" aria-label="Summary" hidden>
-      <ul class="summary" id="summary"></ul>
+      <ul class="tour">
+        <li><b>Hidden tabs rest by themselves</b><span>They come back where you left them. <button type="button" class="text" data-open="ui/dashboard.html">Tabs and memory</button></span></li>
+        <li><b><kbd>Alt</kbd> <kbd>K</kbd> finds everything</b><span>Tabs, pages and actions, from any page.</span></li>
+        <li><b><label for="engine">New tabs search with</label></b><span><select id="engine"></select></span></li>
+        <li><b>All of this can change</b><span>Colours are in <button type="button" class="text" data-open="ui/settings.html#look">Settings</button>; cards and the clock, in the square on a new tab.</span></li>
+      </ul>
       <button type="button" id="restart" class="quiet">Restart Gamblium now</button>
     </section>
   </div>
