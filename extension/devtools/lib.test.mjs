@@ -556,3 +556,16 @@ test("GraphQL: a schema answer (or the lab flag) means introspection is enabled;
   assert.equal(graphqlFinding({ body: '{"errors":[{"message":"introspection disabled"}]}' }).dangerous, false);
   assert.equal(graphqlFinding({ body: '{"data":{}}' }).dangerous, false);
 });
+
+import { protoInject, protoPollutionFinding } from "./lib.js";
+
+test("prototype pollution: a __proto__ key is injected keeping other fields; a merge tell is a hit", () => {
+  const injected = protoInject('{"a":1,"b":2}');
+  assert.match(injected, /^\{"__proto__":\{"gxpolluted":true\},/);
+  assert.deepEqual(JSON.parse(injected).a, 1); // other fields kept
+  assert.equal(protoInject("{}"), '{"__proto__":{"gxpolluted":true}}'); // empty object → no trailing comma
+  assert.equal(protoInject(""), '{"__proto__":{"gxpolluted":true}}'); // non-object → standalone
+  assert.ok(protoPollutionFinding({ body: '{"dangerous_key_merged":true,"flag":"lab-flag{proto-pollution}"}' }).dangerous);
+  assert.ok(protoPollutionFinding({ body: '{"dangerous_key_merged":true}' }).merged);
+  assert.equal(protoPollutionFinding({ body: '{"dangerous_key_merged":false}' }).dangerous, false);
+});
