@@ -5,7 +5,7 @@ import * as K from './kit.js';
 const { W, H, X, COL, rr, font, mix, alpha, stage, N, COLS, USED, used, CLICK, wall, cursor, logo, clamp, lerp, seg, ss, eio, eo, ei, back, hash } = K;
 const BPM = 140, BEAT = 60 / BPM, BAR = 4 * BEAT, FPS = 30, CX = W / 2;
 // The measured test (docs/features-diff.md). Brave's tab states were not recorded: nothing here says anything about them.
-const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs. 6 in use. 8 minutes.', '16 GB laptop, 5 to 6 GB free at the start.', 'Both as installed. Median of 3 runs.'], asleep: ['28 of Gamblium\'s tabs were asleep.', 'They reload when opened.'] };
+const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs. 6 in use. 8 minutes.', '16 GB laptop, 5 to 6 GB free at the start.', 'Both as installed. Median of 3 runs.'], asleep: ['22 to 28 of Gamblium\'s tabs were asleep.', 'They reload when opened.'] };
 
 /* ---------- words ---------- */
 let texts = [];
@@ -22,7 +22,7 @@ const grow = (cx, cy, z, f) => { X.save(); X.translate(cx, cy); X.scale(z, z); X
 /* ---------- real pages ---------- */
 const IMG = {}, load = (k, f) => new Promise((r, j) => { const i = new Image(); i.onload = () => { IMG[k] = i; r(); }; i.onerror = () => j(new Error('missing ' + f)); i.src = 'shots/' + f; });
 const FILES = [['light', 'lockup-light.svg'], ['dark', 'lockup-dark.svg'], ['qr', 'qr.png'], ['save', 'tour/save.png'], ['ask', 'tour/ask-login.png'], ['song0', 'lyrics/1.png'], ['song1', 'lyrics/5.png'], ['song2', 'lyrics/9.png'],
-  ...['video-v', 'video-menu-v', 'video', 'pdf-edited-v', 'pdf-sign-v', 'pdf-signed-v', ...[0, 1, 2, 3, 4, 5, 6].map((n) => `pdf-type-${n}-v`), ...[1, 2, 3, 4, 5, 6, 8].map((n) => `macro-${n}-v`), 'downloads', 'file', 'commandbar', 'security', 't-look', 't-organize', 't-lock', 't-shortcuts', 'x-schedule', 'newtab-light', 't-scratch', 'x-compress', 'inbox-asha'].map((k) => [k, `tour/${k}.png`]),
+  ...['video-v', 'video-menu-v', 'video', 'pdf-edited-v', 'pdf-sign-v', 'pdf-signed-v', ...[0, 1, 2, 3, 4, 5, 6].map((n) => `pdf-type-${n}-v`), ...[1, 2, 3, 4, 5].map((n) => `macro-${n}-v`), 'macro-8', 'downloads', 'file', 'commandbar', 'security', 't-look', 't-organize', 't-lock', 't-shortcuts', 'x-schedule', 'newtab-light', 't-scratch', 'x-compress', 'inbox-asha'].map((k) => [k, `tour/${k}.png`]),
   ...[100, 120, 140, 160, 180].map((n) => ['xv' + n, `tour/x-vol-${n}.png`])];
 const SPOT = await (await fetch('shots/tour/spots.json')).json(), spot = (n, fx = .5, fy = .5) => [SPOT[n].x + SPOT[n].w * fx, SPOT[n].y + SPOT[n].h * fy];
 const PIC = { x: 60, y: 480, w: 960, h: 960, r: 34 };
@@ -58,33 +58,36 @@ const chip = (x, y, z, a) => { X.save(); X.translate(x, y); X.rotate(a); X.scale
 
 /* ---------- the freeze ---------- */
 const frostAt = (i) => (i === CLICK ? .02 : BEAT * 2 + Math.floor(i / COLS) * BEAT / 2 + hash(i) * .1);           // the recipe tab, then a row every half beat
-const napping = [...Array(N).keys()].filter((i) => !used.has(i) && i !== CLICK).sort((a, b) => hash(a + 5) - hash(b + 5)).slice(0, 28), sleepAt = {};
-napping.forEach((i, n) => { sleepAt[i] = n < 20 ? 2 * BAR + Math.floor(n / 5) * BEAT + (n % 5) * .03 : 3 * BAR + Math.floor((n - 20) / 2) * BEAT + (n % 2) * .05; });   // five a beat, the last ones behind the question
-const wallAt = (u, z = 1) => wall({ x: CX, y: H / 2, z }, (i) => { const f = used.has(i) ? 0 : ss(seg(u, frostAt(i), frostAt(i) + .12)), big = i === CLICK ? .5 * (1 - eio(seg(u, BEAT, 2 * BEAT))) : 0; return { white: used.has(i), clock: f > .2 ? 6 + frostAt(i) : 6 + u, frost: f, sleep: sleepAt[i] !== undefined ? ss(seg(u, sleepAt[i], sleepAt[i] + .14)) : 0, s: 1 + big - .1 * Math.sin(Math.PI * seg(u, frostAt(i), frostAt(i) + .18)) * !used.has(i) }; });
+const napping = [...Array(N).keys()].filter((i) => !used.has(i) && i !== CLICK).sort((a, b) => hash(a + 5) - hash(b + 5)).slice(0, 28).sort((a, b) => a - b), sleepAt = {};
+napping.forEach((i, n) => { sleepAt[i] = (7 + Math.floor(n / 5)) * BEAT; });   // five neighbours together on every beat, the last three behind the question
+const wallAt = (u, z = 1) => wall({ x: CX, y: H / 2, z }, (i) => { const f = used.has(i) ? 0 : ss(seg(u, frostAt(i), frostAt(i) + .12)), big = i === CLICK ? .5 * (1 - eio(seg(u, BEAT, 2 * BEAT))) : 0; return { white: used.has(i), clock: f > .2 ? 6 + frostAt(i) : 6 + u, frost: f, sleep: sleepAt[i] !== undefined ? ss(seg(u, sleepAt[i], sleepAt[i] + .14)) : 0, s: 1 + big - .1 * Math.sin(Math.PI * seg(u, frostAt(i), frostAt(i) + .18)) * !used.has(i) + .16 * Math.sin(Math.PI * seg(u, (sleepAt[i] ?? 99) - .06, (sleepAt[i] ?? 99) + .14)) }; });
 const slow = (u) => 1 + .03 * seg(u, 0, 4 * BAR);
 
 /* ---------- the test and its figures ---------- */
 const conditions = (n, light) => { for (let i = 0; i < n; i++) say('cond' + i, TEST.lines[i], CX, 390 + i * 64, fit(TEST.lines[i], 48, 930, 600, 'Inter'), light ? '#3A3F4A' : i ? '#C3C8D2' : COL.white, { wt: 600, fam: 'Inter' }); };
-const BX = 90, BW = 820, BH = 66, rowY = (n) => 880 + n * 400;
+const BX = 90, BW = 800, BH = 66, rowY = (n) => 880 + n * 400;
 const asleepLine = (light) => TEST.asleep.forEach((s, i) => say('asleep' + i, s, BX, 1428 + i * 54, 42, light ? '#3A3F4A' : '#C3C8D2', { wt: 600, fam: 'Inter', align: 'left' }));
 const B = 84, G = 16, BC = 9, GRIDW = BC * B + (BC - 1) * G, LIT = [4, 11, 18, 25, 33, 41];                   // 45 blocks, 9 x 5; which six are lit is drawn
 function blocks(x, y, k, shown, lit) { for (let i = 0; i < N; i++) { const a = shown(i); if (a <= 0) continue; const s = lerp(1.5, 1, eo(a)), on = LIT.includes(i) && lit > 0; X.save(); X.globalAlpha *= Math.min(1, a * 3); X.translate(x + (i % BC) * (B + G) * k + B * k / 2, y + Math.floor(i / BC) * (B + G) * k + B * k / 2); X.scale(k * s * (on ? 1 + .14 * Math.sin(Math.PI * seg(lit, 0, .25)) : 1), k * s); X.fillStyle = on ? COL.white : '#4A4E58'; rr(-B / 2, -B / 2, B, B, 16); X.fill(); X.restore(); } }
 function laptop(cx, y, w, ram, shown, lit) { // a plain laptop: the blocks on its screen, and a gauge with no figure on it
   const h = w * .66, x = cx - w / 2, k = (w - w * .14) / GRIDW; X.fillStyle = '#101114'; rr(x, y, w, h, w * .035); X.fill(); X.strokeStyle = '#8B909A'; X.lineWidth = w * .008; X.stroke(); X.fillStyle = '#8B909A'; rr(x - w * .07, y + h + w * .012, w * 1.14, w * .035, w * .0175); X.fill();
-  blocks(x + w * .07, y + w * .06, k, shown, lit); const gx = x + w * .2, gy = y + h - w * .115, gw = w * .73, gh = w * .055; say(null, 'RAM', x + w * .07, gy + gh / 2, w * .052, COL.white, { align: 'left' }); X.fillStyle = '#26292E'; rr(gx, gy, gw, gh, gh / 2); X.fill(); if (ram > 0) { X.fillStyle = COL.ember; rr(gx, gy, Math.max(gh, gw * ram), gh, gh / 2); X.fill(); }
+  blocks(x + w * .07, y + w * .06, k, shown, lit); const gx = x + w * .2, gy = y + h - w * .115, gw = w * .73, gh = w * .055; say(null, 'RAM', x + w * .07, gy + gh / 2, w * .052, COL.white, { align: 'left' }); X.fillStyle = '#26292E'; rr(gx, gy, gw, gh, gh / 2); X.fill(); if (ram > 0) { X.fillStyle = '#C3C8D2'; rr(gx, gy, Math.max(gh, gw * ram), gh, gh / 2); X.fill(); }
 }
 const names = (light) => TEST.gb.forEach(([who], n) => say('who' + n, who, BX, rowY(n) - 236, 60, light ? COL.ink : COL.white, { align: 'left', wt: 600, pass: true }));
-const track = (n, inset, fill, line) => { rr(BX + inset, rowY(n) + inset * .25, BW - 2 * inset, BH - inset * .5, BH / 2); X.fillStyle = fill; X.fill(); if (line) { X.strokeStyle = line; X.lineWidth = 4; X.stroke(); } };
-const BREATH = [33.11 - 19 * BAR, 33.26 - 19 * BAR], EXTRA = [34.97, 35.44, 35.87, 36.26].map((t) => t - 20 * BAR);   // the music's breath, and its hits that fall between the beats
+const track = (n, inset, fill, line) => { rr(BX + inset, rowY(n) + inset * .1, BW - 2 * inset, BH - inset * .2, BH / 2); if (fill) { X.fillStyle = fill; X.fill(); } if (line) { X.strokeStyle = line; X.lineWidth = 4; X.stroke(); } };
+const SILENT = 3.5 * BEAT;   // the music stops for half a beat before the drop
+// Two laptops, alike, standing where the two tracks will be.
+const LAP = (n) => ({ x: BX + BW / 2 - 260, y: rowY(n) - 285, w: 520, h: 520 * .66 }), lands = (i) => (i % 15) * .005 + Math.floor(i / 15) * .03;
+const bothLaptops = (n, u, push) => { const L = LAP(n), cx = L.x + L.w / 2; grow(cx, L.y + L.h / 2, 1 + push * .03 * seg(u, 0, BAR), () => laptop(cx, L.y, L.w, .66 * eo(seg(u, BEAT, BEAT + .3)), (i) => seg(u, lands(i), lands(i) + .1), u + .01)); }
 
 /* ---------- where things happen in the features ---------- */
-const VA = { x: 300, y: 380, z: 1.68 }, VB = { x: 390, y: 420, z: 2.1 }, RC = [311, 278], videoV = (u) => lerpV(VA, VB, eio(seg(u, BEAT, BEAT + .24))), onVideo = (p) => (u) => frame(IMG['video-v'], PIC, videoV(u)).at(p);
+const VA = { x: 300, y: 380, z: 1.68 }, VB = { x: 343, y: 420, z: 1.9 }, RC = [311, 278], videoV = (u) => lerpV(VA, VB, eio(seg(u, BEAT, BEAT + .24))), onVideo = (p) => (u) => frame(IMG['video-v'], PIC, videoV(u)).at(p);
 const SH = { x: 70, y: 590, k: 1.86 }, onSheet = (p) => [SH.x + p[0] * SH.k, SH.y + p[1] * SH.k];
 // The sign in the sample video, in the video's pixels: its words are read off the frame.
 const SIGN = [['Ferry times', 385, 104, 500], ['First boat 06:40', 562, 68, 740], ['Every hour until 18:40', 666, 68, 740], ['Last boat 19:15', 770, 68, 740]], READ = (i) => (2.5 + i * .5) * BEAT;
 const volAt = (u) => 100 + 80 * eio(seg(u, BEAT, 5 * BEAT)), VR = { x: 60, y: 430, w: 960, h: 170, r: 30 }, VV = { x: 190, y: 29.5, z: 2.53 };
 const PV = { x: 310, y: 222, z: 2.5 }, SIGNV = { x: 300, y: 500, z: 1.72 }, DONEV = { x: 270, y: 555, z: 2.3 };
-const MV = { x: 300, y: 260, z: 1.68 }, MST = ['m-q', 'm-go', 'm-link', 'm-add'], MT = [.5, 1.5, 2.5, 3.25].map((n) => n * BEAT), ROWV = { x: 236, y: 856, z: 2.3 }, MPLAY = 5 * BEAT, RT = [6, 6.5, 7, 7.5].map((n) => n * BEAT), MDONE = 8 * BEAT;
+const MV = { x: 300, y: 260, z: 1.68 }, MST = ['m-q', 'm-go', 'm-link', 'm-add'], MT = [.5, 1.5, 2.5, 3.25].map((n) => n * BEAT), MSTOP = 4 * BEAT, MPLAY = 4.4 * BEAT, RT = [5, 6, 7, 7.5].map((n) => n * BEAT), MDONE = 8 * BEAT;
 const ASKR = { x: 60, y: 500, w: 960, h: 720, r: 40 }, askV = (u) => lerpV({ x: 280, y: 210, z: 1.71 }, { x: 265, y: 215, z: 1.85 }, eio(seg(u, 3 * BEAT, 3 * BEAT + .3)));
 const GRID = [['downloads', 'Torrents', 395, 590, 1.3], ['file', 'Big downloads', 560, 220, .8], ['commandbar', 'Command bar', 160, 85, 1.1], ['security', 'Security check-up', 420, 95, .85], ['t-look', 'Four themes', 735, 432, .8], ['t-organize', 'PDF merge', 180, 160, .85], ['t-lock', 'PDF lock', 640, 372, .75], ['t-shortcuts', 'Shortcuts', 838, 312, 1.7], ['x-schedule', 'Scheduled macros', 412, 446, 1.2], ['newtab-light', 'New Tab cards', 480, 200, .62], ['t-scratch', 'Scratchpad', 200, 110, .8], ['x-compress', 'PDF compress', 66, 640, 2.2]];
 const URL_ = 'github.com/JuteBags/Gamblium-open-source';
@@ -122,23 +125,21 @@ const SHOTS = [
   ['frost', 3, (u) => { stage(false); wallAt(u, slow(u)); ripple('name', 'Tab pausing', 290, 136, COL.white, u);
     if (u > BEAT * 2) ripple('line', 'Unused tabs pause, then sleep', 408, 64, '#C9D3E6', u - BEAT * 2); if (u > BAR) say('nap', 'Sleeping tabs reload', CX, 480, 38, '#AEB4C0', { wt: 500, fam: 'Inter' }); }],
   ['question', 1, (u) => { stage(false); wallAt(3 * BAR + u, slow(3 * BAR + u)); X.fillStyle = `rgba(3,3,4,${.74 * eo(seg(u, 0, .12))})`; X.fillRect(0, 0, W, H); ripple('q1', 'Does it', 710, 180, COL.white, u + .08); ripple('q2', 'save RAM?', 905, 180, COL.white, u + .04); if (u > BEAT * 2) ripple('q3', 'We measured.', 1130, 124, '#8FA3C4', u - BEAT * 2 + .02); }],
-  ['test', 1, (u) => { // one laptop, one line of the conditions a beat; the gauge is how full it was at the start, both times
-    stage(false); say('how', 'How we measured', CX, 280, 104, COL.white, { pass: true }); conditions(Math.min(3, 1 + Math.floor((u + .02) / BEAT))); const at = (i) => (i % 15) * .006 + Math.floor(i / 15) * .05, cx = CX - 30;
-    laptop(cx, 690, 800, .66 * eo(seg(u, BEAT, BEAT + .3)), (i) => seg(u, at(i), at(i) + .12), u - BEAT / 2);
-    for (let i = 0; i < 3; i++) { const t = (2 + i / 3) * BEAT, done = u >= 3 * BEAT; if (u < t) continue; X.fillStyle = !done ? '#8B909A' : i === 1 ? COL.white : '#4A4E58'; X.beginPath(); X.arc(cx + (i - 1) * 96, 1360, 26 * lerp(1.6, 1, eo(seg(u, t, t + .12))) * (done && i === 1 ? 1.12 : 1), 0, 7); X.fill(); }
+  ['test', 1, (u) => { // the same laptop twice, one line of the conditions a beat; the gauge is how full it was at the start, both times
+    stage(false); say('how', 'How we measured', CX, 280, 104, COL.white, { pass: true }); conditions(Math.min(3, 1 + Math.floor((u + .02) / BEAT))); [0, 1].forEach((n) => bothLaptops(n, u, 1));
   }],
-  ['tension', 1, (u) => { // two empty tracks, tighter on every beat; the picture takes its breath with the music
-    const out = u >= BREATH[0] && u < BREATH[1], k = Math.min(3, Math.floor(u / BEAT)), inset = 14 * [1, 2, 3].reduce((a, n) => a + eo(seg(u, n * BEAT, n * BEAT + .14)), 0); stage(false, out ? 0 : 1);
-    if (out) { X.fillStyle = COL.black; X.fillRect(0, 0, W, H); [0, 1].forEach((n) => track(n, inset, COL.black, 'rgba(143,163,196,.28)')); return; }
-    say('name', 'RAM in use', CX, 280, 104, COL.white); conditions(3); names(false); asleepLine(false); [0, 1].forEach((n) => track(n, inset, '#26292E', `rgba(242,244,248,${.12 + .2 * k + hit(u, k * BEAT, .3)})`));
+  ['tension', 1, (u) => { // each laptop flattens into its own empty track; the tracks are squeezed on every beat, never filled; black for the half beat the music is silent
+    const k = Math.min(3, Math.floor(u / BEAT)), q = u - k * BEAT, inset = 38 * [1, 2, 3].reduce((a, n) => a + back(seg(u, n * BEAT, n * BEAT + .16), 2), 0), p = eio(seg(u, 0, .26)); if (u >= SILENT) { X.fillStyle = COL.black; X.fillRect(0, 0, W, H); return; } stage(false);
+    say('name', 'RAM in use', CX, 280, 104, COL.white); conditions(3); alpha(seg(u, .16, .3), () => { names(false); asleepLine(false); });
+    [0, 1].forEach((n) => { const y = rowY(n), dy = k ? (n ? 1 : -1) * 14 * Math.exp(-q * 12) * Math.cos(q * 50) : 0, d = k ? 30 * (1 - eo(seg(q, 0, .2))) : 0;
+      if (p < 1) { const L = LAP(n), R = lerpR({ ...L, r: L.w * .035 }, { x: BX, y, w: BW, h: BH, r: BH / 2 }, p); X.strokeStyle = '#8B909A'; X.lineWidth = 4; rr(R.x, R.y, R.w, R.h, R.r); X.stroke(); const a = 1 - seg(p, 0, .7); if (a > 0) { X.save(); X.globalAlpha = a; X.translate(R.x, R.y); X.scale(R.w / L.w, R.h / L.h); X.translate(-L.x, -L.y); bothLaptops(n, 9, 0); X.restore(); } return; }
+      X.save(); X.translate(0, dy); track(n, inset, null, `rgba(242,244,248,${.35 + .18 * k + hit(u, k * BEAT, .3)})`); if (d > 1) { X.strokeStyle = `rgba(143,163,196,${.8 * (1 - d / 30)})`; X.lineWidth = 5; rr(BX + inset - d, y - d, BW - 2 * inset + 2 * d, BH + 2 * d, BH / 2 + d); X.stroke(); } X.restore(); });
   }],
-  ['figures', 2, (u) => { // both land together on the drop; the one flash turns the picture white, and it stays white
-    stage(true); say('name', 'RAM in use', CX, 280, 104, COL.ink); conditions(3, true); names(true); asleepLine(true);
-    TEST.gb.forEach(([, val], n) => { const y = rowY(n), g = back(seg(u, 0, .12), 1.1), col = n ? COL.deep : '#D9542F'; track(n, 0, '#D9DEE7'); X.fillStyle = col; rr(BX, y, Math.max(BH, BW * val / TEST.scale * g), BH, BH / 2); X.fill();
-      const e = EXTRA.filter((t) => u >= t).pop(), p = e === undefined ? 1 : seg(u, e, e + .32), d = 6 + 22 * eo(p); if (p < 1) { X.strokeStyle = col; X.globalAlpha = .55 * (1 - p); X.lineWidth = 6; rr(BX - d, y - d, BW + 2 * d, BH + 2 * d, BH / 2 + d); X.stroke(); X.globalAlpha = 1; }   // the extra hits move the edges, never the figures
-      const z = lerp(1.2, 1, eo(seg(u, 0, .14))); X.save(); X.translate(BX - 8, y - 112); X.scale(z, z); say('gb' + n, val.toFixed(1) + ' GB', 0, 0, 192, col, { align: 'left' }); X.restore();
+  ['figures', 2, (u) => { // both are there, whole, on the first frame of the drop; the flash is the ground turning white behind them. Then the picture keeps coming closer
+    X.fillStyle = '#fff'; X.fillRect(0, 0, W, H); alpha(seg(u, 0, .12), () => stage(true)); const near = 1 + .05 * seg(u, 0, 2 * BAR); X.translate(480, 1420); X.scale(near, near); X.translate(-480, -1420); say('name', 'RAM in use', CX, 280, 104, COL.ink); conditions(3, true); names(true); asleepLine(true);
+    TEST.gb.forEach(([, val], n) => { const y = rowY(n), g = eo(seg(u, 0, .15)), col = n ? COL.deep : '#D9542F'; track(n, 0, '#D9DEE7'); X.fillStyle = col; rr(BX, y, Math.max(BH, BW * val / TEST.scale * g), BH, BH / 2); X.fill();
+      const z = lerp(1.05, 1, eo(seg(u, 0, .14))); X.save(); X.translate(BX - 8, y - 112); X.scale(z, z); say('gb' + n, val.toFixed(1) + ' GB', 0, 0, 192, col, { align: 'left' }); X.restore();
       for (let k = 0; k <= TEST.scale; k++) say(null, k + (k === TEST.scale ? ' GB' : ''), BX + 20 + (BW - 60) * k / TEST.scale, y + 94, 30, '#6A707C', { wt: 500, fam: 'Inter' }); });
-    const fl = 1 - seg(u, 0, .12); if (fl > 0) { X.fillStyle = `rgba(255,255,255,${fl})`; X.fillRect(0, 0, W, H); }
   }],
   ['pdf', 2, (u) => { // type over a word, then sign
     stage(true); title('PDF editor', true, 132); const n = clamp(Math.floor((u - BEAT) / .1), 0, 6);
@@ -157,12 +158,12 @@ const SHOTS = [
   }],
   ['macro', 3, (u) => { // show it once; it does the rest
     stage(true); title('Macros', true, 140); under('line' + +(u >= MPLAY), u < MPLAY ? 'Show it once' : 'It does the rest'); note('Sample shop. Sequence shortened', true); const f = frame(IMG['macro-1-v'], PIC, MV), again = u >= MPLAY;
-    if (u >= BAR && u < MPLAY + .16) page(IMG['macro-6-v'], PIC, ROWV); else if (u >= MDONE) page(IMG['macro-8-v'], PIC, lerpV({ x: 300, y: 600, z: 1.6 }, { x: 250, y: 860, z: 1.9 }, eio(seg(u, MDONE, MDONE + .3)))); else {
+    if (u >= MDONE) page(IMG['macro-8'], PIC, lerpV({ x: 452, y: 625, z: 2.6 }, { x: 446, y: 640, z: 2.75 }, seg(u, MDONE, 3 * BAR))); else {
       const n = (again ? RT : MT).filter((t) => u >= t + .1).length, im = IMG[`macro-${n + 1}-v`]; page(im, PIC, MV);
       if (!again) { const s = SPOT['m-stop-v'], w = 236 * 2.6, h = 46 * 2.6, x = CX - w / 2 - 30, y = PIC.y + PIC.h - h - 40; X.save(); rr(x, y, w, h, h / 2); X.clip(); X.drawImage(im, (s.x - 164) * 2, (s.y - 1) * 2, 472, 92, x, y, w, h); X.restore(); }   // the page's own recording bar sits below this close view; bring it into it
       else MST.forEach((m, i) => { const q = SPOT[m + '-v'], p = f.at([q.x, q.y]), k = seg(u, RT[i] - .1, RT[i] + .16), g = 8 + 24 * eo(k); if (k <= 0 || k >= 1) return; X.strokeStyle = `rgba(63,90,133,${1 - k})`; X.lineWidth = 7; rr(p[0] - g, p[1] - g, q.w * f.z + 2 * g, q.h * f.z + 2 * g, 18 + g); X.stroke(); });
     }
-    pointer(u, [...MST.map((m, i) => [MT[i], f.at(spot(m + '-v', i ? .5 : .3)), 1]), [MPLAY, () => frame(IMG['macro-6-v'], PIC, ROWV).at(spot('m-replay-v')), 1], [MPLAY + .4, null]]);
+    pointer(u, [...MST.map((m, i) => [MT[i], f.at(spot(m + '-v', i ? .5 : .3)), 1]), [MSTOP, [CX - 30 + 86 * 2.6, PIC.y + PIC.h - 23 * 2.6 - 40], 1], [MPLAY + .3, null]]);
   }],
   ['agent', 2, (u) => { // the person is asked, and answers
     stage(false); title('Built for AI agents', false, 112); ripple('line', 'Your AI asks first', 402, 64, '#C9D3E6', u + .1);
@@ -200,8 +201,8 @@ window.TEXTS = () => texts;
 const on = (k, type, beats, o) => beats.map((b, n) => ({ t: S[k] + b * BEAT, type, n, ...o }));
 window.EV = [...CUT.map((c) => ({ t: c.t0, type: 'shot', k: c.k, d: c.d, bar: c.bar, comes: COMES[c.k] })),
   ...on('hook', 'land', [1, 2, 3]), ...[0, 1, 2, 3, 4, 5].map((n) => ({ t: S.six + n * .07, type: 'light', n })), ...on('roast', 'gulp', [1, 2, 3, 4, 5, 6, 7]), ...on('video', 'click', [1, 3, 5]), ...on('video', 'done', [5.3]), ...on('words', 'click', [.5, 2]), ...on('words', 'step', [2.5, 3, 3.5, 4]), ...on('volume', 'click', [.25]), ...on('lyrics', 'step', [4, 8]),
-  { t: S.frost + .02, type: 'freeze', n: 9 }, ...on('frost', 'freeze', [...Array(9).keys()].map((n) => 2 + n / 2)), ...on('frost', 'sleep', [8, 9, 10, 11]),
-  ...on('test', 'land', [0]), ...on('test', 'light', [.5]), ...on('test', 'step', [1]), ...on('test', 'mark', [2, 2 + 1 / 3, 2 + 2 / 3]), ...on('tension', 'tighten', [0, 1, 2, 3]), ...on('figures', 'drop', [0]),
-  ...on('pdf', 'click', [.05, 6]), ...[1, 2, 3, 4, 5, 6].map((n) => ({ t: S.pdf + BEAT + n * .1, type: 'key', n })), ...on('phone', 'done', [2]), ...on('phone', 'step', [4]), ...on('macro', 'click', [.5, 1.5, 2.5, 3.25, 5]), ...on('macro', 'step', [6, 6.5, 7, 7.5]), ...on('macro', 'done', [8]), ...on('agent', 'click', [5]), ...on('grid', 'land', [0, 1])].sort((a, b) => a.t - b.t);
+  { t: S.frost + .02, type: 'freeze', n: 9 }, ...on('frost', 'freeze', [...Array(9).keys()].map((n) => 2 + n / 2)), ...on('frost', 'sleep', [7, 8, 9, 10, 11, 12]),
+  ...on('test', 'land', [0]), ...on('test', 'light', [.1]), ...on('test', 'step', [1]), ...on('test', 'step', [2]), ...on('tension', 'tighten', [0, 1, 2, 3]), ...on('figures', 'drop', [0]),
+  ...on('pdf', 'click', [.05, 6]), ...[1, 2, 3, 4, 5, 6].map((n) => ({ t: S.pdf + BEAT + n * .1, type: 'key', n })), ...on('phone', 'done', [2]), ...on('phone', 'step', [4]), ...on('macro', 'click', [.5, 1.5, 2.5, 3.25, 4]), ...on('macro', 'step', [5, 6, 7, 7.5]), ...on('macro', 'done', [8]), ...on('agent', 'click', [5]), ...on('grid', 'land', [0, 1])].sort((a, b) => a.t - b.t);
 await Promise.all([...FILES.map(([k, f]) => load(k, f)), document.fonts.load('700 40px InterTight'), document.fonts.load('600 40px InterTight'), document.fonts.load('500 40px Inter'), document.fonts.load('600 40px Inter')]);
 window.render(0); window.READY = true;

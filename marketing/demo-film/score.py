@@ -119,5 +119,5 @@ print('mix', F, round(len(mix) / SR, 2), 's,', loud, 'LUFS')
 
 # Subtitles from the same events, for players that show them.
 cues = [{'t0': e['t'], 't1': e['to'], 'text': e['s']} for e in EV if e['type'] == 'cap']; a, d = AT['numbers']
-cues += [{'t0': a + .2, 't1': a + d - .3, 'text': 'RAM in use, the same 45 tabs, 6 in use, after 8 minutes: Brave 4.4 GB, Gamblium 1.8 GB.\n16 GB laptop, 5 to 6 GB free at the start. Both as installed, median of 3. 28 of Gamblium\'s tabs were asleep; they reload when opened.'}, {'t0': END + .3, 't1': DUR, 'text': 'Gamblium, a Windows browser built on Brave. Free and open source.'}]
+cues += [{'t0': a + .2, 't1': a + d - .3, 'text': 'RAM in use, the same 45 tabs, 6 in use, after 8 minutes: Brave 4.4 GB, Gamblium 1.8 GB.\n16 GB laptop, 5 to 6 GB free at the start. Both as installed, median of 3. 22 to 28 of Gamblium\'s tabs were asleep; they reload when opened.'}, {'t0': END + .3, 't1': DUR, 'text': 'Gamblium, a Windows browser built on Brave. Free and open source.'}]
 json.dump(sorted(cues, key=lambda c: c['t0']), open(HERE + f'/out/cues-{F}.json', 'w', encoding='utf-8'), ensure_ascii=False)

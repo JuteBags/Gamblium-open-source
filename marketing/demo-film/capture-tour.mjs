@@ -38,7 +38,7 @@ const site = http.createServer((q, r) => {
   html('Page', '<main><h1>Page</h1></main>');
 });
 await new Promise((r) => site.listen(0, '127.0.0.1', r));
-const env = { ...process.env, LOCALAPPDATA: root }; delete env.GAMBLIUM_HOME;
+const env = { ...process.env, LOCALAPPDATA: root }; delete env.GAMBLIUM_HOME; if (process.env.FILM_HOME) env.GAMBLIUM_HOME = process.env.FILM_HOME;   // FILM_HOME=<checkout>: its extension instead of the installed one
 const port = 9400 + Math.floor(Math.random() * 300); let b;
 // A morning, whatever the hour here.
 const ZONE = `Etc/GMT${((h) => (h > 0 ? '-' : '+') + Math.abs(h))(((9 - new Date().getUTCHours() + 36) % 24) - 12)}`;
@@ -62,6 +62,13 @@ const SECTIONS = {
     const d = await tab(X + 'ui/dashboard.html?raw', 1440, 810); await sleep(5000);
     const open = (await d.evaluateHandle(() => [...document.querySelectorAll('#groups button')].find((e) => e.textContent === 'Set'))).asElement(); await open.scrollIntoView(); await sleep(300); await spot(d, 'lim-open', open); await shot(d, 'limit-0'); await open.click(); await sleep(500);
     const box = await d.$('#limMb'); for (const [i, c] of ['', '5', '0', '0'].entries()) { if (c) await box.type(c); await sleep(120); await shot(d, 'limit-1-' + i); } const ok = (await d.evaluateHandle(() => document.querySelector('.limitform button[type=submit],.limitform button'))).asElement(); await spot(d, 'lim-ok', ok); await ok.click(); await sleep(1500);
+  },
+  async limit() { // a memory limit on a tab group, set for real, with the row it leaves (needs the fix of #103)
+    const sw = await (await b.waitForTarget((t) => t.type() === 'service_worker' && t.url() === X + 'background.js')).worker(); for (const u of ['/lecture', '/files', '/shop']) await tab(S + u, 1440, 810);
+    await sw.evaluate(async () => { const t = await chrome.tabs.query({ url: 'http://books.example/*' }); const g = await chrome.tabs.group({ tabIds: t.map((x) => x.id) }); await chrome.tabGroups.update(g, { title: 'Coast trip', color: 'blue' }); });
+    const d = await tab(X + 'ui/dashboard.html?raw', 1440, 810); await sleep(5000); const btn = async (t) => (await d.evaluateHandle((x) => [...document.querySelectorAll('#groups button')].find((e) => e.textContent === x), t)).asElement();
+    const open = await btn('Set'); await open.scrollIntoView(); await sleep(300); await spot(d, 'lim-open', open); await shot(d, 'limit-0'); await open.click(); await sleep(500); const box = await d.$('#limMb');
+    for (const [i, c] of ['', '5', '0', '0'].entries()) { if (c) await box.type(c); await sleep(120); await shot(d, 'limit-1-' + i); } const ok = await btn('Save'); await spot(d, 'lim-ok', ok); await ok.click(); await sleep(2500); await spot(d, 'lim-set', await btn('500 MB')); await shot(d, 'limit-2'); console.log(await d.$eval('#groups', (e) => e.innerText)); await d.close();
   },
   async fixes() { // version 3's review: sharp sliders, a limit that is set, the saved PDF itself, compress, a schedule
     const sw = await (await b.waitForTarget((t) => t.type() === 'service_worker' && t.url() === X + 'background.js')).worker(), sharp = (p, w, h) => p.setViewport({ width: w, height: h, deviceScaleFactor: 5 });
