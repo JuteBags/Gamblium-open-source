@@ -1,0 +1,89 @@
+{
+ "before": {
+  "born": 0.6685402705245757,
+  "text": "Thank you for this. We took the early boat last year and",
+  "y": 1185
+ },
+ "after": {
+  "born": 0.6685402705245757,
+  "text": "Thank you for this. We took the early boat last year and",
+  "y": 1185
+ },
+ "sameAsLeft": true,
+ "states": [
+  {
+   "u": "http://fieldnotes.example/",
+   "f": true,
+   "d": false
+  },
+  {
+   "u": "http://atlas.example/",
+   "f": true,
+   "d": false
+  },
+  {
+   "u": "http://mail.example/",
+   "f": false,
+   "d": false
+  },
+  {
+   "u": "http://harbourprint.example/",
+   "f": false,
+   "d": true
+  },
+  {
+   "u": "http://kitchen.example/",
+   "f": true,
+   "d": false
+  },
+  {
+   "u": "http://reference.example/",
+   "f": false,
+   "d": true
+  },
+  {
+   "u": "http://tidetables.example/",
+   "f": false,
+   "d": true
+  },
+  {
+   "u": "http://nightradio.example/",
+   "f": false,
+   "d": false
+  },
+  {
+   "u": "http://paperlane.example/",
+   "f": true,
+   "d": false
+  },
+  {
+   "u": "http://maps.example/",
+   "f": true,
+   "d": false
+  },
+  {
+   "u": "http://docs.example/",
+   "f": true,
+   "d": false
+  },
+  {
+   "u": "http://forum.example/",
+   "f": false,
+   "d": true
+  }
+ ],
+ "frozenButton": {
+  "x": 754.796875,
+  "y": 341,
+  "w": 75.03125,
+  "h": 28,
+  "t": "Frozen6"
+ },
+ "frozenButton-v": {
+  "x": 421.140625,
+  "y": 551,
+  "w": 75.03125,
+  "h": 28,
+  "t": "Frozen6"
+ }
+}

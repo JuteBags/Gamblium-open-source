@@ -1,0 +1,17 @@
+"Runs only what you use", the Gamblium demo film (JuteBags). 16:9 and 9:16, no voice.
+
+Picture
+- Gamblium's own pages, photographed from the installed browser by capture.mjs. Every site, name and text in them is made up.
+- Fonts: Inter and Inter Tight, by The Inter Project Authors, SIL Open Font License 1.1 (fonts/OFL.txt).
+- "Brave" is a trademark of Brave Software, Inc. Gamblium is built on Brave and is not affiliated with it.
+
+Numbers
+- docs/features-diff.md, Dec 29 2026: 45 real sites, 6 in use, after 8 minutes, memory in RAM, medians of 3 runs, new
+  profiles with default settings, 16 GB Windows 11 laptop, nothing else open.
+
+Sound
+- Versilian Community Sample Library (VCSL), github.com/sgossner/VCSL, CC0 1.0: marimba, vibraphone, glockenspiel, shaker.
+- Karoryfer Samples (jazz double bass), github.com/sfzinstruments, CC0 1.0.
+- Everything else is synthesized in code (score.py). The score is original.
+
+Made with the Lemo-Opuscar film library (MIT), in its Dark Tech Keynote style.
