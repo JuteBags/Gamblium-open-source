@@ -15,6 +15,7 @@ const STEP = 200;
 let when = 'all';
 let limit = STEP;
 let turn = 0;
+$('hq').value = (new URLSearchParams(location.search).get('q') ?? '').slice(0, 200); // a link from another page
 
 function renderWhens() {
   $('whens').replaceChildren(...WHENS.map((w) => {
@@ -115,6 +116,8 @@ function row(h) {
   open.setAttribute('aria-label', `Open ${h.title || h.url} in a new tab`);
   // Remove and the rarer actions live in the row's ⋯ menu (quiet rows).
   const gone = rowMenu(h.title || h.url, () => [
+    { label: 'Show everything from this site', run: () => { $('hq').value = siteLabel(h.url); limit = STEP; read(); $('hq').focus(); } },
+    ...(openNow.has(urlKey(h.url)) ? [{ label: 'Show in Tabs and memory', run: () => { location.href = `dashboard.html?tab=${openNow.get(urlKey(h.url)).id}`; } }] : []),
     { label: 'Copy address', run: () => navigator.clipboard.writeText(h.url).catch(() => {}) },
     null,
     { label: 'Remove from history', hint: 'Undo for a few seconds', danger: true, run: () => remove(h) },

@@ -99,7 +99,7 @@ main { width: min(100% - 32px, var(--col)); margin: 0 auto; padding-top: clamp(2
 /* Right now: one line under the search. The line is the way into Tabs and memory. */
 .now { width: min(100%, var(--col)); margin: 14px auto 0; display: flex; align-items: center; gap: 8px; min-height: 38px; }
 [data-now="off"] .now { display: none; }
-.nowfacts { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--meta); font: 400 13px/18px var(--font-ui); font-variant-numeric: tabular-nums; text-align: left; white-space: nowrap; transition: background-color var(--quick); }
+.nowfacts { flex: none; display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--meta); font: 400 13px/18px var(--font-ui); font-variant-numeric: tabular-nums; text-align: left; white-space: nowrap; transition: background-color var(--quick); }
 .nowfacts:hover { background: var(--nested); color: var(--text); }
 .nowfacts b { font-weight: 600; color: var(--text); }
 .now .split { flex: none; display: flex; gap: 2px; width: 140px; height: 6px; border-radius: 999px; overflow: hidden; }
@@ -108,8 +108,11 @@ main { width: min(100% - 32px, var(--col)); margin: 0 auto; padding-top: clamp(2
 .now .split .frozen { background: var(--highlight); }
 .now .split .asleep { background: #5ad69a; }
 @media (prefers-color-scheme: light) { .now .split .asleep { background: #1d8a52; } }
-#sLine { overflow: hidden; text-overflow: ellipsis; }
-.now .free { margin-left: auto; }
+#sLine { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nowstates { color: var(--meta); font: 400 13px/18px var(--font-ui); font-variant-numeric: tabular-nums; }
+.nowstates button { height: 38px; padding: 0 10px; border: 0; border-radius: 999px; background: none; color: inherit; font: inherit; }
+.nowstates button:hover { background: var(--nested); color: var(--text); }
+.now .free { margin-left: auto; padding-right: 6px; color: var(--meta); font: 400 13px/18px var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 720px) { .now .split, .now .free { display: none; } }
 
 /* The search is the nearest thing on the page. */

@@ -65,6 +65,8 @@ h1 { margin: 0; font: 600 24px/30px var(--font-display); letter-spacing: -0.015e
 .title .found:empty { display: none; }
 .title .found b { font-weight: 650; }
 .title .found .bad { color: var(--ink-red); }
+.title .found .jump { height: auto; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; font-weight: 650; }
+.title .found .jump:hover { text-decoration: underline; text-underline-offset: 3px; }
 .title .found ~ p { margin-top: 2px; font-size: 13px; }
 .title p { margin: 4px 0 0; color: var(--text-muted); overflow-wrap: anywhere; }
 .grid { display: grid; gap: 16px; }

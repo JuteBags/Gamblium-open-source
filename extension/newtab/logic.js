@@ -325,8 +325,9 @@ export function nowLine(status) {
   const asleep = Math.min(status.total, status.reasons?.['already asleep'] ?? 0);
   const frozen = Math.min(status.total - asleep, typeof status.frozen === 'number' ? status.frozen : 0);
   const awake = status.total - asleep - frozen;
-  const states = [[awake, 'awake'], [frozen, 'frozen'], [asleep, 'asleep']].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(' · ');
-  return { tabs: `${status.total} tab${status.total === 1 ? '' : 's'}`, states, awake, frozen, asleep };
+  const parts = [[awake, 'awake'], [frozen, 'frozen'], [asleep, 'asleep']].filter(([n]) => n).map(([n, state]) => ({ state, text: `${n} ${state}` }));
+  const states = parts.map((p) => p.text).join(' · ');
+  return { tabs: `${status.total} tab${status.total === 1 ? '' : 's'}`, states, parts, awake, frozen, asleep };
 }
 
 /** "just now", "12 min ago", "3 h ago", "2 days ago". */

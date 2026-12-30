@@ -514,7 +514,14 @@ async function loadStatus() {
   local.set(NOW, root.dataset.now);
   if (!now) return;
   $('sTabs').textContent = now.tabs;
-  $('sLine').textContent = now.states;
+  // Each state opens the tabs it counts. Redrawn only when the words change, so focus stays put.
+  if ($('sLine').textContent !== now.parts.map((p) => p.text).join('')) {
+    $('sLine').replaceChildren(...now.parts.map((p) => {
+      const b = el('button', { type: 'button', textContent: p.text, title: `Show the tabs that are ${p.state}` });
+      b.addEventListener('click', () => openPage('ui/dashboard.html', `?state=${p.state}`, { reuse: true }));
+      return b;
+    }));
+  }
   $('sFree').textContent = typeof status.availableMb === 'number' ? `${(status.availableMb / 1024).toFixed(1)} GB free` : '';
   for (const k of ['awake', 'frozen', 'asleep']) $('sSplit').querySelector(`.${k}`).style.flexGrow = now[k];
   $('sleepAll').disabled = now.awake + now.frozen === 0;

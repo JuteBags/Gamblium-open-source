@@ -8,7 +8,7 @@ import { faultLine } from './fault.js';
 import {
   tabsFound, fmtMb, fmtPct, fmtDelay, siteLabel, stateOf, countStates, statesLine, tabPill, sortTabs, meterPct, weightOf, freeLevel, cpuLevel, WEIGHT_MB, kindRows, reasonRows,
   filterTabs, mapBlocks, groupByWindow, GROUP_COLOURS, sleepSaid,
-  countsAsTab,
+  countsAsTab, tabsAsked,
 } from './pages-logic.js';
 import { splitGroupIcon, GROUP_ICONS } from '../tabstats.js';
 import { CPU_LIMIT_CHOICES, hostOf } from '../cpulimit.js';
@@ -17,8 +17,10 @@ import { rowMenu } from './rowmenu.js';
 let sortKey = 'memory';
 let sortDesc = true;
 let rows = [];
-let query = '';
-let show = 'all'; // all | awake | frozen | asleep
+const asked = tabsAsked(location.search); // a link from another page: some tabs, or one
+let query = asked.query;
+let show = asked.state; // all | awake | frozen | asleep
+$('q').value = query;
 const picked = new Set();
 
 // Without the helper there are no numbers, but the tabs and their states still show.
@@ -167,7 +169,8 @@ function tabRow(r, max) {
       ...CPU_LIMIT_CHOICES.map((n) => ({ label: pctLabel(n), checked: now === n, run: () => setCpu(host, String(n)) })),
       null,
     ] : [];
-    return [...limits, { label: 'Close tab', danger: true, run: () => act(() => chrome.tabs.remove(r.tabId), 'Tab closed.') }];
+    const past = /^https?:/.test(r.url) ? [{ label: 'Show this site in History', run: () => { location.href = `history.html?q=${encodeURIComponent(siteLabel(r.url))}`; } }, null] : [];
+    return [...limits, ...past, { label: 'Close tab', danger: true, run: () => act(() => chrome.tabs.remove(r.tabId), 'Tab closed.') }];
   }, `tab:${r.tabId}`));
   const tr = el('tr', {}, [
     td(check, 'fit'),
@@ -334,6 +337,7 @@ async function read({ keepTable = false } = {}) {
   // Do not pull a row out from under someone who is working in the table.
   const busy = $('rows').contains(document.activeElement) || document.activeElement === $('q');
   if (!(keepTable && busy)) renderTabs();
+  if (asked.tab) { find(asked.tab); asked.tab = null; }
   renderSide(stats, status);
 }
 
