@@ -150,22 +150,27 @@ Type a page and how often to check it. Gamblium tells you what changed:
 
 ## Measured
 
-On the author's laptop (Windows 11, i5-12450H, 16 GB), Gamblium 1.0.0 betas against Brave
-1.99.57 with the same 45 real sites in 3 windows. Ranges span the tester's runs: medians of 3 alternating
-runs on two days and a later clean pair, on mains power. Single runs say so.
+45 real sites in 3 windows, 6 of them in use (one a video), measured on Dec 29 2026 on the author's
+laptop: Windows 11, i5-12450H, 16 GB, mains power, no window shown, nothing else open. Both browsers as
+installed, on new profiles, three runs each; the figures are medians, the ranges are in brackets.
 
-| | Gamblium | Brave | |
-|---|---|---|---|
-| CPU spent loading 45 tabs (first 120 s) | 258–263 core-s | 305–315 core-s | **−15 to −17 %** |
-| Peak CPU while loading | 790–922 % | 1054–1144 % | **−19 to −25 %** |
-| Memory, idle at 5 min | 3.4–5.1 GB | 5.5–5.7 GB | **−10 to −39 %** |
-| A frozen tab coming back | 77–264 ms | – | |
-| New-profile start / warm start | ~1.9 s / ~0.7 s | ~0.55 s | slower: we set the profile up first |
+**These figures are for Gamblium 1.4.2, which is not released yet.** The download is 1.4.1, without the
+fix that keeps hidden tabs freezing. Gamblium 1.4.2 is on Chromium 158, Brave was on Chromium 159.
 
-The memory saving depends on how full the machine is: the −39 % runs had less than 2 GB free,
-which sends hidden tabs to sleep early. 1.0.0 adds the always-on 5-minute trim, which is not in
-these numbers yet. Idle CPU after 5 minutes was about even with Brave (4.3–4.8 % against
-5.2–6.1 % of one core).
+| | Gamblium 1.4.2 | Brave |
+|---|---|---|
+| Memory in RAM after 8 minutes | **1.8 GB** (1.75–1.85) | 4.4 GB (3.2–4.6) |
+| Memory reserved, in RAM or on disk | **3.0 GB** | 5.1 GB |
+| CPU with 6 tabs in use, % of one core | 51 | 55 |
+| CPU to load all 45 tabs, core-seconds | 224 | **192** |
+| A hidden tab coming to the front | 0.2 s | **0.04 s** |
+
+- **The laptop's memory was nearly full.** Loading 45 sites left under 2 GB free, and Gamblium puts hidden
+  tabs to sleep when memory is short: about half were asleep by then. A sleeping tab reloads when you open
+  it, and that time is not in the 0.2 s. With plenty of free memory, expect a smaller difference.
+- **The sites are live**, so no two runs are the same. On the same day, with other programs open too, the
+  medians were 1.3 against 2.0 GB.
+- Run it yourself: `node tools/memory-45.mjs <new folder> gamblium` (or `brave`).
 
 Downloads: as fast as aria2 with 16 connections on the same line (8.6 against 8.8 MiB/s from
 kernel.org, one run), and faster than Brave's own downloader on servers that are slow per
