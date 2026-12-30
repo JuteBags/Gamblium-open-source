@@ -527,6 +527,15 @@ fn plain_path(p: &std::path::Path) -> std::path::PathBuf {
 }
 
 fn main() {
+    // The browser starts its helper directly, with the extension's address as the first argument
+    // (host::install): no batch file and no cmd.exe for every question the extension asks.
+    if std::env::args().nth(1).is_some_and(|a| host::from_browser(&a)) {
+        if let Err(e) = host::run() {
+            eprintln!("native host: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Stats { exe, marker, duration, interval, top, json } => {
@@ -1003,7 +1012,7 @@ fn main() {
                     std::process::exit(1);
                 }
             }
-            "start" => match phone::start() {
+            "start" => match phone::start(None) {
                 Ok(v) => println!("{v}"),
                 Err(e) => {
                     eprintln!("error: {e}");

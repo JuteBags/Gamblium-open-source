@@ -33,6 +33,11 @@ const REG_KEYS: [&str; 2] = [
     r"HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.gamblium.host",
 ];
 
+/// Is this first argument the one a browser gives its helper, the calling extension's address?
+pub fn from_browser(arg: &str) -> bool {
+    arg.starts_with("chrome-extension://")
+}
+
 /// Writes the host manifest next to the Gamblium data and points Brave at it
 /// (current user only, no admin rights). With `remove`, undoes both.
 pub fn install(extension_id: &str, remove: bool) -> Result<String, String> {
@@ -50,15 +55,13 @@ pub fn install(extension_id: &str, remove: bool) -> Result<String, String> {
         return Err(format!("'{extension_id}' is not an extension id (32 letters a-p)"));
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    // Brave runs the "path" with no arguments of ours, so a small launcher file
-    // passes the sub-command.
-    let launcher = dir.join("native-host.bat");
+    // The program itself: it knows the browser by its first argument (from_browser). It was a batch
+    // file before; that one stays where it is, for a browser that read the old registration.
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(&launcher, format!("@echo off\r\n\"{}\" native-host %*\r\n", exe.display())).map_err(|e| e.to_string())?;
     let json = json!({
         "name": HOST_NAME,
         "description": "Gamblium companion: process stats and security tools for the Gamblium extension",
-        "path": launcher,
+        "path": exe,
         "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{extension_id}/")],
     });
@@ -292,7 +295,7 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             Ok(json!({ "text": text, "language": lang }))
         }
         // The phone drop (phone.rs): its own small web server on the home network.
-        "phone-start" => crate::phone::start(),
+        "phone-start" => crate::phone::start(browser_pid),
         "phone-status" => Ok(crate::phone::status()),
         "phone-stop" => Ok(crate::phone::stop()),
         "phone-firewall" => crate::phone::ask_firewall(),
