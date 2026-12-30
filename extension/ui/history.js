@@ -53,11 +53,11 @@ function where(h) {
   }
   const names = saved[key] ?? [];
   if (names.length) {
-    // Saved tab sets are separate from named browsers. Their old search panel is retired.
+    // Saved tabs are separate from sessions. Their old search panel is retired.
     const label = `Saved in ${names.join(', ')}`;
     chips.push(el('span', {
       className: 'chip', title: label, ariaLabel: label,
-      textContent: names.length === 1 ? label : `In ${names.length} saved sets`,
+      textContent: names.length === 1 ? label : `Saved in ${names.length} places`,
     }));
   }
   return chips;
