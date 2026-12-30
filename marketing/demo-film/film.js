@@ -117,7 +117,7 @@ const LINES = [
   [2.1, 4.85, '45 tabs open.', 0], [4.95, 7.0, 'You use 6.', 0],
   [17.0, 19.95, 'Hidden tabs freeze.', 1], [22.0, 25.3, 'Back as you left it.', 2],
   [26.2, 30.0, 'Memory low? Unused tabs go to sleep.', 1],
-  [42.4, 45.9, 'See what every tab costs.', 2], [48.2, 52.2, 'What you need stays awake.', 3],
+  [39.5, 45.7, 'See what every tab costs.', 2], [48.2, 52.2, 'What you need stays awake.', 3],
 ];
 function lines(t) {
   for (const [a, b, s, how] of LINES) {
@@ -290,12 +290,12 @@ function numbers(t) {
 const BTN = V ? { x: 421 + 37, y: 27 + 14 } : { x: 755 + 37, y: 341 + 14 };
 function tabsPage(t) {
   if (t >= 38.4) stage(true);
-  const inn = eo(seg(t, 38.3, 38.75)), out = eio(seg(t, 46, 46.5)), g = ss(seg(t, 40, 41.6)), g2 = ss(seg(t, 42.2, 45.8));
+  const inn = eo(seg(t, 38.3, 38.75)), out = eio(seg(t, 46, 46.5)), g = ss(seg(t, 39.2, 40.8)), g2 = ss(seg(t, 41.3, 45.8));
   if (inn <= 0) return;
   const r = lerpR({ x: W / 2 - 60, y: H / 2 - 40, w: 120, h: 80, r: 20 }, WIN, inn); r.x -= V ? 0 : out * W; r.y -= V ? out * H : 0;
   const view = V ? { x: 300, y: lerp(480, 640, g + g2 * 0), z: 1 } : { x: lerp(655, 640, g), y: 556, z: lerp(1.72, 1.8, g2) };
-  const at = page(IMG.tabs, r, view, true, [IMG.frozen, seg(t, 42.03, 42.12)]);
-  const e = eio(seg(t, 40.5, 41.8)), [bx, by] = at(BTN.x, BTN.y); if (t > 40.3 && t < 45.9) cursor(lerp(W * .86, bx, e), lerp(H * .9, by, e), seg(t, 42, 42.4));
+  const at = page(IMG.tabs, r, view, true, [IMG.frozen, seg(t, 41.53, 41.62)]);
+  const e = eio(seg(t, 39.5, 41.3)), [bx, by] = at(BTN.x, BTN.y); if (t > 39.2 && t < 45.9) cursor(lerp(W * .86, bx, e), lerp(H * .9, by, e), seg(t, 41.5, 41.9));
 }
 
 const MENU = V ? { x: 150, y: 300 } : { x: 560, y: 300 };
@@ -341,7 +341,7 @@ window.EV = [
   { t: 7, type: 'bar' }, { t: 10, type: 'freeze' }, { t: 11, type: 'tap' }, { t: 11.55, type: 'iris' }, { t: 12.2, type: 'logo' }, { t: 15.6, type: 'wall' },
   ...[...Array(N).keys()].filter((i) => !used.has(i)).map((i) => ({ t: frostAt(i), type: 'frost', i, pan: (i % COLS) / (COLS - 1) * 2 - 1 })),
   { t: 21, type: 'crack' }, { t: 21.12, type: 'open' }, { t: 25.55, type: 'close' }, ...sleepers.map((i, n) => ({ t: sleepAt[i], type: 'sleep', n })),
-  { t: 30, type: 'whip' }, { t: 31.5, type: 'digit', n: 0 }, { t: 32, type: 'digit', n: 1 }, { t: 38.3, type: 'open' }, { t: 42, type: 'click' }, { t: 46, type: 'whip' }, { t: 47, type: 'click' }, { t: 48, type: 'click' }, { t: 48.02, type: 'keep' },
+  { t: 30, type: 'whip' }, { t: 31.5, type: 'digit', n: 0 }, { t: 32, type: 'digit', n: 1 }, { t: 38.3, type: 'open' }, { t: 41.5, type: 'click' }, { t: 46, type: 'whip' }, { t: 47, type: 'click' }, { t: 48, type: 'click' }, { t: 48.02, type: 'keep' },
   { t: 49.3, type: 'close' }, ...[...Array(COLS).keys()].map((n) => ({ t: 50.1 + n / COLS, type: 'frost', i: n * 4, pan: n / (COLS - 1) * 2 - 1 })), ...[0, 1, 2, 3, 4].map((n) => ({ t: 52.7 + n * .18, type: 'fold', n })), { t: 54, type: 'end' },
 ].sort((a, b) => a.t - b.t);
 await Promise.all([load('article', `article${v}.png`), load('tabs', `tabs${v}.png`), load('frozen', `tabs-frozen${v}.png`), load('radio', `radio${v}.png`), load('off', `menu-off${v}.png`), load('on', `menu-on${v}.png`), load('light', 'lockup-light.svg'), load('dark', 'lockup-dark.svg'), document.fonts.load('600 40px InterTight'), document.fonts.load('500 40px Inter')]);

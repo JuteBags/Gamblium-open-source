@@ -1,13 +1,13 @@
 {
  "before": {
-  "born": 0.25953642670627985,
+  "born": 0.2115179496620796,
   "text": "Thank you for this. We took the early boat last year and",
-  "y": 1185
+  "y": 1219
  },
  "after": {
-  "born": 0.25953642670627985,
+  "born": 0.2115179496620796,
   "text": "Thank you for this. We took the early boat last year and",
-  "y": 1185
+  "y": 1219
  },
  "sameAsLeft": true,
  "states": [
