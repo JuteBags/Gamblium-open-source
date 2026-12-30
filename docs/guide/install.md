@@ -26,8 +26,8 @@ browser's own importer.
 
 ## Updates
 
-Gamblium looks for a new version when it starts, and downloads it in the background. When it is ready, the Gamblium menu shows
-**Restart to update**. Your windows and tabs come back afterwards.
+Gamblium looks for a new version when it starts and every 6 hours, and downloads it in the background. When it is ready, you see
+**Restart to update**. Click it, then click once more to confirm. All Gamblium windows close, and your tabs come back.
 
 ## Remove it
 
