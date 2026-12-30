@@ -1146,9 +1146,13 @@ fn wait_for_bridge(dir: &Path, hidden: bool) -> Result<BridgeInfo, String> {
                 }
             }
         }
-        // They come back asleep: no page is loaded, no memory or CPU is used,
-        // until a command is sent to one of them, which wakes that tab alone.
+        // Chromium may already have queued restores before the bridge came
+        // online. A queued navigation can wake a just-discarded background tab.
         ask(&bridge, json!({ "op": "sleep-others" }));
+        if hidden {
+            std::thread::sleep(Duration::from_millis(750));
+            ask(&bridge, json!({ "op": "sleep-others" }));
+        }
     }
     Ok(bridge)
 }

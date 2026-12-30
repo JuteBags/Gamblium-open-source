@@ -265,8 +265,9 @@ gamblium-cli delete work                 stop it and delete its folder
   storage writes. A recent persistent cookie change can extend that wait
   to 31 seconds from the change. This is a best effort, and a browser
   crash or worker restart can still lose recent writes.
-- When a session starts, its tabs come back asleep. The browser may fetch
-  site icons. A command for a tab (`text tab=<id>`, `click`,
+- When a session starts, Brave can load documents and site icons before
+  the extension is ready. Gamblium then puts eligible background tabs to
+  sleep. A command for a tab (`text tab=<id>`, `click`,
   `screenshot` ...) wakes that one tab and waits for its page; the others
   stay asleep. `sleep tab=<id>` puts one back.
 - A session brings its own environment every time it is used: its logins,
