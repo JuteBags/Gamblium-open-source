@@ -4320,6 +4320,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   }
   const run =
     msg.type === "status" ? status()
+    : msg.type === "scratch-save" && ours ? saveScratch(msg.notes)
     : msg.type === "group-limit-set" ? chrome.storage.local.get({ groupLimits: {} }).then(({ groupLimits }) => {
         const title = String(msg.title || "").slice(0, 80);
         if (!title) return { ok: false, error: "a group needs a name to have a limit" };
@@ -4682,6 +4683,18 @@ async function spaceFreeze(groupId) {
   const tabs = (await chrome.tabs.query({ windowId: g.windowId })).filter((t) => t.groupId === groupId);
   if (!tabs.some((t) => t.active)) await chrome.tabGroups.update(groupId, { collapsed: true }).catch(() => {});
   return { ok: true, groupId, frozen: await freezeTheseNow(tabs.map((t) => t.id)) };
+}
+
+// Finish writes in the worker even when the side panel closes during the read.
+let scratchWrite = Promise.resolve();
+function saveScratch(notes) {
+  if (typeof notes !== "string" || notes.length > 4000) return Promise.resolve({ ok: false });
+  scratchWrite = scratchWrite.catch(() => {}).then(async () => {
+    const { newtab = {} } = await chrome.storage.local.get({ newtab: {} });
+    if (newtab.notes !== notes) await chrome.storage.local.set({ newtab: { ...newtab, notes } });
+    return { ok: true };
+  });
+  return scratchWrite;
 }
 
 // The scratchpad (ui/scratch.html) in the side panel, from its shortcut.

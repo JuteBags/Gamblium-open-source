@@ -33,13 +33,14 @@
     }
   });
 
-  let open = null; // { host, url }
+  let open = null; // { host, url, trigger }
 
   function close() {
     if (!open) return;
-    const { host } = open;
+    const { host, trigger } = open;
     open = null;
     host.dataset.state = 'out';
+    if (trigger.isConnected) trigger.focus({ preventScroll: true });
     setTimeout(() => host.remove(), 160);
     removeEventListener('keydown', onKey, true);
     send({ type: 'peek-done' });
@@ -52,7 +53,7 @@
     }
   }
 
-  async function peek(url) {
+  async function peek(url, trigger) {
     if (open) close();
     // The header that forbids framing goes, for this tab, before the frame asks.
     await send({ type: 'peek-frame' });
@@ -118,7 +119,7 @@
     back.addEventListener('click', close);
     root.append(back, wrap);
     (document.body || document.documentElement).append(host);
-    open = { host, url };
+    open = { host, url, trigger };
     // Where the card was led to inside (its own links), for "Open as tab".
     frame.addEventListener('load', () => {
       try {
@@ -143,7 +144,7 @@
       if (!a || !/^https?:/i.test(a.href)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      peek(a.href);
+      peek(a.href, a);
     },
     true,
   );
