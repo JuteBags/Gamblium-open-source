@@ -47,6 +47,18 @@ const S = `http://books.example`;
 const HOLD = `{ const send = chrome.runtime?.sendMessage?.bind(chrome.runtime); if (send) chrome.runtime.sendMessage = async (m, ...r) => (m?.type === 'native' && !/(-get|-list|ping|stats)$/.test(m.request?.type) ? { ok: true } : send(m, ...r)); }`; // setting changes stop here
 
 const SECTIONS = {
+  async more() { // the site panel's volume and background dial; a limit on a tab group
+    const sw = await (await b.waitForTarget((t) => t.type() === 'service_worker' && t.url() === X + 'background.js')).worker();
+    for (const u of ['/lecture', '/files', '/shop']) await tab(S + u, 1440, 810);
+    const id = await sw.evaluate(async () => { const t = await chrome.tabs.query({ url: 'http://books.example/*' }); const g = await chrome.tabs.group({ tabIds: t.map((x) => x.id) }); await chrome.tabGroups.update(g, { title: 'Coast trip', color: 'blue' }); return t.find((x) => /lecture/.test(x.url)).id; });
+    const p = await tab(X + 'popup.html?tab=' + id, 380, 640); await sleep(1500);
+    const set = (el, v) => p.$eval(el, (e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+    await p.click('#vSite'); await sleep(900); await spot(p, 'vol', '#vol'); await spot(p, 'temp', '#temp'); for (const v of [1, 1.2, 1.4, 1.6, 1.8]) { await set('#vol', v); await sleep(350); await shot(p, 'vol-' + Math.round(v * 100)); }
+    for (const v of [0, 117, 273]) { await set('#temp', v); await sleep(700); await shot(p, 'temp-' + v); } await p.close();
+    const d = await tab(X + 'ui/dashboard.html?raw', 1440, 810); await sleep(5000);
+    const open = (await d.evaluateHandle(() => [...document.querySelectorAll('#groups button')].find((e) => e.textContent === 'Set'))).asElement(); await open.scrollIntoView(); await sleep(300); await spot(d, 'lim-open', open); await shot(d, 'limit-0'); await open.click(); await sleep(500);
+    const box = await d.$('#limMb'); await box.click({ count: 3 }); await box.type('500'); await shot(d, 'limit-1'); const ok = (await d.evaluateHandle(() => document.querySelector('.limitform button[type=submit],.limitform button'))).asElement(); await spot(d, 'lim-ok', ok); await ok.click(); await sleep(1500); await shot(d, 'limit-2');
+  },
   async named() { // the New Tab a minute after the welcome (9:19), greeting the same person
     const p = await tab('about:blank', 1440, 810); await p.evaluateOnNewDocument(HOLD + `; { const D = Date, by = (20 - new D().getMinutes()) * 60000; Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + by); } static now() { return D.now() + by; } }; }`);
     await p.goto(X + 'newtab/index.html', { waitUntil: 'domcontentloaded' }); await sleep(2000); await p.evaluate(() => { const n = document.getElementById('name'); n.value = 'Asha'; n.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(900);
