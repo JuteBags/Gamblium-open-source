@@ -10,7 +10,7 @@ const load = (k, f) => new Promise((r, j) => { const i = new Image(); i.onload =
 const T = (...n) => n.map((k) => [k, `tour/${k}${v}.png`]), TW1 = (...n) => n.map((k) => [k + '!', `tour/${k}.png`]);
 const FILES = [
   ['a0', `article${v}.png`], ...[1, 2, 3, 4, 5].map((n) => ['a' + n, `article-${n}${v}.png`]), ['light', 'lockup-light.svg'], ['dark', 'lockup-dark.svg'], ['qr', 'qr.png'], ['save', 'tour/save.png'], ['ask', 'tour/ask-login.png'],
-  ...T('video', 'video-menu', 'pdf-type-0', 'pdf-type-1', 'pdf-type-2', 'pdf-type-3', 'pdf-type-4', 'pdf-type-5', 'pdf-type-6', 'pdf-edited', 'macro-1', 'macro-2', 'macro-3', 'macro-4', 'macro-5', 'macro-6'), ...TW1('macro-8', 'video'),
+  ...T('video', 'video-menu', 'pdf-type-0', 'pdf-type-1', 'pdf-type-2', 'pdf-type-3', 'pdf-type-4', 'pdf-type-5', 'pdf-type-6', 'pdf-edited', 'macro-1', 'macro-2', 'macro-3', 'macro-4', 'macro-5', 'macro-6'), ...TW1('macro-8', 'video'), ['m6row', 'tour/macro-6-v.png'],
   ...['a01', 'a02', 'a03', 'a04', 'a05', 'a06', 'a07'].map((n) => ['pt-' + n, `pentest/${n}.png`]),
   ...T('pdf-sign'),
   ...TW1('downloads', 'commandbar', 'security', 't-look', 't-shortcuts', 't-scratch', 't-organize', 't-lock', 'guide-pick', 'guide-long', 'inbox-asha', 'inbox-ravi', 'limit-0'), ['tabs!', 'tabs.png'],
@@ -114,7 +114,7 @@ S.frost = { // the rest pause; the ones left longest go to sleep
 };
 const BOX = V ? { x: 300, y: 600, z: 1.61 } : { x: 718, y: 500, z: 2 }, END = V ? [252, 583] : [812, 498];
 // The measured test, in one place (docs/features-diff.md). Brave's tab states were not recorded, so the blocks say nothing about them.
-const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs, 6 in use, after 8 minutes', '16 GB laptop, memory nearly full. Both as installed, median of 3', '28 of Gamblium\'s tabs were asleep. They reload'] };
+const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs, 6 in use, after 8 minutes', '16 GB laptop, memory nearly full. Both as installed, median of 3', '28 of Gamblium\'s tabs were asleep. They reload when opened'] };
 const BLK = 40, BGAP = 11, GW = 15 * BLK + 14 * BGAP, TOP = 120, HALF = (n) => ({ x: n * W / 2, y: TOP, w: W / 2, h: 850 - TOP });
 const blockY = (u) => lerp(400, 672, eio(seg(u, 1.25, 1.65)));      // the blocks land in the middle, then make room for the figures
 const block = (n, i, u = 0) => { const b = HALF(n); return { x: b.x + (b.w - GW) / 2 + (i % 15) * (BLK + BGAP), y: blockY(u) + Math.floor(i / 15) * (BLK + BGAP), w: BLK, h: BLK, r: 9 }; };
@@ -143,7 +143,7 @@ S.numbers = { // both sides alike until the bars grow; the bars take their lengt
       for (let i = 0; i < N; i++) { const first = ours && !i, t0 = (i % 15) * .03 + Math.floor(i / 15) * .12, q = first ? 1 : seg(u, t0, t0 + .28); if (q <= 0) continue; const e = block(ours, i, u), n = USED.indexOf(i), on = n >= 0 && u > .8 + n * .12, hop = on ? Math.sin(Math.PI * seg(u, .8 + n * .12, 1.1 + n * .12)) * 12 : 0; const zz = ours && n < 0 ? ss(seg(u, NAP(i), NAP(i) + .3)) : 0; X.globalAlpha = 1 - .62 * zz; X.fillStyle = on ? (ours ? '#3F5A85' : '#8FA3C4') : ours ? '#C4CAD5' : '#4A4E58'; rr(e.x, e.y - (1 - eo(q)) * 420 - hop, BLK, BLK, 9); X.fill(); X.globalAlpha = 1; if (zz) { X.strokeStyle = `rgba(120,132,152,${zz})`; X.lineWidth = 3; X.setLineDash([7, 6]); rr(e.x + 2, e.y + 2, BLK - 4, BLK - 4, 8); X.stroke(); X.setLineDash([]); } }
       X.restore();
     });
-    if (o < .05) TEST.lines.forEach((s, n) => { const t = [.15, .7, 1.55][n]; if (u < t) return; const i = eo(seg(u, t, t + .2)), y = 898 + n * 62; X.save(); X.beginPath(); X.rect(0, y - 31, W, 62); X.clip(); say('cond' + n, s, CX, y + (1 - i) * 60, 44, n ? '#555B66' : COL.ink, { wt: n ? 500 : 600, fam: 'Inter' }); X.restore(); });
+    if (o < .05) TEST.lines.forEach((s, n) => { const t = [.15, .7, 1.4][n]; if (u < t) return; const i = eo(seg(u, t, t + .2)), y = 898 + n * 62; X.save(); X.beginPath(); X.rect(0, y - 31, W, 62); X.clip(); say('cond' + n, s, CX, y + (1 - i) * 60, 44, n ? '#555B66' : COL.ink, { wt: n ? 500 : 600, fam: 'Inter' }); X.restore(); });
   },
   ev: (d) => [{ t: 0, type: 'whip' }, ...USED.map((i, n) => ({ t: .8 + n * .12, type: 'use', n })), { t: 3, type: 'digit', n: 1 }, { t: d - .3, type: 'whip' }],
 };
@@ -202,13 +202,13 @@ S.pdf = { // type over a word, black out a number (it leaves the file: capture-t
   },
   ev: () => [...[0, 1, 2, 3, 4, 5].map((n) => ({ t: .875 + n * .125, type: 'key', n })), { t: 2.6, type: 'whip' }, { t: 3.5, type: 'drop' }, { t: 5.25, type: 'pop' }, { t: 5.85, type: 'done' }],
 };
-const M = V ? { x: 300, y: 260, z: 1.75 } : { x: 487, y: 235, z: 1.75 }, MST = ['m-q', 'm-go', 'm-link', 'm-add'], MT = [.5, 1, 1.5, 1.75], STOP = 2.25, PLAY = 2.75, RT = [3, 3.25, 3.5, 3.75], DONE = 4.25, MR = V ? { x: 160, y: 860, z: 3 } : { x: 852, y: 470, z: 1.36 };
+const M = V ? { x: 300, y: 260, z: 1.75 } : { x: 487, y: 235, z: 1.75 }, MST = ['m-q', 'm-go', 'm-link', 'm-add'], MT = [.5, 1, 1.5, 1.75], STOP = 2.25, PLAY = 2.75, RT = [3, 3.25, 3.5, 3.75], DONE = 4.25, MR = V ? { x: 160, y: 860, z: 3 } : { x: 236, y: 856, z: 3.6 };
 const mbar = () => { const k = V ? 2.6 : 2.2, s = SPOT['m-stop' + v], w = 236 * k, h = 48 * k; return { k, s, w, h, x: CX - w / 2, y: PIC.y + PIC.h - h - 34 }; };
 S.macro = { // show it once; it does the rest
   cap: [[.1, 2.4, 'Show it once'], [2.75, 9, 'It does the rest']], name: 'Macros', note: 'Sample shop. Sequence shortened', light: true,
-  ptr: () => [...MST.map((s, i) => [MT[i], () => frame(IMG['macro-1'], PIC, M).at(spot(s, i ? .5 : .3)), 1]), [STOP, () => { const b = mbar(); return [b.x + b.w - 32 * b.k, b.y + b.h / 2]; }, 1], [PLAY, () => frame(IMG['macro-6'], PR, MR).at(spot('m-replay')), 1], [3.05, null]],
+  ptr: () => [...MST.map((s, i) => [MT[i], () => frame(IMG['macro-1'], PIC, M).at(spot(s, i ? .5 : .3)), 1]), [STOP, () => { const b = mbar(); return [b.x + b.w - 32 * b.k, b.y + b.h / 2]; }, 1], [PLAY, () => frame(IMG.m6row, PR, MR).at(spot('m-replay-v')), 1], [3.05, null]],
   draw(u, d) {
-    stage(true); if (u >= 2.4 && u < PLAY + .16) { page(IMG['macro-6'], kick(PR, u - 2.4, .14), MR); return; } if (u >= DONE) { page(IMG['macro-8!'], kick(PIC, u - DONE, .16), V ? { x: 490, y: 700, z: 2.1 } : { x: 625, y: 672, z: 2.2 }); return; }
+    stage(true); if (u >= 2.4 && u < PLAY + .16) { page(IMG.m6row, kick(PR, u - 2.4, .14), MR); return; } if (u >= DONE) { page(IMG['macro-8!'], kick(PIC, u - DONE, .16), V ? { x: 490, y: 700, z: 2.1 } : { x: 625, y: 672, z: 2.2 }); return; }
     const again = u >= PLAY, T0 = again ? RT : MT, n = T0.filter((t) => u >= t + .16).length; page(IMG['macro-' + (n + 1)], kick(PIC, u), M); const f = frame(IMG['macro-1'], PIC, M);
     { const b = mbar(), img = IMG['macro-' + (n + 1)]; // the page's own recording bar sits below this close view; bring it into it
       if (!again) { X.save(); rr(b.x, b.y, b.w, b.h, b.h / 2); X.clip(); X.drawImage(img, (b.s.x - 164) * 2, (b.s.y - 1) * 2, 472, 92, b.x, b.y, b.w, b.h); X.restore(); } }
@@ -298,7 +298,7 @@ S.end = {
 /* ---------- shots new in version 3 ---------- */
 const ROWS3 = [442, 502.5, 564], TILE3 = [[257, 188], [447, 154], [607, 140]], MAPR = { x: 160, y: 128, w: 1600, h: 108, r: 24 }, NAMER = { x: 160, y: 262, w: 890, h: 610, r: 24 }, MEMR = { x: 1076, y: 262, w: 684, h: 610, r: 24 }, MAPV = { x: 832, y: 212, z: 1.37 }, NAMEV = { x: 386, y: 503, z: 3.34 }, MEMV = { x: 811, y: 503, z: 3.34 };
 S.costs = { // the list, three rows of it: names on one card, memory on the other; the row under the pointer lights up its tab
-  cap: [[.2, 9, 'See what each tab uses']], name: 'Tabs and memory', note: 'Sample tabs. Highlight drawn for the film', light: true,
+  cap: [[.2, 9, 'See what each tab uses']], name: 'Tabs and memory', note: 'Sample tabs, some columns left out. Highlight drawn for the film', light: true,
   ptr: () => [.6, 1.6, 2.6].map((t, i) => [t, () => frame(IMG['tabs!'], MEMR, MEMV).at([800, ROWS3[i] + 8])]),
   draw(u) {
     stage(true); const a = page(IMG['tabs!'], kick(MAPR, u), MAPV), b = page(IMG['tabs!'], kick(NAMER, u, .3), NAMEV), n = Math.min(2, Math.floor(u - .6)); page(IMG['tabs!'], kick(MEMR, u, .36), MEMV); if (u < .6) return;

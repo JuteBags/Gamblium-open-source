@@ -5,7 +5,7 @@ import * as K from './kit.js';
 const { W, H, X, COL, rr, font, mix, alpha, stage, N, COLS, USED, used, CLICK, wall, clamp, lerp, seg, ss, eio, eo, ei, back, hash } = K;
 const BPM = 140, BEAT = 60 / BPM, BAR = 4 * BEAT, FIRST = 13, CX = W / 2;
 // The measured test (docs/features-diff.md). Brave's tab states were not recorded: nothing here says anything about them.
-const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, big: [['Same 45 tabs.', '6 in use.', '8 minutes.'], ['16 GB laptop,', 'memory nearly full.'], ['Both as installed.', 'Median of 3 runs.']], small: ['Same 45 tabs. 6 in use. 8 minutes.', '16 GB laptop, memory nearly full.', 'Both as installed. Median of 3 runs.'], asleep: '28 of Gamblium\'s tabs were asleep. They reload' };
+const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, big: [['Same 45 tabs.', '6 in use.', '8 minutes.'], ['16 GB laptop,', 'memory nearly full.'], ['Both as installed.', 'Median of 3 runs.']], small: ['Same 45 tabs. 6 in use. 8 minutes.', '16 GB laptop, memory nearly full.', 'Both as installed. Median of 3 runs.'], asleep: ['28 of Gamblium\'s tabs were asleep.', 'They reload when opened.'] };
 let texts = [];
 const say = (id, s, x, y, px, col, o = {}) => { font(px, o.wt || 700, o.fam); X.textAlign = o.align || 'center'; X.textBaseline = 'middle'; X.fillStyle = col; X.fillText(s, x, y); const w = X.measureText(s).width, x0 = o.align === 'left' ? x : o.align === 'right' ? x - w : x - w / 2; if (id) { const m = X.getTransform(), at = (p, q) => [m.a * p + m.e, m.d * q + m.f], [a, b] = at(x0, y - px / 2), [c, d] = at(x0 + w, y + px / 2); texts.push({ id, text: s, pass: o.pass, x0: a, x1: c, y0: b, y1: d }); } return w; };
 // Ripple: words arrive letter by letter, each a little after the last. Never used on figures or on the interface.
@@ -65,7 +65,7 @@ const SHOTS = [
       const e = EXTRA.filter((t) => u >= t).pop(); if (e !== undefined) { const p = seg(u, e, e + .32), d = 6 + 26 * eo(p); if (p < 1) { X.strokeStyle = col; X.globalAlpha = .55 * (1 - p); X.lineWidth = 6; rr(BX - d, y - d, BW + 2 * d, TH + 2 * d, TH / 2 + d); X.stroke(); X.globalAlpha = 1; } }   // the extra hits move the edges, never the figures
       const z = lerp(1.2, 1, eo(seg(u, 0, .14))); X.save(); X.translate(BX + BW, y - 112); X.scale(z, z); say('gb' + n, val.toFixed(1) + ' GB', 0, 0, 204, col, { align: 'right' }); X.restore();
       for (let k = 0; k <= TEST.scale; k++) say(null, k + (k === TEST.scale ? ' GB' : ''), BX + 20 + (BW - 60) * k / TEST.scale, y + 100, 30, '#6A707C', { wt: 500, fam: 'Inter' }); });
-    say('asleep', TEST.asleep, CX, 1498, 42, '#3A3F4A', { wt: 600, fam: 'Inter' });
+    TEST.asleep.forEach((s, i) => say('asleep' + i, s, CX, 1492 + i * 58, 42, '#3A3F4A', { wt: 600, fam: 'Inter' }));
     const fl = 1 - seg(u, 0, .12); if (fl > 0) { X.fillStyle = `rgba(255,255,255,${fl})`; X.fillRect(0, 0, W, H); }
   }],
 ];
