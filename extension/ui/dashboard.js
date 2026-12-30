@@ -236,7 +236,7 @@ function iconPicker(g) {
   const row = el('div', { className: 'iconpicks', role: 'group', ariaLabel: 'Icon for this group' }, [...buttons, none, cancel]);
   row.addEventListener('keydown', (e) => { if (e.key === 'Escape') { iconEditing = null; read({ keepTable: true }); } });
   setTimeout(() => buttons[0]?.focus(), 0);
-  return el('tr', { className: 'limitedit' }, el('td', { colSpan: 5 }, row));
+  return el('tr', { className: 'limitedit' }, el('td', { colSpan: 4 }, row));
 }
 function limitEditor(g) {
   const num = (id, value, max, step) => el('input', { type: 'number', id, min: 0, max, step, value: value ?? '', placeholder: 'none', inputMode: 'numeric' });
@@ -262,7 +262,7 @@ function limitEditor(g) {
   });
   form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); done(); } });
   setTimeout(() => mb.focus(), 0);
-  return el('tr', { className: 'limitedit' }, el('td', { colSpan: 5 }, form));
+  return el('tr', { className: 'limitedit' }, el('td', { colSpan: 4 }, form));
 }
 
 function renderGroups(stats) {
@@ -271,9 +271,9 @@ function renderGroups(stats) {
   const groups = stats.ok ? stats.groups || [] : [];
   $('groupsPanel').hidden = groups.length === 0;
   if (!groups.length) return;
-  const head = el('tr', {}, ['Group', 'Tabs', 'Memory', 'Processor', 'Limit'].map((t, i) => el('th', { className: i ? 'num' : '', textContent: t, scope: 'col' })));
+  const head = el('tr', {}, ['Group', 'Memory', 'Processor', 'Limit'].map((t, i) => el('th', { className: i ? 'num' : '', textContent: t, scope: 'col' })));
   const body = groups.map((g) => {
-    const limit = el('button', { type: 'button', className: 'quiet', textContent: g.limit ? [g.limit.memoryMb && fmtMb(g.limit.memoryMb), g.limit.cpuPct && `${g.limit.cpuPct}%`].filter(Boolean).join(' · ') : 'Set', title: g.title ? 'Memory (MB) and processor (% of a core) this group may use' : 'Name the group to give it a limit', disabled: !g.title });
+    const limit = el('button', { type: 'button', className: 'quiet', textContent: g.limit ? [g.limit.memoryMb && fmtMb(g.limit.memoryMb), g.limit.cpuPct && `${g.limit.cpuPct}%`].filter(Boolean).join('\n') : 'Set', title: g.title ? 'Memory (MB) and processor (% of a core) this group may use' : 'Name the group to give it a limit', disabled: !g.title });
     limit.setAttribute('aria-expanded', String(limitEditing === g.title));
     limit.addEventListener('click', () => {
       limitEditing = limitEditing === g.title ? null : g.title;
@@ -292,7 +292,7 @@ function renderGroups(stats) {
       $('groups').querySelector('.limitedit')?.remove();
       renderGroups(stats);
     });
-    const tr = el('tr', {}, [td(el('span', { className: 'gname' }, [name, icon])), td(`${g.awake}/${g.tabs}`, 'num'), td(fmtMb(g.memoryMb), 'num'), td(fmtPct(g.cpuPct), 'num'), td(limit, 'num')]);
+    const tr = el('tr', {}, [el('td', { title: g.title || '' }, [el('span', { className: 'gname' }, [name, icon]), el('span', { className: 'gawake', textContent: `${g.awake} of ${g.tabs} awake` })]), td(fmtMb(g.memoryMb), 'num'), td(fmtPct(g.cpuPct), 'num'), td(limit, 'num')]);
     if (iconEditing === g.groupId) return [tr, iconPicker(g)];
     return limitEditing === g.title ? [tr, limitEditor(g)] : [tr];
   }).flat();
