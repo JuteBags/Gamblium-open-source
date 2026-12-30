@@ -149,11 +149,13 @@ async function read() {
   // Empty: the line under the title stays quiet, and the box says why in one place: nothing searched
   // and any time means there is no history at all; otherwise the search or the time found nothing.
   const filtered = !!$('hq').value.trim() || when !== 'all';
-  $('line').textContent = items.length ? `${items.length}${more ? ' or more' : ''} page${items.length === 1 ? '' : 's'}` : '';
+  const days = groupByDay(items, (h) => h.lastVisitTime, now);
+  const day = days.length === 1 && ['Today', 'Yesterday'].includes(days[0].label) ? ` ${days[0].label.toLowerCase()}` : '';
+  $('line').textContent = items.length ? `${items.length}${more ? ' or more' : ''} page${items.length === 1 ? '' : 's'}${day}` : '';
   $('none').textContent = filtered ? 'Nothing here for that search and time.' : 'No history yet. Pages you visit show here.';
   $('none').hidden = items.length > 0;
   $('more').hidden = !more;
-  $('days').replaceChildren(...groupByDay(items, (h) => h.lastVisitTime, now).map((g) =>
+  $('days').replaceChildren(...days.map((g) =>
     el('section', {}, [el('h2', { textContent: g.label }), el('ul', { className: 'visits' }, g.items.map(row))])));
 }
 

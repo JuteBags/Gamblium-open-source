@@ -88,7 +88,8 @@ export function countsAsTab(url) {
   const u = String(url ?? '');
   if (!u) return true;
   if (/^chrome-extension:\/\/[a-p]{32}\//.test(u)) return false; // one of our pages
-  if (/^(chrome:\/\/newtab\/?$|about:blank$)/.test(u)) return false;
+  // Our pages open inside the new tab, as chrome://newtab/#/tabs.
+  if (/^(chrome:\/\/newtab\/?([?#].*)?$|about:blank$)/.test(u)) return false;
   return true;
 }
 export function countStates(tabs) {
@@ -101,6 +102,34 @@ export function countStates(tabs) {
   return c;
 }
 
+/** What Tabs and memory found, in one sentence: the hidden tabs that still hold memory, and the worst one. */
+export function tabsFound(rows) {
+  const web = (rows ?? []).filter((r) => !r.poppedOut && countsAsTab(r.url));
+  const hidden = web.filter((r) => !r.active);
+  const held = hidden.filter((r) => r.state !== 'asleep');
+  if (!hidden.length) return 'No hidden tabs.';
+  if (!held.length) return hidden.length === 1 ? 'The hidden tab is asleep.' : `All ${hidden.length} hidden tabs are asleep.`;
+  const mb = held.reduce((sum, r) => sum + (r.memoryMb || 0), 0);
+  const who = plural(held.length, 'hidden tab');
+  if (!mb) return `${who} not asleep.`;
+  const top = held.reduce((a, b) => ((b.memoryMb || 0) > (a.memoryMb || 0) ? b : a));
+  const worst = held.length > 1 && weightOf(top.memoryMb) === 'heavy' ? `, ${fmtMb(top.memoryMb)} of it in ${siteLabel(top.url)}` : '';
+  return `${who} ${held.length === 1 ? 'holds' : 'hold'} ${fmtMb(mb)}${worst}.`;
+}
+/** What Downloads found: first what needs the person, then what is running and how fast. */
+export function downloadsFound(list, jobs) {
+  const need = jobs.filter((j) => /bad/.test(dlView(j).cls)).length;
+  const run = jobs.filter((j) => ['starting', 'downloading'].includes(j.state));
+  const running = run.length + list.filter((d) => d.state === 'in_progress' && !d.paused).length;
+  const paused = jobs.filter((j) => j.state === 'paused').length + list.filter((d) => d.state === 'in_progress' && d.paused).length;
+  const speed = run.reduce((sum, j) => sum + (j.speed || 0), 0);
+  const all = list.length + jobs.length;
+  const rest = [];
+  if (running) rest.push(`${running} downloading${speed ? ` at ${fmtSpeed(speed)}` : ''}`);
+  if (paused) rest.push(`${paused} paused`);
+  if (all && !need && !rest.length) rest.push(`${plural(all, 'download')}, none running`);
+  return { need: need ? `${need} ${need === 1 ? 'needs' : 'need'} you` : '', rest: rest.join(' · ') };
+}
 export function statesLine(c) {
   const parts = [plural(c.total, 'tab')];
   for (const k of ['awake', 'frozen', 'asleep']) if (c[k]) parts.push(`${c[k]} ${k}`);
@@ -120,7 +149,7 @@ export function tabPill(row) {
   if (row.state === 'asleep' || row.state === 'frozen') return { text: row.state, cls: row.state };
   if (row.active) return { text: 'showing', cls: 'now' };
   if (row.audible) return { text: 'playing', cls: 'now' };
-  return { text: 'awake', cls: '' };
+  return { text: 'awake', cls: 'plain' }; // the normal state is a word, so the tinted ones stand out
 }
 
 const STATE_ORDER = { awake: 0, frozen: 1, asleep: 2 };
@@ -795,6 +824,7 @@ export function dlView(j) {
   if (j.state === 'downloading' || j.state === 'paused') {
     const paused = j.state === 'paused';
     word = paused ? 'Paused' : 'Downloading';
+    cls = paused ? 't-paused' : 'plain';
     line = [amount];
     if (percent !== null) line.push(`${percent}%`);
     if (!paused) {
@@ -822,6 +852,7 @@ export function dlView(j) {
     actions = ['open', 'show', 'remove'];
   } else if (j.state === 'seeding') {
     word = 'Seeding';
+    cls = 'ok';
     line = [`${fmtSize(j.uploaded ?? 0)} given back`];
     if (j.ratio !== undefined) line.push(`ratio ${Number(j.ratio).toFixed(2)}`);
     if (j.up > 0) line.push(`up ${fmtSpeed(j.up)}`);
