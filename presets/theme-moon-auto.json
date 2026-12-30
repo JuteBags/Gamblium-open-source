@@ -7,13 +7,13 @@
     "brave.dark_mode_migrated": true,
     "extensions.theme.id": "",
     "extensions.theme.pack": "",
-    "browser.theme.user_color2": -10717016,
+    "browser.theme.user_color2": -7696486,
     "browser.theme.color_variant2": 2,
     "browser.theme.color_scheme2": 0,
     "brave.new_tab_page.show_background_image": true,
     "brave.new_tab_page.background": {
       "type": "color",
-      "selected_value": "#182030",
+      "selected_value": "#030304",
       "random": false
     }
   }

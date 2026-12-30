@@ -1,20 +1,19 @@
 @import url("../ui/controls.css");
 /* Gamblium new tab. One column: hello and time, search, quick access; under
-   it a deck of small panels the user chooses. Solid surfaces on the
-   scheme's ground. Nothing moves by itself: transitions on hover, focus and
+   it a deck of small panels the user chooses. Glass on the scheme's ground,
+   lit from above. Nothing moves by itself: transitions on hover, focus and
    the two things that open (the search list and the customise panel) only.
    Nothing from the network. Colours come from ../ui/tokens.css. */
 * { box-sizing: border-box; }
 :root {
-  --card: var(--surface);
-  --nested: var(--surface-raised);
-  --rim: var(--border);
-  --meta: color-mix(in srgb, var(--text) 62%, var(--bg));
-  /* Flat fills and one edge, as on the other pages (app.css, "Surfaces"). */
-  --sheen: linear-gradient(var(--surface), var(--surface));
-  --sheen-2: linear-gradient(var(--surface-raised), var(--surface-raised));
-  --depth-1: inset 0 0 0 1px var(--rim);
-  --depth-2: inset 0 0 0 1px var(--rim), 0 14px 34px -12px rgb(0 0 0 / 0.5);
+  --card: color-mix(in srgb, var(--text) 6%, transparent);
+  --nested: color-mix(in srgb, var(--text) 11%, transparent);
+  --rim: color-mix(in srgb, var(--text) 13%, transparent);
+  --meta: color-mix(in srgb, var(--text) 58%, var(--bg));
+  --sheen: linear-gradient(180deg, color-mix(in srgb, var(--text) 9%, transparent), color-mix(in srgb, var(--text) 2%, transparent) 62%);
+  --sheen-2: linear-gradient(180deg, color-mix(in srgb, var(--text) 15%, transparent), color-mix(in srgb, var(--text) 5%, transparent) 70%);
+  --depth-1: inset 0 1px 0 color-mix(in srgb, var(--text) 22%, transparent), inset 0 0 0 1px var(--rim), 0 22px 40px -26px rgb(0 0 0 / 0.95);
+  --depth-2: inset 0 1px 0 color-mix(in srgb, var(--text) 32%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent), 0 34px 70px -24px rgb(0 0 0), 0 0 70px -18px color-mix(in srgb, var(--text) 20%, transparent);
   --blur: blur(22px) saturate(150%);
   --r-card: 18px;
   --r-control: 12px;
@@ -24,8 +23,13 @@
 }
 @media (prefers-color-scheme: light) {
   :root {
+    --card: color-mix(in srgb, #fff 58%, transparent);
+    --nested: color-mix(in srgb, var(--text) 7%, transparent);
     --meta: color-mix(in srgb, var(--text) 66%, var(--bg));
-    --depth-2: inset 0 0 0 1px var(--rim), 0 14px 34px -14px rgb(24 34 56 / 0.3);
+    --sheen: linear-gradient(180deg, rgb(255 255 255 / 0.8), rgb(255 255 255 / 0.4));
+    --sheen-2: linear-gradient(180deg, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.6));
+    --depth-1: inset 0 1px 0 rgb(255 255 255 / 0.9), inset 0 0 0 1px var(--rim), 0 18px 34px -24px rgb(20 24 34 / 0.35);
+    --depth-2: inset 0 1px 0 #fff, inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent), 0 30px 60px -28px rgb(20 24 34 / 0.5);
   }
 }
 html { background: var(--bg); scrollbar-color: color-mix(in srgb, var(--text) 24%, transparent) transparent; }
@@ -45,9 +49,14 @@ body {
    frosting is worth it. */
 [data-backdrop="picture"] .search, [data-backdrop="picture"] .chip, [data-backdrop="picture"] .card,
 [data-backdrop="picture"] .pinform, [data-backdrop="picture"] .square { -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
-/* The ground. One pool of moonlight, a plain ground, or the user's picture under a veil. */
+/* The ground. Three pools of moonlight, a plain ground, or the user's picture under a veil. */
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
-[data-backdrop="moon"] body::before { background: radial-gradient(1100px 620px at 50% -12%, color-mix(in oklab, var(--highlight) 20%, transparent), transparent 70%); }
+[data-backdrop="moon"] body::before {
+  background:
+    radial-gradient(900px 560px at 50% -4%, color-mix(in srgb, var(--text) 17%, transparent), transparent 66%),
+    radial-gradient(640px 460px at 6% 100%, color-mix(in srgb, var(--highlight) 16%, transparent), transparent 70%),
+    radial-gradient(520px 380px at 96% 78%, color-mix(in srgb, var(--text) 7%, transparent), transparent 72%);
+}
 [data-backdrop="picture"] body::before {
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--bg) 62%, transparent), color-mix(in srgb, var(--bg) 78%, transparent)),

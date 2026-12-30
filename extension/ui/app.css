@@ -1,12 +1,12 @@
 @import url("controls.css");
 /* Shared look of Gamblium's own pages: tabs and memory, sessions, downloads,
    security, settings, popup.
-   Solid, tinted surfaces in three steps (tokens.css): the ground, the card
-   (--surface), what sits inside a card (--surface-raised). No glass, no gradient,
-   no glow; only a thing that floats over the page (a menu, a notice) has a shadow.
-   The one primary action is a pill made by inversion (text colour as fill).
-   Colour is spent on data only: the tab states, the meters, a finding. Never on
-   buttons, links or the nav.
+   Flat on near-black (or paper, in light mode): one ground for the sidebar and
+   the page, cards one lightness step above it, nested things one step more.
+   No borders or shadows on cards, no gradients, no blur. Corners are tight
+   (8px cards, 6px controls); the one primary action is a pill made by
+   inversion (text colour as fill). The scheme's colour is spent on data only:
+   the tab states, the meters, a finding. Never on buttons, links or the nav.
    Nothing runs while a page sits idle: motion is short, plays once, and answers
    something the person did (see "Motion" at the end). Colours come from tokens.css. */
 *, *::before, *::after { box-sizing: border-box; }
@@ -371,18 +371,50 @@ table.tabs td.actions button, .jacts button { transition: opacity var(--quick); 
   .areas a span { display: none; }
 }
 
-/* ==== Surfaces: solid and tinted ====
-   They replace the glass of Nov 2026: a sheet of 6% ink over black read as one grey-black
-   everywhere, and as smudges in light mode. The colours are the scheme's own steps. */
+/* ==== Liquid glass (owner, Nov 12 2026): vanta black behind, glass on top ====
+   Every surface is a sheet of dark glass: a faint tint of the ink, the page
+   blurred behind it, a hairline rim and a brighter top edge. Two soft pools of
+   moonlight sit fixed behind the page so the glass has something to bend.
+   Painted once; nothing here moves or repeats while the page is idle. */
 :root {
-  --card: var(--surface);
-  --nested: var(--surface-raised);
-  --active: color-mix(in oklab, var(--text) 9%, var(--surface-raised));
-  --rule: color-mix(in oklab, var(--border) 80%, var(--surface));
-  --rim: var(--border);
+  --card: color-mix(in srgb, var(--text) 6%, transparent);
+  --nested: color-mix(in srgb, var(--text) 11%, transparent);
+  --active: color-mix(in srgb, var(--text) 16%, transparent);
+  --rule: color-mix(in srgb, var(--text) 10%, transparent);
+  --rim: color-mix(in srgb, var(--text) 13%, transparent);
+  --shine: inset 0 1px 0 color-mix(in srgb, var(--text) 16%, transparent), inset 0 0 0 1px var(--rim);
+  --blur: blur(22px) saturate(150%);
+  --r-card: 16px;
+  --r-control: 10px;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --card: color-mix(in srgb, #fff 58%, transparent);
+    --nested: color-mix(in srgb, var(--text) 7%, transparent);
+    --active: color-mix(in srgb, var(--text) 11%, transparent);
+    --rim: color-mix(in srgb, var(--text) 12%, transparent);
+    --shine: inset 0 1px 0 rgb(255 255 255 / 0.85), inset 0 0 0 1px var(--rim);
+  }
 }
 body { position: relative; isolation: isolate; }
-.bar { background: color-mix(in oklab, var(--surface) 55%, var(--bg)); border-right-color: var(--rim); }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(760px 520px at 78% -6%, color-mix(in srgb, var(--text) 15%, transparent), transparent 68%),
+    radial-gradient(620px 460px at 8% 104%, color-mix(in srgb, var(--highlight) 16%, transparent), transparent 70%),
+    radial-gradient(420px 320px at 46% 44%, color-mix(in srgb, var(--text) 5%, transparent), transparent 72%);
+}
+.panel, .figures, .notice:not(.ok):not(.warn):not(.bad), .seg, .areas a[aria-current="page"] {
+  background: var(--card);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  box-shadow: var(--shine);
+}
+.bar { background: color-mix(in srgb, var(--text) 3%, transparent); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); border-right-color: var(--rim); }
 /* Buttons look like buttons (owner, Nov 14 2026; critique audit): every kind has a fill and a rim at
    rest, a lighter fill on hover and a pressed state that sinks 1px. :where() keeps the states as weak as
    the base rule, so segmented controls, menu rows and tiles keep their own looks.
@@ -402,10 +434,10 @@ button.danger:where(:active) { background: var(--ctl-danger-press); transform: v
 button.good, .updrow button.good { border-color: transparent; background: var(--ctl-good); color: var(--ctl-good-ink); font-weight: 600; }
 button.good:where(:hover), .updrow button.good:hover { background: var(--ctl-good-hover); }
 button:disabled { transform: none; }
-button.primary { background: var(--ctl-primary); color: var(--ctl-primary-ink); }
+button.primary { background: var(--ctl-primary); color: var(--ctl-primary-ink); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.5), 0 6px 22px -8px color-mix(in srgb, var(--text) 55%, transparent); }
 input[type="text"], input[type="search"], input[type="number"], select, textarea { background: color-mix(in srgb, var(--bg) 55%, transparent); border-color: var(--rim); }
 pre.code { background: color-mix(in srgb, var(--bg) 60%, transparent); box-shadow: inset 0 0 0 1px var(--rim); }
-.blocks { padding: 3px; gap: 3px; height: 70px; }
+.blocks { box-shadow: var(--shine); padding: 3px; gap: 3px; background: var(--card); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); height: 70px; }
 .block { border-radius: 6px; }
 .block:first-child { border-radius: 13px 6px 6px 13px; }
 .block:last-child { border-radius: 6px 13px 13px 6px; }
@@ -413,7 +445,7 @@ pre.code { background: color-mix(in srgb, var(--bg) 60%, transparent); box-shado
 .block.asleep { background: color-mix(in srgb, var(--text) 18%, transparent); }
 table.tabs tbody tr:not(.group):hover td { background: color-mix(in srgb, var(--text) 5%, transparent); }
 .tablist li[aria-selected="true"] { background: var(--nested); box-shadow: inset 0 0 0 1px var(--rim); }
-.popup .bar { background: none; }
+.popup .bar { background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (max-width: 860px) { .bar { border-bottom-color: var(--rim); } }
 
 /* Colour pickers in Settings. */
@@ -422,31 +454,40 @@ input[type="color"] { width: 36px; height: 32px; padding: 3px; border: 1px solid
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 6px; }
 
-/* ==== One shape (owner, Nov 12 2026) ====
-   Everything is curved, and curves nest: a thing inside a container takes the container's radius
-   minus the gap between them. Tags and the primary action are full pills.
-   --sheen and --sheen-2 are flat fills (card, inner); --depth-1 is an edge, --depth-2 the one
-   shadow, for things that float. */
+/* ==== One shape, real depth (owner, Nov 12 2026) ====
+   Shape: everything is curved, and curves nest. A thing inside a container
+   takes the container's radius minus the gap between them, so no square ever
+   sits inside a round frame. Tags and the primary action are full pills.
+   Depth: three levels, told apart by light, since shadow alone cannot show on
+   black. Level 0 is the page. Level 1 (panels) is glass lit from above: a
+   sheen that fades downwards, a bright top edge, a dark pool underneath.
+   Level 2 (notices, things that come up over the page) is brighter, with a
+   wider pool and a soft halo, so it reads as nearer. */
 :root {
-  --r-card: 16px;
-  --r-control: 11px;
-  --sheen: linear-gradient(var(--surface), var(--surface));
-  --sheen-2: linear-gradient(var(--surface-raised), var(--surface-raised));
-  --depth-1: inset 0 0 0 1px var(--rim);
-  --depth-2: inset 0 0 0 1px var(--rim), 0 14px 34px -12px rgb(0 0 0 / 0.5);
+  --r-card: 18px;
+  --r-control: 12px;
+  --sheen: linear-gradient(180deg, color-mix(in srgb, var(--text) 9%, transparent), color-mix(in srgb, var(--text) 2%, transparent) 62%);
+  --sheen-2: linear-gradient(180deg, color-mix(in srgb, var(--text) 17%, transparent), color-mix(in srgb, var(--text) 7%, transparent) 70%);
+  --depth-1: inset 0 1px 0 color-mix(in srgb, var(--text) 22%, transparent), inset 0 0 0 1px var(--rim), 0 26px 50px -30px rgb(0 0 0 / 0.95), 0 2px 6px -2px rgb(0 0 0 / 0.6);
+  --depth-2: inset 0 1px 0 color-mix(in srgb, var(--text) 34%, transparent), inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent), 0 34px 70px -24px rgb(0 0 0), 0 10px 24px -10px rgb(0 0 0 / 0.8), 0 0 70px -18px color-mix(in srgb, var(--text) 22%, transparent);
 }
 @media (prefers-color-scheme: light) {
-  :root { --depth-2: inset 0 0 0 1px var(--rim), 0 14px 34px -14px rgb(24 34 56 / 0.3); }
+  :root {
+    --sheen: linear-gradient(180deg, rgb(255 255 255 / 0.75), rgb(255 255 255 / 0.35));
+    --sheen-2: linear-gradient(180deg, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.7));
+    --depth-1: inset 0 1px 0 rgb(255 255 255 / 0.9), inset 0 0 0 1px var(--rim), 0 26px 50px -30px rgb(20 24 32 / 0.35), 0 2px 6px -2px rgb(20 24 32 / 0.12);
+    --depth-2: inset 0 1px 0 #fff, inset 0 0 0 1px var(--rim), 0 34px 70px -24px rgb(20 24 32 / 0.45), 0 10px 24px -10px rgb(20 24 32 / 0.2);
+  }
 }
-.panel, .figures, .seg, .blocks, .areas a[aria-current="page"] { background: var(--card); box-shadow: var(--depth-1); }
-.notice, .notice.ok, .notice.warn, .notice.bad { border-radius: var(--r-card); padding: 14px 18px; }
-.notice:not(.ok):not(.warn):not(.bad) { background: var(--nested); }
+.panel, .figures, .seg, .blocks, .areas a[aria-current="page"] { background-color: transparent; background-image: var(--sheen); box-shadow: var(--depth-1); }
+.notice, .notice.ok, .notice.warn, .notice.bad { border-radius: var(--r-card); padding: 14px 18px; -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--depth-2); }
+.notice:not(.ok):not(.warn):not(.bad) { background-color: transparent; background-image: var(--sheen-2); }
 /* The message after an action comes up as a small raised chip, not loose text. */
 .saved:not(:empty) { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: 999px; color: var(--text); background-image: var(--sheen-2); box-shadow: var(--depth-2); }
 /* Curves nest: 18 outside, 4 gap, 14 inside. */
 .blocks { height: 76px; padding: 4px; gap: 4px; border-radius: var(--r-card); }
 .block, .block:first-child, .block:last-child, .block:only-child { border-radius: 14px; }
-.block { box-shadow: none; }
+.block { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35); }
 .seg { padding: 3px; border-radius: var(--r-control); }
 .seg button { border-radius: 9px; }
 .pill { border-radius: 999px; padding: 0 9px; }
@@ -618,12 +659,12 @@ tr[data-state="asleep"] .tablink { color: var(--text-muted); }
 .look .m-tiles b:first-child { background: var(--p-accent); }
 .look .lname { padding: 0 4px; font: 600 15px/20px var(--font-display); }
 .look .lnote { padding: 0 4px; font-size: 12px; color: color-mix(in srgb, var(--p-text) 62%, var(--p-bg)); }
-[data-shows="moon"] { --p-bg: #182030; --p-text: #E9EDF6; --p-accent: #C9CED8; }
+[data-shows="moon"] { --p-bg: #030304; --p-text: #E4E6EB; --p-accent: #C9CED8; }
 [data-shows="obsidian"] { --p-bg: #0C0C0C; --p-text: #E4E0DB; --p-accent: #D6D2CC; }
 [data-shows="felt"] { --p-bg: #0B1210; --p-text: #F3F1E7; --p-accent: #1FC98A; }
 [data-shows="burgundy"] { --p-bg: #121317; --p-text: #DDE0E8; --p-accent: #EE8FA1; }
 @media (prefers-color-scheme: light) {
-  [data-shows="moon"] { --p-bg: #E6ECF6; --p-text: #131A28; --p-accent: #3A3F4A; }
+  [data-shows="moon"] { --p-bg: #EEF0F3; --p-text: #121316; --p-accent: #3A3F4A; }
   [data-shows="obsidian"] { --p-bg: #F2F0EC; --p-text: #141414; --p-accent: #3A3632; }
   [data-shows="felt"] { --p-bg: #F3F1E7; --p-text: #0B1210; --p-accent: #0B6B49; }
   [data-shows="burgundy"] { --p-bg: #EEF0F4; --p-text: #17191E; --p-accent: #8C1C3A; }
@@ -1079,8 +1120,8 @@ details.how[open] summary { margin-bottom: 6px; }
 .blocks .block.frozen[data-weight="mid"] { box-shadow: inset 0 2px 0 var(--highlight), inset 0 -3px 0 var(--pop-amber); }
 .blocks .block.frozen[data-weight="heavy"] { box-shadow: inset 0 2px 0 var(--highlight), inset 0 -3px 0 var(--pop-red); }
 .blocks .block.asleep { background: var(--tint-green); color: var(--text); }
-.blocks .block[data-weight="mid"] { box-shadow: inset 0 -3px 0 var(--pop-amber); }
-.blocks .block[data-weight="heavy"] { box-shadow: inset 0 -3px 0 var(--pop-red); }
+.blocks .block[data-weight="mid"] { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), inset 0 -3px 0 var(--pop-amber); }
+.blocks .block[data-weight="heavy"] { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), inset 0 -3px 0 var(--pop-red); }
 .blocks .block[data-weight="mid"] b { color: var(--ink-amber); }
 .blocks .block[data-weight="heavy"] b { color: var(--ink-red); }
 .blocks .block:hover { filter: brightness(1.12) saturate(1.15); }
