@@ -1575,6 +1575,19 @@ pub fn global_get() -> Value {
     let Ok(key) = crate::vault::key_for(crate::vault::Purpose::Sessions) else { return Value::Null };
     crate::vault::open_text(&key, crate::vault::Purpose::Sessions, "global", &blob).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
 }
+/// May this profile write the look every session follows? Gamblium's own and the named sessions:
+/// never a test, agent or pen-test profile somewhere else.
+pub fn shares_look(profile: &Path) -> bool {
+    look_shared(profile, crate::install::profile_dir().as_deref(), root().as_deref())
+}
+fn look_shared(profile: &Path, own: Option<&Path>, sessions: Option<&Path>) -> bool {
+    let key = |p: &Path| p.to_string_lossy().to_ascii_lowercase().replace('/', "\\").trim_end_matches('\\').to_owned();
+    let p = key(profile);
+    if p.split('\\').any(|part| part == "..") {
+        return false;
+    }
+    own.is_some_and(|o| key(o) == p) || sessions.is_some_and(|s| p.strip_prefix(&key(s)).is_some_and(|rest| rest.starts_with('\\')))
+}
 /// Writes the global look; with `if_empty`, only when there is none yet. -> written or not.
 pub fn global_set(look: &Value, if_empty: bool) -> Result<bool, String> {
     if if_empty && !global_get().is_null() {
@@ -2649,5 +2662,16 @@ mod tests {
         ] });
         assert_eq!(adopt_pairs(&before, &now), vec![(10, 500), (11, 502), (12, 503)]);
         assert_eq!(web_tabs(&now).len(), 3);
+    }
+
+    #[test]
+    fn only_the_own_profile_and_sessions_write_the_shared_look() {
+        let (own, all) = (Path::new(r"C:\U\Gamblium\User Data"), Path::new(r"C:\U\Gamblium\sessions"));
+        let may = |p: &str| look_shared(Path::new(p), Some(own), Some(all));
+        assert!(may(r"c:\u\gamblium\user data\"));
+        assert!(may("C:/U/Gamblium/sessions/ab12cd"));
+        for no in [r"C:\U\Temp\gamblium-review-x\profile", r"C:\U\Gamblium\agent-profile", r"C:\U\Gamblium\pentest-profile", r"C:\U\Gamblium\sessions", r"C:\U\Gamblium\sessions-removed\x", r"C:\U\Gamblium\sessions\..\..\Temp\p"] {
+            assert!(!may(no), "{no}");
+        }
     }
 }

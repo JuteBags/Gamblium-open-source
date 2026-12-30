@@ -716,6 +716,11 @@ pub fn handle(req: &Value, browser_pid: Option<u32>) -> Result<Value, String> {
             if !req["look"].is_object() {
                 return Err("global-set needs look".into());
             }
+            // A throwaway profile's welcome wrote its test name and tiles here, and the owner's
+            // browser took them (Dec 30 2026): only a profile that shares the look may write it.
+            if !profile_of(browser_pid).is_some_and(|p| crate::sessions::shares_look(std::path::Path::new(&p))) {
+                return Ok(json!({ "ok": true, "written": false, "why": "this profile keeps its look to itself" }));
+            }
             let written = crate::sessions::global_set(&req["look"], req["ifEmpty"] == true)?;
             Ok(json!({ "ok": true, "written": written }))
         }
