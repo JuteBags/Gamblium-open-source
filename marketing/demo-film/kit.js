@@ -34,7 +34,7 @@ function stage(light, glow = 1) {
 const N = 45, COLS = V ? 5 : 9, ROWS = V ? 9 : 5;
 const TW = V ? 172 : 176, TH = V ? 101 : 132, GAP = V ? 20 : 20;
 const WALL = { w: COLS * TW + (COLS - 1) * GAP, h: ROWS * TH + (ROWS - 1) * GAP };
-WALL.x = (W - WALL.w) / 2; WALL.y = V ? 425 : 75;
+WALL.x = (W - WALL.w) / 2; WALL.y = V ? 425 : 130;
 const pos = (i) => ({ x: WALL.x + (i % COLS) * (TW + GAP), y: WALL.y + Math.floor(i / COLS) * (TH + GAP) });
 const MID = 22;
 const order = [...Array(N).keys()].sort((a, b) => { const d = (i) => Math.hypot((i % COLS) - (MID % COLS), Math.floor(i / COLS) - Math.floor(MID / COLS)) + hash(i) * .3; return d(a) - d(b); });

@@ -1,6 +1,6 @@
 # "One click, one result": Gamblium demo film
 
-Two edits of the same shots: **wide 72.5 s** (1920x1080, 18 shots) and **vertical 49 s** (1080x1920, `?fmt=v`, 14 shots).
+**Version 3, wide, 105.5 s** (1920x1080, 28 shots). Every feature's name is on top of its shot. The vertical is being remade as a film of its own; `?fmt=v` still holds pieces of the old one.
 30 fps, music and sound, no voice, readable with the sound off. Style: Dark Tech Keynote, in Gamblium's black and white.
 
 The first cut (60 s) spent all its time on memory and its middle was slow. The owner asked for many features, faster,
@@ -15,26 +15,36 @@ shots end on something the next one starts with. Only the numbers hold still.
 - `build.sh`: rendered by `.github/workflows/demo-film.yml`, started by hand. `SOUND_ONLY=1` makes only the mixes.
 
 ## Shots
-| Shot | Wide | Tall | Caption | Real or drawn |
+| Shot | Seconds | Name | Caption | Real or drawn |
 |---|---|---|---|---|
-| burst | 3.5 | 3.5 | 45 tabs open | drawn, around a real page |
-| heat | 2 | 2 | You use 6 | drawn; the memory bar has no figure on purpose |
-| mark | 1.5 | 1 | | drawn |
-| frost | 3.5 | 3.5 | The others pause, then sleep | drawn; a real paused tab has no mark |
-| comment | 3.5 | 3 | Back as you left it | real page, typed into |
-| numbers | 6.5 | 6 | labels only | drawn from measured figures |
-| download | 4.5 | | Resumes where it stopped | drawn |
-| video | 3.5 | 3.5 | Right-click, save video | real menu and sheet, sample page |
-| frame | 3.5 | | Copy text from video | real page and menu; the lifted words are drawn |
-| pdf | 5.5 | 3.5 | Edit the actual text / Sign it | real, step by step |
-| macro | 6.5 | 6 | Show it once / It does the rest | real recording and real replay result |
-| watch | 3 | | It watches for you | drawn, with the notification's own words |
-| phone | 3.5 | 3 | No app, no account | drawn; the code leads to the repository |
-| agent | 6.5 | 3 | Your AI's own browser / It asks first | real commands and permission card; the dashed page is drawn |
-| pentest | 3.5 | 3.5 | Test your own sites | saved recordings from our own practice server |
-| look | 3 | | Make it yours | real |
-| grid | 3 | 1.5 | tile names | real pages |
-| end | 6 | 6 | address | drawn |
+| burst | 3.5 |  | 45 tabs open | drawn, around a real page |
+| heat | 2 |  | You use 6 | drawn; the bar has no figure on purpose |
+| mark | 2.5 |  | A Windows browser | drawn |
+| frost | 4 | Tab pausing | Unused tabs pause, then sleep | drawn; a real paused tab has no mark |
+| comment | 4.5 | Tab pausing | Paused tabs keep your place | real page, typed into |
+| numbers | 6.5 | RAM in use | the test's conditions | drawn from measured figures; both sides alike, Brave's tab states were not recorded |
+| costs | 4 | Tabs and memory | See what each tab costs | real page, sample tabs; highlight drawn |
+| dial | 4 | Per-site control | Always on for mail | real slider; frost drawn |
+| limit | 3 | Memory limit per tab group |  | real |
+| media | 2 |  | Media | chapter word |
+| video | 3.5 | Built-in video downloader |  | real menu and sheet, sample page |
+| frame | 3 | Copy text from video |  | real page and menu; the lifted words are drawn |
+| popout | 3.5 | Pop-out player |  | the real window, its flight drawn |
+| volume | 3.5 | Volume per tab |  | real slider; tabs and levels drawn |
+| lyrics | 4 | Floating lyrics |  | drawn by our lyrics program, laid over the page; an invented song |
+| files | 2 |  | Files | chapter word |
+| pdf | 7 | PDF editor | Redacted for good | real; the capture checks that the number has left the saved file |
+| download | 4 | Downloads | Resume where they stopped | drawn |
+| screenshot | 3.5 | Full-page screenshot |  | real picker and picture; the pull-back is drawn |
+| phone | 3.5 | Send to phone | No app, no account | drawn |
+| tools | 2 |  | Tools | chapter word |
+| watch | 4 | Page watcher | Tells you when it changes | drawn, with the notification's own words |
+| macro | 5.5 | Macros | Show it once / It does the rest | real recording and replay result |
+| sessions | 3 | Two accounts, one site |  | sample pages side by side |
+| agent | 5.5 | Built for AI agents | Your AI asks first | real commands and permission card; the dashed page is drawn |
+| pentest | 3.5 | Security testing | For your own sites | saved recordings from our own practice server |
+| grid | 3.5 |  | tile names | real pages |
+| end | 5 |  | address | drawn |
 
 ## Rules kept
 - Captions: one pill, one place (under the picture in wide, above it in tall), five words at most, long enough to read

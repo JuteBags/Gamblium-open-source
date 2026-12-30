@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Gamblium demo film, 16:9 and 9:16.   LIB=<lemo-opuscar library> [WORKERS=4] sh marketing/demo-film/build.sh
+# Builds the Gamblium demo film, 16:9. (FORMS="h v" also builds the old vertical; the new one is its own film, not made yet.)   LIB=<lemo-opuscar library> [WORKERS=4] sh marketing/demo-film/build.sh
 # Heavy: run it on GitHub Actions (.github/workflows/demo-film.yml), not on a laptop. The pictures in shots/ come from
 # capture.mjs, which needs an installed Gamblium and is run by hand.
 set -e
@@ -7,7 +7,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 : "${LIB:?set LIB to the Lemo-Opuscar library folder}"; export LIB
 PY="$LIB/.venv/bin/python"; [ -x "$PY" ] || PY="$LIB/.venv/Scripts/python.exe"
 mkdir -p "$HERE/out"; cd "$LIB"
-for f in h v; do                                     # two edits: each its own length, score and subtitles
+for f in ${FORMS:-h}; do                                     # two edits: each its own length, score and subtitles
   if [ "$f" = v ]; then q="fmt=v"; size=1080x1920; name=gamblium-demo-vertical; at=11.9; else q="fmt=h"; size=1920x1080; name=gamblium-demo; at=9; fi
   node core/render/events.mjs "$HERE" --q "$q" --size $size --out "$HERE/out/events-$f.json"
   "$PY" "$HERE/score.py" $f

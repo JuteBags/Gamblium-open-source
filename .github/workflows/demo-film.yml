@@ -47,7 +47,7 @@ jobs:
       - name: Checks
         run: |
           fail=0
-          for n in gamblium-demo gamblium-demo-vertical; do
+          for n in gamblium-demo; do
             F="$FILM/out/$n.mp4"; echo "--- $n"
             ffprobe -v error -show_entries stream=width,height,r_frame_rate:format=duration,size -of csv=p=0 "$F"
             I=$(ffmpeg -hide_banner -nostats -i "$F" -af ebur128=framelog=quiet -f null - 2>&1 | awk '/I:/{v=$2} END{print v}')
@@ -56,11 +56,10 @@ jobs:
           done
           cd "$LIB"
           node core/render/readcheck.mjs "$FILM" || fail=1
-          node core/render/readcheck.mjs "$FILM" --q fmt=v --size 1080x1920 || fail=1
-          for f in h v; do
-            [ $f = v ] && a="--q fmt=v --size 1080x1920" || a=""; [ $f = v ] && n=gamblium-demo-vertical || n=gamblium-demo
+          for f in h; do
+            n=gamblium-demo
             end=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$FILM/out/$n.mp4" | awk '{print int($1) - 1}')
-            node core/render/still.mjs "$FILM" --range 0:$end:1 $a --out "$FILM/out/contact-$f" > /dev/null
+            node core/render/still.mjs "$FILM" --range 0:$end:1 --out "$FILM/out/contact-$f" > /dev/null
             .venv/bin/python core/render/sheet.py "$FILM/out/contact-$f.jpg" $(ls "$FILM/out/contact-$f"/*.jpg | sort -V) --cols 10 --w 320
           done
           exit $fail

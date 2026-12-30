@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); F = sys.argv[1] if len(sys.ar
 if '--credits' in sys.argv: print(S.credits(['marimba', 'vibraphone', 'glockenspiel', 'jazz_bass', 'shaker'])); sys.exit()
 S.seed(5); rng = np.random.default_rng(11)
 music, foley, bed = (np.zeros((int((DUR + 1) * SR), 2), np.float32) for _ in range(3))
+CLICK_DB = float(os.environ.get('CLICK_DB', 12))                     # how much quieter than in version 2
 SCALE = [62, 64, 66, 69, 71, 74, 76, 78, 81, 83, 86, 88]          # D E F# A B
 def sine(f, d, tau): return (np.sin(2 * np.pi * f * t_(d)) * env_exp(d, tau)).astype(np.float32)
 def fade(x, a=.01, b=.05):
@@ -36,17 +37,22 @@ dr = STOP - 1; drone = sum(np.sin(2 * np.pi * f * t_(dr)) * a for f, a in [(73.4
 
 # Gamblium: a quick marimba over bass, kick and shaker. D  Bm  Gmaj7  A, one chord a bar (2 s).
 CH = [[50, 57, 62, 66], [47, 54, 62, 66], [43, 55, 59, 66], [45, 57, 61, 64]]; PAT = [0, 2, 3, 1, 2, 3, 0, 2, 1, 3, 2, 0, 3, 2, 1, 2]
-LEVEL = {'frost': 1, 'comment': 2, 'numbers': 1, 'watch': 2, 'agent': 2, 'grid': 3}       # 1 light, 2 groove, 3 all of it
+# Chapters: thin for the tabs, fullest for Media, lighter for Files, building through Tools. 1 light, 2 groove, 3 all of it.
+LEVEL = {'frost': 1, 'comment': 1, 'numbers': 1, 'costs': 2, 'dial': 2, 'limit': 2, 'files': 2, 'pdf': 2, 'download': 2, 'screenshot': 2, 'phone': 2, 'tools': 2, 'watch': 2}
+ASK = (AT['agent'][0] + 3, AT['agent'][0] + 4.5)                     # the permission card: almost nothing, until the answer
+def level(t): return 0 if ASK[0] <= t < ASK[1] else LEVEL.get(shot_at(t), 3)
+def lead(t):                                                          # in the volume shot one layer of the music follows the slider
+    a, d = AT['volume']; x = np.clip((t - a - .75) / 1.5, 0, 1); return .55 * (.6 + 1.3 * x) if a <= t < a + d else .55
 n = 0
 for t in np.arange(GO, END - .01, .125):
-    k = n % 16; ch = CH[(n // 16) % 4]; lv = LEVEL.get(shot_at(t), 3); n += 1
-    if lv >= 2 or k % 2 == 0: note(music, 'marimba', ch[PAT[k]] + 12, t, .35, .34 + .16 * (k % 4 == 0) + .04 * lv, .55, [-.35, .2, .35, -.15][k % 4])
-    if k in ((0, 6, 10) if lv > 1 else (0,)): note(music, 'jazz_bass', ch[0] - 12 + (12 if k == 10 else 0), t, .9 if k == 0 else .4, .62, .6)
+    k = n % 16; ch = CH[(n // 16) % 4]; lv = level(t); n += 1
+    if lv >= 2 or (lv == 1 and k % 2 == 0): note(music, 'marimba', ch[PAT[k]] + 12, t, .35, .34 + .16 * (k % 4 == 0) + .04 * lv, lead(t), [-.35, .2, .35, -.15][k % 4])
+    if lv and k in ((0, 6, 10) if lv > 1 else (0,)): note(music, 'jazz_bass', ch[0] - 12 + (12 if k == 10 else 0), t, .9 if k == 0 else .4, .62, .6)
     if lv > 1 and k % 4 == 0: add(music, kick(), t, .40)
     if lv > 1 and k % 2 == 0: add(music, S.hit('shaker', None, .55 if k % 4 == 2 else .3), t, .17, .25)
     if lv > 2 and k % 8 == 4: add(music, hp(noise(.12), 1600) * env_exp(.12, .028), t, .16, -.1); add(music, hp(noise(.03), 2400) * env_exp(.03, .006), t + .012, .12, .12)
     if k == 0: [note(music, 'vibraphone', p + 12, t, 1.9, .3, .17, (i - 1.5) * .35) for i, p in enumerate(ch)]
-for i, p in enumerate([62, 66, 69, 74, 81]): note(music, 'vibraphone', p, AT['numbers'][0] + .95, 4, .5, .36, (i - 2) * .3)
+for i, p in enumerate([62, 66, 69, 74, 81]): note(music, 'vibraphone', p, AT['numbers'][0] + 5, 2, .5, .36, (i - 2) * .3)
 for i, p in enumerate([38, 50, 57, 62, 66, 69, 74]): note(music, 'vibraphone' if p > 52 else 'marimba', p, END, 5, .6, .55, (i - 3) * .2)
 note(music, 'jazz_bass', 38, END, 4, .7, .6); note(music, 'glockenspiel', 86, END + .5, 4, .3, .22); note(music, 'glockenspiel', 93, END + 1, 4, .22, .16)
 
@@ -66,10 +72,11 @@ for e in EV:
         for q in range(12): add(foley, bp(noise(.07), 2600, 9000) * env_exp(.07, .008), t + rng.random() * .22, .09, rng.uniform(-.5, .5))
         for q in range(5): note(foley, 'glockenspiel', SCALE[6 + q % 5] + 12, t + .02 + q * .03, .6, .35, .16, rng.uniform(-.6, .6))
     if k in ('open', 'close', 'whip'): whoosh(t, .3, .26)
-    if k == 'key': add(foley, tick(rng.uniform(.75, 1.05)), t, .22, rng.uniform(-.2, .2))
+    if k == 'key': add(foley, tick(rng.uniform(.75, 1.05)), t, .09, rng.uniform(-.2, .2))
     if k == 'pop': note(foley, 'marimba', 74, t, .3, .5, .4); note(foley, 'marimba', 81, t + .05, .3, .4, .3)
     if k == 'digit': add(foley, sfx.thump(1, 60), t, .6 if i else .45); [add(foley, tick(1.2), t - .65 + (1 - (1 - q / 12) ** .5) * .65, .07) for q in range(12)]
-    if k == 'click': add(foley, tick(.55), t, .6); add(foley, tick(.8), t + .06, .3)
+    if k == 'click':                                                  # in the background (owner): soft, under the music, lower still where it is quiet
+        g = 10 ** (-(CLICK_DB + (6 if ASK[0] <= t <= ASK[1] else 0)) / 20); add(foley, lp(tick(.55), 4000), t, .6 * g); add(foley, lp(tick(.8), 4000), t + .06, .3 * g)
     if k == 'lane': note(foley, 'glockenspiel', SCALE[5 + i], t, .5, .4, .28, -.3 + .2 * i)
     if k == 'step': note(foley, 'glockenspiel', SCALE[3 + i % 8], t, .4, .4, .24, -.4 + .07 * i); add(foley, tick(1), t, .18)
     if k == 'drop': note(foley, 'marimba', 53, t, .5, .6, .6); note(foley, 'marimba', 47, t + .12, .5, .6, .5)
@@ -106,5 +113,5 @@ print('mix', F, round(len(mix) / SR, 2), 's,', loud, 'LUFS')
 
 # Subtitles from the same events, for players that show them.
 cues = [{'t0': e['t'], 't1': e['to'], 'text': e['s']} for e in EV if e['type'] == 'cap']; a, d = AT['numbers']
-cues += [{'t0': a + .6, 't1': a + d - .4, 'text': 'Memory in use, the same 45 tabs, after 8 minutes: Brave 4.4 GB, Gamblium 1.8 GB.\nSleeping tabs load again when opened.'}, {'t0': END + .3, 't1': DUR, 'text': 'Gamblium, a Windows browser built on Brave. Free and open source.'}]
+cues += [{'t0': a + .2, 't1': a + d - .3, 'text': 'RAM in use, the same 45 tabs, 6 in use, after 8 minutes: Brave 4.4 GB, Gamblium 1.8 GB.\n16 GB laptop, memory nearly full. Both as installed, median of 3.'}, {'t0': END + .3, 't1': DUR, 'text': 'Gamblium, a Windows browser built on Brave. Free and open source.'}]
 json.dump(sorted(cues, key=lambda c: c['t0']), open(HERE + f'/out/cues-{F}.json', 'w', encoding='utf-8'), ensure_ascii=False)
