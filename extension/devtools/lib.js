@@ -935,3 +935,56 @@ export function xxeFinding(body) {
   const flag = /lab-flag\{[^}]*xxe/i.test(text);
   return { hit: passwd || winIni || flag, evidence: passwd ? "/etc/passwd contents (root:…:0:0:)" : winIni ? "win.ini contents" : flag ? "lab flag" : "", dangerous: passwd || winIni || flag };
 }
+
+// ---- NoSQL injection: query-operator injection (owner, Dec 30 2026) ---------
+// Turns a chosen parameter into a Mongo-style operator (pass -> pass[$ne]=…) and checks whether the
+// app authenticates or returns data where the same request with a plain junk value does not. The
+// baseline is the SAME request with a junk plain value, so a flip from fail to success is the tell.
+
+export const NOSQL_OPS = [
+  { op: "$ne", value: "x" },
+  { op: "$gt", value: "" },
+  { op: "$regex", value: ".*" },
+];
+
+/** A copy of `request` with `loc`'s parameter rewritten as a NoSQL operator. For a urlencoded body or
+ *  a query it uses the bracket-key form (pass[$ne]=value, brackets left literal so a qs parser nests
+ *  them); for a JSON body it sets the field to an operator object ({ "$ne": value }). */
+export function nosqlInject(request, loc, op, value) {
+  const out = { url: request.url, method: request.method, headers: (request.headers || []).map((h) => ({ ...h })), body: request.body || "" };
+  const ctype = (request.headers || []).find((h) => /^content-type$/i.test(h.name))?.value || "";
+  if (/json/i.test(ctype) && loc.where === "body") {
+    try {
+      const obj = JSON.parse(request.body || "{}");
+      obj[loc.name] = { [op]: value };
+      out.body = JSON.stringify(obj);
+      return out;
+    } catch { /* not JSON after all — fall through to the bracket form */ }
+  }
+  const rawKey = `${loc.name}[${op}]`;
+  if (loc.where === "query") {
+    const u = new URL(request.url);
+    const keep = [...u.searchParams.entries()].filter(([k]) => k !== loc.name);
+    u.search = "";
+    for (const [k, v] of keep) u.searchParams.append(k, v);
+    out.url = `${u.toString()}${u.search ? "&" : "?"}${rawKey}=${encodeURIComponent(value)}`;
+  } else if (loc.where === "body") {
+    const keep = [...new URLSearchParams(request.body || "")].filter(([k]) => k !== loc.name).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+    keep.push(`${rawKey}=${encodeURIComponent(value)}`);
+    out.body = keep.join("&");
+  }
+  return out;
+}
+
+/** The operator worked: the probe authenticated or returned data where the junk-value baseline did
+ *  not. A flip from a failing status (>=400) to success (2xx), an auth/flag tell, is the signal. */
+export function nosqlFinding(baseline, res) {
+  const bStatus = baseline?.status ?? 0;
+  const rStatus = res?.status ?? 0;
+  const body = String(res?.body || "");
+  const flag = /lab-flag\{[^}]*nosql/i.test(body);
+  const authed = /authed_as|"authenticated"\s*:\s*true|"token"|"session_?id"|logged in/i.test(body);
+  const statusFlip = bStatus >= 400 && rStatus >= 200 && rStatus < 300;
+  const dangerous = flag || statusFlip || (rStatus >= 200 && rStatus < 300 && authed);
+  return { hit: dangerous, flag, statusFlip, status: [bStatus, rStatus], dangerous };
+}
