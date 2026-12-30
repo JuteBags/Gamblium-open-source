@@ -12,16 +12,18 @@ const X = 'chrome-extension://pbgbdlkcienglhbfadbjolphinilbpia/', sleep = (ms) =
 const SPOTS = path.join(OUT, 'spots.json'), spots = fs.existsSync(SPOTS) ? JSON.parse(fs.readFileSync(SPOTS)) : {};
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gamblium-tour-')), prof = path.join(root, 'profile');
 // Downloads go to the person's own folder here: the one made-up file is removed again at the end.
-const DL = path.join(os.homedir(), 'Downloads'), mine = () => fs.readdirSync(DL).filter((f) => /^coast-survey( \(\d+\))?\.zip/.test(f)), had = new Set(mine());
+const DL = path.join(os.homedir(), 'Downloads'), mine = () => fs.readdirSync(DL).filter((f) => /^(coast-survey|sea-charts)( \(\d+\))?\.zip/.test(f)), had = new Set(mine());
 
 const css = 'body{margin:0;background:#f7f6f2;color:#1b1c1f;font:18px/1.6 "Segoe UI",sans-serif}header{padding:18px 48px;background:#1f3d33;color:#fff;font-weight:600;font-size:20px}main{max-width:880px;margin:0 auto;padding:56px 40px}h1{font:600 46px/1.15 Georgia,serif;margin:0 0 14px}button{font:600 18px "Segoe UI";border:0;border-radius:10px;background:#1f3d33;color:#fff;padding:14px 26px}input{font:18px "Segoe UI";padding:13px 16px;border:1px solid #9a9ea6;border-radius:10px;width:340px;margin-right:12px}.price{font:600 44px Georgia,serif;margin:18px 0}';
 let price = '₹2,499';
-const SIZE = 48e6;
+const SIZE = 48e6, gate = { let: 0, refused: 0 };
 const site = http.createServer((q, r) => {
   const u = new URL(q.url, 'http://x'), html = (t, b, s = '') => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end(`<!doctype html><title>${t}</title><style>${css}${s}</style>${b}`); };
-  if (u.pathname === '/coast-survey.zip') { // slow per connection: worth splitting
+  if (u.pathname === '/members') { r.setHeader('set-cookie', 'member=asha-4417; HttpOnly; Path=/; Max-Age=3600'); return html('Sea charts', '<header>Harbour Members</header><main><p>Signed in as Asha Verma</p><h1>Sea charts, 2026</h1><p>For members only.</p><p style="margin-top:36px"><a id="get" href="/sea-charts.zip"><button>Download, 48 MB</button></a></p></main>'); }
+  if (u.pathname === '/sea-charts.zip') { const ok = /member=asha-4417/.test(q.headers.cookie || ''); gate[ok ? 'let' : 'refused'] += 1; if (!ok) { r.writeHead(403); return r.end('Sign in first'); } }
+  if (['/coast-survey.zip', '/sea-charts.zip'].includes(u.pathname)) { // slow per connection: worth splitting
     const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, z = m && m[2] ? +m[2] : SIZE - 1; let at = a;
-    r.writeHead(m ? 206 : 200, { 'content-type': 'application/zip', 'accept-ranges': 'bytes', 'content-length': z - a + 1, 'content-disposition': 'attachment; filename="coast-survey.zip"', ...(m ? { 'content-range': `bytes ${a}-${z}/${SIZE}` } : {}) });
+    r.writeHead(m ? 206 : 200, { 'content-type': 'application/zip', 'accept-ranges': 'bytes', 'content-length': z - a + 1, 'content-disposition': `attachment; filename="${u.pathname.slice(1)}"`, ...(m ? { 'content-range': `bytes ${a}-${z}/${SIZE}` } : {}) });
     const go = setInterval(() => { const n = Math.min(60000, z - at + 1); if (n <= 0) { clearInterval(go); return r.end(); } r.write(Buffer.alloc(n, 7)); at += n; }, 100); return void q.on('close', () => clearInterval(go));
   }
   if (u.pathname === '/jetty.mp4') { const f = fs.readFileSync(path.join(HERE, 'site', 'jetty.mp4')), m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, z = m && m[2] ? +m[2] : f.length - 1; r.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': z - a + 1, ...(m ? { 'content-range': `bytes ${a}-${z}/${f.length}` } : {}) }); return r.end(f.subarray(a, z + 1)); }
@@ -113,6 +115,38 @@ const SECTIONS = {
       for (let i = 0; i < 40 && !(await d.evaluate(() => /Done/.test(document.body.innerText))); i++) await sleep(700); await shot(d, 'dl-done' + k); await p.close(); await d.close();
     }
   },
+  async login() { // a download only a signed-in member gets: stopped, continued, finished, for real
+    for (const [k, w, h] of [SIZES[0], ...SIZES]) { // the first run only teaches the downloader how many connections this site likes
+      gate.let = gate.refused = 0; const before = new Set(mine()), at = `http://localhost:${site.address().port}`; const out = await fetch(at + '/sea-charts.zip'); if (out.status !== 403) throw new Error('the file is open to everybody'); gate.refused = 0;
+      const p = await tab(at + '/members', w, h); await shot(p, 'lg-site' + k); await p.click('#get button'); await sleep(600); const d = await tab(X + 'ui/downloads.html?raw', w, h);
+      const btn = async (t) => (await d.evaluateHandle((x) => [...document.querySelectorAll('.job .jacts button')].find((e) => e.textContent.trim() === x), t)).asElement(), pct = () => d.evaluate(() => +(document.querySelector('.job .jbar')?.getAttribute('aria-valuenow') ?? document.querySelector('.job .jbar')?.ariaValueNow ?? 0));
+      const row = async (n) => { await shot(d, n + k); console.log(n, await d.$eval('.job', (e) => e.innerText.replace(/\s+/g, ' '))); };
+      let n = 0; while (n < 4) { await row('lg-run-' + n++); await sleep(850); } let b0; for (let i = 0; i < 20 && !(b0 = await btn('Pause')); i++) await sleep(200); await spot(d, 'lg-pause' + k, b0); await b0.click(); for (let i = 0; i < 30 && !(await btn('Resume')); i++) await sleep(250); const kept = await pct(); await row('lg-stop');
+      const held = gate.let; await sleep(1500); if (gate.let !== held) throw new Error('it kept asking while it was stopped');
+      const b1 = await btn('Resume'); await spot(d, 'lg-resume' + k, b1); await b1.click(); await sleep(900); n = 0; while (n < 9 && !(await d.evaluate(() => /Done/.test(document.querySelector('.job').innerText)))) { await row('lg-on-' + n++); await sleep(850); }
+      for (let i = 0; i < 60 && !(await d.evaluate(() => /Done/.test(document.querySelector('.job').innerText))); i++) await sleep(500); await sleep(600); await row('lg-done');
+      const f = mine().find((x) => !before.has(x) && x.endsWith('.zip')), size = f && fs.statSync(path.join(DL, f)).size; console.log('stopped at', kept, '%; file', f, size, 'of', SIZE, '; requests let in', gate.let, 'refused', gate.refused, '; first', held, 'before the stop'); if (size !== SIZE || gate.refused) throw new Error('not whole, or a request came without the login');
+      fs.rmSync(path.join(DL, f)); await d.evaluate(async () => { for (const j of (await chrome.runtime.sendMessage({ type: 'native', request: { type: 'dl-list' } })).jobs) await chrome.runtime.sendMessage({ type: 'native', request: { type: 'dl-action', id: j.id, action: 'remove' } }); }); await sleep(800); await p.close(); await d.close();
+    }
+  },
+  async dark() { // needs the dark look: run it alone. The same page, kept light by the site's own switch, then darkened by the browser
+    const sw = await (await b.waitForTarget((t) => t.type() === 'service_worker' && t.url() === X + 'background.js')).worker(); const on = await sw.evaluate(async () => (await chrome.storage.local.get('forceDarkPages')).forceDarkPages); if (!on) throw new Error('this start does not darken pages');
+    for (const [k, w, h] of SIZES) for (const [n, keep] of [['light', ['books.example']], ['dark', []]]) { await sw.evaluate(async (l) => { await chrome.storage.local.set({ lightSites: l }); }, keep); await sleep(1200); const p = await tab(S + '/guide', w, h); await sleep(1500); await shot(p, `dk-${n}${k}`); await p.close(); }
+    const mail = await tab('http://mail.example/inbox', 1440, 810), id = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'http://mail.example/*' }))[0].id); const t = await tab('about:blank', 380, 640, 'dark'); await t.evaluateOnNewDocument(`{ const send = chrome.runtime?.sendMessage?.bind(chrome.runtime); if (send) chrome.runtime.sendMessage = async (m, ...r) => (m?.type === 'vpn-state' ? { ok: true, state: 'on', exit: { ip: '203.0.113.7', country: 'NL' } } : send(m, ...r)); }`); await t.goto(X + 'popup.html?tab=' + id); await sleep(1500); await t.click('#vSite'); await sleep(900); await spot(t, 'tor', '#vpn'); await shot(t, 'ti-tor'); console.log('tor:', await t.$eval('#vpnText', (e) => e.textContent)); await t.close(); await mail.close();
+  },
+  async shields() { const p = await tab('chrome://settings/shields', 1440, 810, 'dark'); await sleep(3000); await shot(p, 'ti-shields'); await p.close(); },
+  async list() { // the real Downloads page with sample rows that move; a magnet link pasted into its own box joins them
+    for (const [k, w, h] of SIZES) {
+      const d = await tab('about:blank', w, h); await d.evaluateOnNewDocument(`{ window.film = JSON.parse(sessionStorage.getItem('film') || '[]'); const send = chrome.runtime?.sendMessage?.bind(chrome.runtime); if (send) chrome.runtime.sendMessage = async (m, ...r) => (m?.type === 'native' && m.request?.type === 'dl-list' ? { ok: true, jobs: window.film } : m?.type === 'native' && !/(-get|ping|stats)$/.test(m.request?.type) ? { ok: true } : m?.type === 'downloads-start' ? { ok: true } : send(m, ...r)); }`);
+      await d.goto(X + 'ui/downloads.html?raw', { waitUntil: 'domcontentloaded' }); await sleep(900);
+      const put = (q, magnet) => d.evaluate(async (q, magnet) => { const { dlFold } = await import(chrome.runtime.getURL('ui/pages-logic.js')), run = (b, ...e) => e.reduce(dlFold, b), G = 1e9, M = 1e6, P = 'C:\\Users\\you\\Downloads\\';
+        const web = (id, name, size, a, z, speed, connections) => run({ id, url: 'https://files.example/' + name }, { event: 'start', path: P + name, size, split: true, sources: 1 }, { event: 'progress', done: size * (a + (z - a) * q), total: size, speed, connections }), tor = (id, name, size, a, z, speed, peers, seeds) => run({ id, kind: 'torrent' }, { event: 'start', path: P + name, size, sources: 1 }, { event: 'progress', done: size * (a + (z - a) * q), total: size, speed, peers, seeds, up: 620000, uploaded: 96 * M });
+        window.film = [...(magnet === null ? [] : [tor('m', 'debian-13.2.0-amd64-netinst.iso', .78 * G, -.25, .62, 8.7 * M, 41, 17)]), web('a', 'coast-survey.zip', .94 * G, .38, .61, 6.2 * M, 8), web('b', 'video-course.zip', 2.3 * G, .22, .3, 4.1 * M, 4)]; sessionStorage.setItem('film', JSON.stringify(window.film)); }, q, magnet);
+      const link = 'magnet:?xt=urn:btih:&dn=debian-13.2.0-amd64-netinst.iso'.replace('btih:', 'btih:' + 'c0a57d2e'.repeat(5));
+      await put(0, null); await d.reload(); await sleep(2500); await shot(d, 'li-0' + k); await spot(d, 'li-box' + k, '#url'); await d.click('#url'); await d.evaluate((t) => { document.querySelector('#url').value = t; }, link); await put(.12, null); await sleep(1300); await shot(d, 'li-1' + k); await spot(d, 'li-go' + k, '#startForm button'); await d.click('#startForm button'); await sleep(300); await d.evaluate(() => { document.querySelector('#url').value = ''; document.activeElement?.blur(); });
+      for (let i = 0; i < 9; i++) { await put(.3 + i * .0875); await sleep(1500); await shot(d, `li-${i + 2}${k}`); } console.log(await d.evaluate(() => document.querySelector('#fast').innerText.replace(/\s+/g, ' '))); await d.close();
+    }
+  },
   async extra() {
     for (const [k, w, h] of SIZES) {
       // Choosing a look here is answered on the spot: a setting change must never leave this page (it reaches the person's own look).
@@ -195,7 +229,7 @@ const SECTIONS = {
   },
 };
 try {
-  execFileSync(exe, ['launch', '--user-data-dir', prof, '--debug-port', String(port), '--', '--headless=new', '--mute-audio', `--host-resolver-rules=MAP *.example:80 127.0.0.1:${site.address().port}`, 'about:blank'], { env, stdio: 'pipe' });
+  execFileSync(exe, ['launch', ...(want.includes('dark') ? ['--theme', 'moon-dark', '--force-dark'] : []), '--user-data-dir', prof, '--debug-port', String(port), '--', '--headless=new', '--mute-audio', `--host-resolver-rules=MAP *.example:80 127.0.0.1:${site.address().port}`, 'about:blank'], { env, stdio: 'pipe' });
   for (let i = 0; i < 60 && !b; i++) { await sleep(400); b = await pp.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: null }).catch(() => null); }
   await b.waitForTarget((t) => t.type() === 'service_worker' && t.url() === X + 'background.js', { timeout: 60000 }); await sleep(3000);
   for (const n of want.length ? want : Object.keys(SECTIONS)) await SECTIONS[n]().catch(async (e) => { failed.push(`${n}: ${e.message}`); console.log('FAILED', n, e.message); const p = (await b.pages()).pop(); await p?.screenshot({ path: path.join(OUT, `fault-${n}.png`) }).catch(() => {}); });

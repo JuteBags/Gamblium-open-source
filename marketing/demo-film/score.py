@@ -38,8 +38,8 @@ dr = STOP - 1; drone = sum(np.sin(2 * np.pi * f * t_(dr)) * a for f, a in [(73.4
 # Gamblium: a quick marimba over bass, kick and shaker. D  Bm  Gmaj7  A, one chord a bar (2 s).
 CH = [[50, 57, 62, 66], [47, 54, 62, 66], [43, 55, 59, 66], [45, 57, 61, 64]]; PAT = [0, 2, 3, 1, 2, 3, 0, 2, 1, 3, 2, 0, 3, 2, 1, 2]
 # Chapters: thin for the tabs, fullest for Media, lighter for Files, building through Tools. 1 light, 2 groove, 3 all of it.
-LEVEL = {'frost': 1, 'comment': 1, 'numbers': 1, 'costs': 2, 'dial': 2, 'limit': 2, 'files': 2, 'pdf': 2, 'download': 2, 'screenshot': 2, 'phone': 2, 'tools': 2, 'watch': 2}
-ASK = (AT['agent'][0] + 2.75, AT['agent'][0] + 4.25)                     # the permission card: almost nothing, until the answer
+LEVEL = {'frost': 1, 'comment': 1, 'numbers': 1, 'costs': 2, 'dial': 2, 'limit': 2, 'files': 2, 'pdf': 2, 'race': 2, 'magnet': 2, 'signed': 2, 'screenshot': 2, 'phone': 2, 'tools': 2, 'watch': 2}
+ASK = (AT['agent'][0] + 2.75, AT['agent'][0] + 4.8)                     # the permission card: almost nothing, until the answer
 def level(t): return 0 if ASK[0] <= t < ASK[1] else LEVEL.get(shot_at(t), 3)
 def lead(t):                                                          # in the volume shot one layer of the music follows the slider
     a, d = AT['volume']; x = np.clip((t - a - .75) / 1.5, 0, 1); return .55 * (.6 + 1.3 * x) if a <= t < a + d else .55
