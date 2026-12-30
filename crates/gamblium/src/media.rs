@@ -612,15 +612,16 @@ fn utc_offset() -> i64 {
     0
 }
 
-/// A captured stream: sent with the page as referer, and named after the tab (yt-dlp's template
-/// takes `%` as a field, so it is doubled).
-pub fn with_page(args: &mut Vec<String>, referer: Option<&str>, title: Option<&str>) {
+/// The persisted job id separates even simultaneous streams with identical
+/// titles and resolutions. Retries keep the same partial file and no URL is exposed.
+fn with_page(args: &mut Vec<String>, referer: Option<&str>, title: Option<&str>, job: &str) {
     if let Some(r) = referer {
         args.extend(["--referer".into(), r.into()]);
     }
-    if let Some(t) = title.map(file_title).filter(|t| !t.is_empty()) {
+    if title.is_some() || referer.is_some() {
+        let t = title.map(file_title).filter(|t| !t.is_empty()).unwrap_or_else(|| "Stream".into());
         if let Some(i) = args.iter().position(|a| a == "-o") {
-            args[i + 1] = format!("{}%(height& [{{}}p]|)s.%(ext)s", t.replace('%', "%%"));
+            args[i + 1] = format!("{}%(height& [{{}}p]|)s [{job}].%(ext)s", t.replace('%', "%%"));
         }
     }
 }
@@ -675,7 +676,7 @@ pub fn run(id: &str) -> Result<(), String> {
             args[m] = "mp4".into();
         }
     }
-    with_page(&mut args, asked["referer"].as_str(), asked["title"].as_str());
+    with_page(&mut args, asked["referer"].as_str(), asked["title"].as_str(), id);
     // One video of a post with several, never all of them.
     args.extend(["--playlist-items".into(), asked["item"].as_u64().unwrap_or(1).to_string()]);
     args.extend(proxy_args(asked["proxy"].as_str()));
@@ -849,11 +850,30 @@ mod tests {
     }
 
     #[test]
+    fn captured_streams_keep_their_own_output_across_retries() {
+        let output = |job, title, referer| {
+            let mut args = save_args("best", Path::new("downloads"), Path::new("tools"));
+            with_page(&mut args, referer, title, job);
+            args[args.iter().position(|arg| arg == "-o").unwrap() + 1].clone()
+        };
+        let page = Some("https://sample.invalid/watch?private=redacted");
+        let a = "0000000000000001";
+        let b = "0000000000000002";
+        let first = output(a, Some("Sample / name"), page);
+        assert_ne!(first, output(b, Some("Sample / name"), page));
+        assert_ne!(first, output(b, Some("Sample : name"), page));
+        assert_eq!(first, output(a, Some("Sample / name"), page));
+        assert!(!first.contains("private"));
+        assert_ne!(output(a, None, page), output(b, None, page));
+        assert_eq!(output(a, None, None), "%(title).150B [%(id)s].%(ext)s");
+    }
+
+    #[test]
     fn quality_picks_the_height_and_prefers_mp4() {
         let mut s = save_args("best", Path::new("C:\\d"), Path::new("C:\\t"));
-        with_page(&mut s, Some("https://site.example/watch"), Some("Show: part 1/2 | 100% \"live\""));
+        with_page(&mut s, Some("https://site.example/watch"), Some("Show: part 1/2 | 100% \"live\""), "0123456789abcdef");
         let o = s.iter().position(|a| a == "-o").unwrap();
-        assert_eq!(s[o + 1], "Show part 1 2 100%% live%(height& [{}p]|)s.%(ext)s");
+        assert_eq!(s[o + 1], "Show part 1 2 100%% live%(height& [{}p]|)s [0123456789abcdef].%(ext)s");
         assert!(s.windows(2).any(|w| w[0] == "--referer" && w[1] == "https://site.example/watch"));
         assert_eq!(file_title("  a\tb  ..  "), "a b");
         let a = save_args("720", Path::new("C:\\d"), Path::new("C:\\t"));
