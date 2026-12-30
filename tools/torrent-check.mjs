@@ -11,10 +11,22 @@ import { join, resolve } from 'node:path';
 const args = process.argv.slice(2);
 const exe = resolve(args.find((a) => !a.startsWith('--')) || 'target/release/gamblium-dl.exe');
 const full = args.includes('--full');
-// debian-13.7.0-s390x-netinst.iso, 421 MiB (under the 500 MB limit for test files).
-const TORRENT = 'https://cdimage.debian.org/debian-cd/current/s390x/bt-cd/debian-13.7.0-s390x-netinst.iso.torrent';
-const SUMS = 'https://cdimage.debian.org/debian-cd/current/s390x/iso-cd/SHA256SUMS';
-const NAME = 'debian-13.7.0-s390x-netinst.iso';
+// A real, legal torrent: Debian's s390x netinst image (~420 MiB, under the 500 MB test limit).
+// The "current" directory moves version to version, so the exact name is resolved at run time
+// instead of hard-coded (debian-13.7.0 404'd once "current" rolled to 13.8.0).
+const BT_DIR = 'https://cdimage.debian.org/debian-cd/current/s390x/bt-cd/';
+const ISO_DIR = 'https://cdimage.debian.org/debian-cd/current/s390x/iso-cd/';
+async function currentDebian() {
+  const listing = await fetch(BT_DIR).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status} listing bt-cd`))));
+  const name = (listing.match(/debian-[0-9.]+-s390x-netinst\.iso\.torrent/) || [])[0];
+  if (!name) throw new Error('could not find the current Debian netinst torrent in the listing');
+  return { torrent: BT_DIR + name, iso: name.replace(/\.torrent$/, ''), sums: ISO_DIR + 'SHA256SUMS' };
+}
+let TORRENT = '', SUMS = '', NAME = '';
+if (!args.includes('--magnet')) {
+  try { ({ torrent: TORRENT, sums: SUMS, iso: NAME } = await currentDebian()); }
+  catch (e) { console.log(`could not resolve the current Debian torrent: ${e.message}`); process.exit(2); }
+}
 const source = args.includes('--magnet') ? process.env.GAMBLIUM_TEST_MAGNET : TORRENT;
 if (!source) { console.log('set GAMBLIUM_TEST_MAGNET to a magnet link'); process.exit(2); }
 
