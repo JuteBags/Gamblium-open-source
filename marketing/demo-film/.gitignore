@@ -10,7 +10,6 @@ shots/tour/*
 !shots/tour/commandbar.png
 !shots/tour/security.png
 !shots/tour/t-look.png
-!shots/tour/imagetext.png
 !shots/tour/t-shortcuts.png
 !shots/tour/t-history.png
 !shots/tour/t-popup.png
@@ -18,7 +17,6 @@ shots/tour/*
 !shots/tour/pdf-signed.png
 !shots/tour/welcome-dark.png
 !shots/tour/welcome-light.png
-!shots/tour/newtab.png
 !shots/tour/newtab-light.png
 !shots/tour/video.png
 !shots/tour/video-v.png

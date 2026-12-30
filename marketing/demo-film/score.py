@@ -63,7 +63,7 @@ for e in EV:
     if k == 'frost': note(foley, 'glockenspiel', SCALE[e['i'] % 8] + 12, t, .4, .22, .13, pan); add(foley, hp(noise(.05), 5200) * env_exp(.05, .010), t, .05, pan)
     if k == 'sleep': note(foley, 'marimba', SCALE[max(0, 11 - i * 12 // 28)], t, .3, .3, .22, rng.uniform(-.6, .6))
     if k == 'crack':
-        for q in range(12): add(foley, hp(noise(.07), 3500) * env_exp(.07, .008), t + rng.random() * .22, .16, rng.uniform(-.7, .7))
+        for q in range(12): add(foley, bp(noise(.07), 2600, 9000) * env_exp(.07, .008), t + rng.random() * .22, .09, rng.uniform(-.5, .5))
         for q in range(5): note(foley, 'glockenspiel', SCALE[6 + q % 5] + 12, t + .02 + q * .03, .6, .35, .16, rng.uniform(-.6, .6))
     if k in ('open', 'close', 'whip'): whoosh(t, .3, .26)
     if k == 'key': add(foley, tick(rng.uniform(.75, 1.05)), t, .22, rng.uniform(-.2, .2))
@@ -87,8 +87,22 @@ for b in (music, foley):                                         # the noise is 
 n = min(len(music), len(foley), len(bed)); mix = music[:n] * .85 + foley[:n] + bed[:n]
 mix = mix[:int(DUR * SR)]; mix[:int(tap * SR)] *= .66; mix[int(tap * SR):] *= 1.35
 f = int(1.0 * SR); mix[-f:] *= np.linspace(1, 0, f)[:, None] ** 1.5
-pk = np.abs(mix).max(); mix = np.tanh(mix / pk * 1.35) / np.tanh(1.35) * .8
-sf.write(HERE + f'/out/mix-{F}.wav', mix, SR); print('mix', F, round(len(mix) / SR, 2), 's, peak before', round(float(pk), 2))
+# To -14 LUFS under a -3.6 dB ceiling (AAC adds peaks of its own), peaks between samples included, so the muxer has nothing left to squeeze: a look-ahead limiter, its drive set by measuring.
+import re, subprocess
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
+from scipy.signal import resample_poly
+OUT, CEIL = HERE + f'/out/mix-{F}.wav', 10 ** (-3.6 / 20)
+def limited(x, g):
+    x = np.tanh(x * g * .5) / .5; w = int(.008 * SR); need = np.minimum(1, CEIL / np.maximum(maximum_filter1d(np.abs(resample_poly(x, 4, 1)).max(1)[:len(x) * 4].reshape(-1, 4).max(1), 2 * w + 1), 1e-9))
+    hold = -maximum_filter1d(-need, 2 * w + 1); return x * uniform_filter1d(hold, w)[:, None]
+mix = np.stack([lp(mix[:, c], 14500) for c in (0, 1)], 1)      # the AAC encoder breaks up on dense sound above this
+drive = .8 / np.abs(mix).max(); loud = None
+for _ in range(6):
+    sf.write(OUT, limited(mix, drive).astype(np.float32), SR); log = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', OUT, '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'], capture_output=True, text=True).stderr
+    loud = float(re.findall(r'I:\s+(-?[\d.]+) LUFS', log)[-1])
+    if abs(loud + 14) < .2: break
+    drive *= 10 ** ((-14 - loud) / 20 * 1.15)
+print('mix', F, round(len(mix) / SR, 2), 's,', loud, 'LUFS')
 
 # Subtitles from the same events, for players that show them.
 cues = [{'t0': e['t'], 't1': e['to'], 'text': e['s']} for e in EV if e['type'] == 'cap']; a, d = AT['numbers']

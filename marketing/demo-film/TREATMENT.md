@@ -1,6 +1,6 @@
 # "One click, one result": Gamblium demo film
 
-Two edits of the same shots: **wide 78 s** (1920x1080, 18 shots) and **vertical 49 s** (1080x1920, `?fmt=v`, 14 shots).
+Two edits of the same shots: **wide 72.5 s** (1920x1080, 18 shots) and **vertical 49 s** (1080x1920, `?fmt=v`, 14 shots).
 30 fps, music and sound, no voice, readable with the sound off. Style: Dark Tech Keynote, in Gamblium's black and white.
 
 The first cut (60 s) spent all its time on memory and its middle was slow. The owner asked for many features, faster,
@@ -20,25 +20,26 @@ shots end on something the next one starts with. Only the numbers hold still.
 | burst | 3.5 | 3.5 | 45 tabs open | drawn, around a real page |
 | heat | 2 | 2 | You use 6 | drawn; the memory bar has no figure on purpose |
 | mark | 1.5 | 1 | | drawn |
-| frost | 3.5 | 3.5 | The rest pause, then sleep | drawn; a real paused tab has no mark |
+| frost | 3.5 | 3.5 | The others pause, then sleep | drawn; a real paused tab has no mark |
 | comment | 3.5 | 3 | Back as you left it | real page, typed into |
 | numbers | 6.5 | 6 | labels only | drawn from measured figures |
 | download | 4.5 | | Resumes where it stopped | drawn |
 | video | 3.5 | 3.5 | Right-click, save video | real menu and sheet, sample page |
 | frame | 3.5 | | Copy text from video | real page and menu; the lifted words are drawn |
-| pdf | 6.5 | 3.5 | Edit the actual text / Sign it | real, step by step |
+| pdf | 5.5 | 3.5 | Edit the actual text / Sign it | real, step by step |
 | macro | 6.5 | 6 | Show it once / It does the rest | real recording and real replay result |
-| watch | 3.5 | | It watches for you | drawn, with the notification's own words |
-| phone | 4 | 3.5 | No app, no account | drawn; the code leads to the repository |
-| agent | 7.5 | 3 | Your AI's own browser / It asks first | real commands and permission card; the dashed page is drawn |
-| pentest | 5 | 3.5 | Test your own sites | saved recordings from our own practice server |
-| look | 4 | | Make it yours | real |
+| watch | 3 | | It watches for you | drawn, with the notification's own words |
+| phone | 3.5 | 3 | No app, no account | drawn; the code leads to the repository |
+| agent | 6.5 | 3 | Your AI's own browser / It asks first | real commands and permission card; the dashed page is drawn |
+| pentest | 3.5 | 3.5 | Test your own sites | saved recordings from our own practice server |
+| look | 3 | | Make it yours | real |
 | grid | 3 | 1.5 | tile names | real pages |
-| end | 6 | 5.5 | address | drawn |
+| end | 6 | 6 | address | drawn |
 
 ## Rules kept
 - Captions: one pill, one place (under the picture in wide, above it in tall), five words at most, long enough to read
   (`readcheck.mjs`). None on the logo, the numbers or the grid.
+- A caption comes in with the first click; the result lands about a second before the cut.
 - Drawn or shortened shots say so in small type at the bottom.
 - No claim of faster downloads (we tie on a fast server), no "any video", no phone alerts, and the window frame is never
   shown changing colour (it changes at the next start).

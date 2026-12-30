@@ -11,9 +11,9 @@ const T = (...n) => n.map((k) => [k, `tour/${k}${v}.png`]), TW1 = (...n) => n.ma
 const FILES = [
   ['a0', `article${v}.png`], ...[1, 2, 3, 4, 5].map((n) => ['a' + n, `article-${n}${v}.png`]), ['light', 'lockup-light.svg'], ['dark', 'lockup-dark.svg'], ['qr', 'qr.png'], ['save', 'tour/save.png'], ['ask', 'tour/ask-login.png'],
   ...T('video', 'video-menu', 'pdf-type-0', 'pdf-type-1', 'pdf-type-2', 'pdf-type-3', 'pdf-type-4', 'pdf-type-5', 'pdf-type-6', 'pdf-edited', 'macro-1', 'macro-2', 'macro-3', 'macro-4', 'macro-5'), ...TW1('macro-8', 'video'),
-  ...['a01', 'a02', 'a03', 'a04', 'a05', 'a06', 'a07', 'b01', 'b02', 'b04'].map((n) => ['pt-' + n, `pentest/${n}.png`]),
-  ...(V ? [] : T('pdf-sign', 'pdf-signed', 'welcome-dark', 'welcome-light', 'newtab', 'newtab-light')),
-  ...TW1('downloads', 'sessions', 'commandbar', 'security', 't-look', 'imagetext'), ['tabs!', 'tabs.png'], ...(V ? [] : [...TW1('t-shortcuts', 'pdf-signed', 't-history', 't-popup'), ['awake!', 'menu-on.png']]),
+  ...['a01', 'a02', 'a03', 'a04', 'a05', 'a06', 'a07'].map((n) => ['pt-' + n, `pentest/${n}.png`]),
+  ...(V ? [] : T('pdf-sign', 'pdf-signed', 'welcome-dark', 'welcome-light', 'newtab-light')),
+  ...TW1('downloads', 'sessions', 'commandbar', 'security', 't-look'), ['tabs!', 'tabs.png'], ...(V ? [] : [...TW1('t-shortcuts', 't-history', 't-popup'), ['awake!', 'menu-on.png']]),
 ];
 const SPOT = await (await fetch('shots/tour/spots.json')).json(), spot = (n, fx = .5, fy = .5) => { const s = SPOT[n + v]; return [s.x + s.w * fx, s.y + s.h * fy]; };
 
@@ -98,7 +98,7 @@ const sleepers = order.filter((i) => !used.has(i) && i !== CLICK).sort((a, b) =>
 const calm = (i, u) => { const f = used.has(i) ? 0 : ss(seg(u, frostAt(i), frostAt(i) + .25)); return { light: true, white: used.has(i), clock: f > .2 ? 6 + frostAt(i) : 6 + u, frost: f, sleep: sleepAt[i] ? ss(seg(u, sleepAt[i], sleepAt[i] + .2)) : 0 }; };
 const inTile = () => { const p = pos(CLICK); return [p.x + TW * .55, p.y + TH * .6]; };
 S.frost = { // the rest pause; the ones left longest go to sleep
-  cap: [[.5, 9, 'The rest pause, then sleep']], note: 'Illustration', light: true,
+  cap: [[.35, 9, 'The others pause, then sleep']], note: 'Illustration', light: true,
   ptr: (d) => [[d - .7, inTile], [d - .1, inTile, 1]],
   draw(u, d) { stage(true); wall({ ...home, z: 1 }, (i) => ({ ...calm(i, u), s: back(seg(u, hash(i) * .1 - .12, .1 + hash(i) * .1), 1.2) * (1 - .06 * Math.sin(Math.PI * seg(u, frostAt(i), frostAt(i) + .25)) * !used.has(i)), crack: i === CLICK ? eo(seg(u, d - .1, d)) : 0 })); },
   ev: (d) => [{ t: 0, type: 'wall' }, ...[...Array(N).keys()].filter((i) => !used.has(i)).map((i) => ({ t: frostAt(i), type: 'frost', i, pan: (i % COLS) / (COLS - 1) * 2 - 1 })), ...sleepers.map((i, n) => ({ t: sleepAt[i], type: 'sleep', n })), { t: d - .1, type: 'crack' }],
@@ -131,7 +131,7 @@ S.numbers = {
       texts.push({ id: 'n' + name, text: `${name} ${val} GB`, x0: b.x + 40, x1: b.x + b.w - 40, y0: b.y + 60, y1: b.y + 400 });
       for (let i = 0; i < N; i++) { const t0 = i * .012 - .1; if (u < t0 && !(ours && !i)) continue; if (ours && o) continue; const r = block(ours, i), e = ours && !i ? 1 : back(seg(u, t0, t0 + .18), 1.3), st = !ours || i < 4 ? 0 : i < 17 ? 1 : 2, m = BLK * (1 - e) / 2, w = BLK * e;
         X.fillStyle = !ours ? mix(COL.ember, COL.red, .5 + .5 * Math.sin(u * (5 + hash(i) * 5) + i)) : st === 0 ? COL.ink : st === 1 ? '#A9B7CE' : '#fff'; rr(r.x + m, r.y + m + (ours ? 0 : 4 * Math.sin(u * (7 + hash(i) * 5) + i)), w, w, 9); X.fill(); if (st === 2) { X.strokeStyle = '#B3B9C4'; X.lineWidth = 2; X.setLineDash([6, 5]); rr(r.x + m + 1, r.y + m + 1, w - 2, w - 2, 8); X.stroke(); X.setLineDash([]); } }
-      if (u > .7) say('leg' + ours, ours ? '13 paused, 28 asleep' : '45 tabs', cx, b.y + BY + 3 * BLK + 2 * BGAP + 54, V ? 38 : 34, ours ? '#555B66' : '#9DA1AA', { wt: 500, fam: 'Inter' });
+      if (u > .7) say('leg' + ours, ours ? '4 running, 13 paused, 28 asleep' : '45 tabs', cx, b.y + BY + 3 * BLK + 2 * BGAP + 54, V ? 38 : 34, ours ? '#555B66' : '#9DA1AA', { wt: 500, fam: 'Inter' });
     });
     { const px = V ? 46 : 42, y = V ? 700 : 120; font(px, 600); const w = X.measureText('Memory in use').width; X.fillStyle = COL.fog; rr(CX - w / 2 - 36, y - px * .85, w + 72, px * 1.7, px); X.fill(); X.strokeStyle = 'rgba(18,19,22,.16)'; X.lineWidth = 1.5; X.stroke(); say('what', 'Memory in use', CX, y + 1, px, COL.ink); }
     if (u > .7) (V ? ['Same 45 tabs, 6 in use, after 8 min.', 'RAM, as installed, median of 3.', 'Sleeping tabs load again when opened'] : ['Same 45 tabs, 6 in use, after 8 min. RAM, as installed, median of 3', 'Sleeping tabs load again when opened']).forEach((s, n, all) => say('cond' + n, s, CX, (V ? 1416 : 912) + n * 62, V ? 40 : 38, n === all.length - 1 ? COL.ink : '#555B66', { wt: 500, fam: 'Inter' }));
@@ -159,15 +159,15 @@ const V0 = V ? { x: 300, y: 400, z: 1.6 } : { x: 720, y: 400, z: 1 }, V1 = V ? {
 const RC = [V ? 311 : 741, V ? 278 : 154], ITEM = { save: V ? [400, 435] : [800, 311], text: V ? [410, 467] : [810, 343] };
 S.video = { // right-click a video, keep it
   cap: [[.5, 9, 'Right-click, save video']], note: 'Sample page. Sequence shortened', light: true,
-  ptr: (d) => [[.45, (u) => frame(IMG.video, PIC, vv(u)).at(RC), 1], [1.1, (u) => frame(IMG.video, PIC, vv(u)).at(ITEM.save), 1], [1.95, () => sheet().at([413, 352]), 1], [2.7, null]],
+  ptr: (d) => [[.45, (u) => frame(IMG.video, PIC, vv(u)).at(RC), 1], [1.1, (u) => frame(IMG.video, PIC, vv(u)).at(ITEM.save), 1], [2, () => sheet().at([413, 352]), 1], [2.43, null]],
   draw(u, d) {
-    stage(true); const g = u < 2 ? 1 - eo(seg(u, 0, .16)) : 0; page(u >= .45 && u < 1.15 ? IMG['video-menu'] : IMG.video, { ...PIC, y: PIC.y + g * 70 }, vv(u));
-    if (u >= 1.15 && u < 2.0) { const r = sheet(), a = back(seg(u, 1.15, 1.3), 1.2); X.save(); rr(PIC.x, PIC.y, PIC.w, PIC.h, PIC.r); X.clip(); X.fillStyle = 'rgba(20,24,30,.45)'; X.fillRect(0, 0, W, H); X.restore(); X.save(); X.translate(CX, CY); X.scale(lerp(.8, 1, a), lerp(.8, 1, a)); X.translate(-CX, -CY); card(r.x, r.y, r.w, r.h, 30, '#fff'); rr(r.x, r.y, r.w, r.h, 30); X.save(); X.clip(); X.drawImage(IMG.save, 0, 0, 920, 768, r.x, r.y, r.w, r.h); X.restore(); X.restore(); }
-    if (u >= 2.0) { const a = back(seg(u, 2, 2.2), 1.5), q = ei(seg(u, d - .45, d - .05)), w = V ? 800 : 860, h = 150, y = CY - h / 2 + q * H; X.save(); X.translate(CX, y + h / 2); X.scale(a, a); card(-w / 2, -h / 2, w, h, 36, COL.ink, 'rgba(0,0,0,.5)'); X.fillStyle = '#3C8A5B'; X.beginPath(); X.arc(-w / 2 + 82, 0, 38, 0, 7); X.fill(); X.strokeStyle = '#fff'; X.lineWidth = 8; X.lineCap = 'round'; X.lineJoin = 'round'; X.beginPath(); X.moveTo(-w / 2 + 65, 1); X.lineTo(-w / 2 + 78, 15); X.lineTo(-w / 2 + 100, -13); X.stroke(); say(null, 'Lecture 4.mp4', -w / 2 + 146, -24, 46, '#fff', { align: 'left' }); say(null, '1080p, saved to Downloads', -w / 2 + 146, 30, V ? 38 : 36, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); X.restore(); }
+    stage(true); const g = 1 - eo(seg(u, 0, .16)); page(u >= .55 && u < 1.3 ? IMG['video-menu'] : IMG.video, { ...PIC, y: PIC.y + g * 70 }, vv(u));
+    if (u >= 1.3 && u < 2.16) { const r = sheet(), a = back(seg(u, 1.3, 1.45), 1.2); X.save(); rr(PIC.x, PIC.y, PIC.w, PIC.h, PIC.r); X.clip(); X.fillStyle = 'rgba(20,24,30,.45)'; X.fillRect(0, 0, W, H); X.restore(); X.save(); X.translate(CX, CY); X.scale(lerp(.8, 1, a), lerp(.8, 1, a)); X.translate(-CX, -CY); card(r.x, r.y, r.w, r.h, 30, '#fff'); rr(r.x, r.y, r.w, r.h, 30); X.save(); X.clip(); X.drawImage(IMG.save, 0, 0, 920, 768, r.x, r.y, r.w, r.h); X.restore(); X.restore(); }
+    if (u >= 2.16) { const a = back(seg(u, 2.16, 2.36), 1.5), q = ei(seg(u, d - .45, d - .05)), w = V ? 800 : 860, h = 150, y = CY - h / 2 + q * H; X.save(); X.translate(CX, y + h / 2); X.scale(a, a); card(-w / 2, -h / 2, w, h, 36, COL.ink, 'rgba(0,0,0,.5)'); X.fillStyle = '#3C8A5B'; X.beginPath(); X.arc(-w / 2 + 82, 0, 38, 0, 7); X.fill(); X.strokeStyle = '#fff'; X.lineWidth = 8; X.lineCap = 'round'; X.lineJoin = 'round'; X.beginPath(); X.moveTo(-w / 2 + 65, 1); X.lineTo(-w / 2 + 78, 15); X.lineTo(-w / 2 + 100, -13); X.stroke(); say(null, 'Lecture 4.mp4', -w / 2 + 146, -24, 46, '#fff', { align: 'left' }); say(null, '1080p, saved to Downloads', -w / 2 + 146, 30, V ? 38 : 36, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); X.restore(); }
   },
-  ev: (d) => [{ t: 0, type: 'open' }, { t: 1.15, type: 'pop' }, { t: 2, type: 'done' }, { t: d - .45, type: 'close' }],
+  ev: (d) => [{ t: 0, type: 'open' }, { t: 1.3, type: 'pop' }, { t: 2.16, type: 'done' }, { t: d - .45, type: 'close' }],
 };
-const vv = (u) => lerpV(V0, V1, u < 2 ? eio(seg(u, .3, .6)) : 1 - eio(seg(u, 2, 2.25)));
+const vv = (u) => lerpV(V0, V1, u < 2.16 ? eio(seg(u, .3, .6)) : 1 - eio(seg(u, 2.16, 2.4)));
 const sheet = () => { const k = V ? 2 : 1.9, w = 460 * k, h = 384 * k, x = CX - w / 2, y = CY - h / 2; return { x, y, w, h, at: (p) => [x + p[0] * k, y + p[1] * k] }; };
 // The sign in the sample video, in page pixels: its words are read off the frame.
 const SIGN = [['Ferry times', 385, 104, 500], ['First boat', 562, 68, 740], ['Every hour', 666, 68, 740], ['Last boat', 770, 68, 740]], WORDS = ['Ferry times', 'First boat 06:40', 'Every hour until 18:40', 'Last boat 19:15'];
@@ -183,44 +183,45 @@ S.frame = {
   },
   ev: () => [...[0, 1, 2, 3].map((n) => ({ t: .85 + n * .06, type: 'lane', n })), { t: 1.62, type: 'done' }],
 };
-const P0 = V ? { x: 326, y: 340, z: 2.4 } : { x: 800, y: 345, z: 1.9 }, P1 = { x: 800, y: 690, z: 1.9 };
+const P0 = V ? { x: 333, y: 242, z: 2.4 } : { x: 800, y: 345, z: 1.9 }, P1 = { x: 800, y: 690, z: 1.9 };
+const PR = V ? { ...PIC, y: 560, h: 600 } : PIC;
 S.pdf = { // type over a word in a PDF; then sign it
-  cap: [[.6, V ? 9 : 3.3, 'Edit the actual text'], ...(V ? [] : [[4, 9, 'Sign it']])], light: true,
-  ptr: (d) => [[.4, () => frame(IMG['pdf-type-0'], PIC, P0).at(spot('pdf-word')), 1], [.8, null], ...(V ? [] : [[4, () => frame(IMG['pdf-sign'], PIC, { x: 720, y: 405, z: 1.7 }).at(spot('pdf-ok')), 1], [4.9, null]])],
+  cap: [[.35, V ? 9 : 3.35, 'Edit the actual text'], ...(V ? [] : [[3.35, 9, 'Sign it']])], light: true,
+  ptr: (d) => [[.4, () => frame(IMG['pdf-type-0'], PR, P0).at(spot('pdf-word')), 1], [.8, null], ...(V ? [] : [[4, () => frame(IMG['pdf-sign'], PIC, { x: 720, y: 405, z: 1.7 }).at(spot('pdf-ok')), 1], [4.9, null]])],
   draw(u, d) {
     stage(true); const out = ei(seg(u, d - .16, d)); X.save(); if (out) { X.translate(CX, 0); X.scale(1 - out, 1); X.translate(-CX, 0); }
-    const r = kick(PIC, u);
-    if (u < 3.35 || V) { const n = Math.floor((u - .65) / .15); page(IMG[u < 1.7 ? 'pdf-type-' + clamp(n, 0, 6) : 'pdf-edited'], r, lerpV(P0, { ...P0, z: P0.z * 1.06 }, seg(u, 0, 3.3))); } else if (u < 4.08) page(IMG['pdf-sign'], PIC, { x: 720, y: 405, z: 1.7 }); else page(IMG['pdf-signed'], PIC, lerpV({ ...P1, z: 1.5 }, P1, eo(seg(u, 4.08, 4.4)))); X.restore();
+    const r = kick(PR, u);
+    if (u < 3.35 || V) { const n = Math.floor((u - .65) / .15); page(IMG[u < 1.7 ? 'pdf-type-' + clamp(n, 0, 6) : 'pdf-edited'], r, lerpV(P0, { ...P0, z: P0.z * (V ? 1 : 1.06) }, seg(u, 0, 3.3))); } else if (u < 4.08) page(IMG['pdf-sign'], PIC, { x: 720, y: 405, z: 1.7 }); else page(IMG['pdf-signed'], PIC, lerpV({ ...P1, z: 1.5 }, P1, eo(seg(u, 4.08, 4.4)))); X.restore();
   },
   ev: (d) => [{ t: 0, type: 'whip' }, ...[0, 1, 2, 3, 4, 5].map((n) => ({ t: .8 + n * .15, type: 'key', n })), ...(V ? [] : [{ t: 3.35, type: 'pop' }, { t: 4.08, type: 'done' }]), { t: d - .16, type: 'whip' }],
 };
-const M = V ? { x: 300, y: 260, z: 1.75 } : { x: 487, y: 235, z: 1.75 }, MST = ['m-q', 'm-go', 'm-link', 'm-add'], MT = [.4, .9, 1.4, 1.9], STOP = 2.4, RT = [2.9, 3.15, 3.4, 3.65], DONE = 4;
+const M = V ? { x: 300, y: 260, z: 1.75 } : { x: 487, y: 235, z: 1.75 }, MST = ['m-q', 'm-go', 'm-link', 'm-add'], MT = [.4, .9, 1.4, 1.9], STOP = 2.4, RT = V ? [2.95, 3.4, 3.85, 4.3] : [3, 3.5, 4, 4.5], DONE = V ? 4.8 : 5.1;
 const mbar = () => { const k = V ? 2.6 : 2.2, s = SPOT['m-stop' + v], w = 236 * k, h = 48 * k; return { k, s, w, h, x: CX - w / 2, y: PIC.y + PIC.h - h - 34 }; };
 S.macro = { // show it once; it does the rest
-  cap: [[.3, 2.6, 'Show it once'], [2.95, 9, 'It does the rest']], note: 'Sample shop. Sequence shortened', light: true,
+  cap: [[.2, 2.6, 'Show it once'], [2.75, 9, 'It does the rest']], note: 'Sample shop. Sequence shortened', light: true,
   ptr: () => [...MST.map((s, i) => [MT[i], () => frame(IMG['macro-1'], PIC, M).at(spot(s, i ? .5 : .3)), 1]), [STOP, () => { const b = mbar(); return [b.x + b.w - 32 * b.k, b.y + b.h / 2]; }, 1], [2.75, null]],
   draw(u, d) {
     stage(true); if (u >= DONE) { page(IMG['macro-8!'], kick(PIC, u - DONE, .16), V ? { x: 490, y: 700, z: 2.1 } : { x: 625, y: 672, z: 2.2 }); return; }
-    const again = u >= 2.65, T0 = again ? RT : MT, n = T0.filter((t) => u >= t).length; page(IMG['macro-' + (n + 1)], kick(PIC, u), M); const f = frame(IMG['macro-1'], PIC, M);
+    const again = u >= 2.65, T0 = again ? RT : MT, n = T0.filter((t) => u >= t + .16).length; page(IMG['macro-' + (n + 1)], kick(PIC, u), M); const f = frame(IMG['macro-1'], PIC, M);
     { const b = mbar(), img = IMG['macro-' + (n + 1)]; // the page's own recording bar sits below this close view; bring it into it
       if (!again) { X.save(); rr(b.x, b.y, b.w, b.h, b.h / 2); X.clip(); X.drawImage(img, (b.s.x - 164) * 2, (b.s.y - 1) * 2, 472, 92, b.x, b.y, b.w, b.h); X.restore(); } }
-    if (again) MST.forEach((s, i) => { const q = SPOT[s + v], p = f.at([q.x, q.y]); ring(p[0], p[1], q.w * f.z, q.h * f.z, seg(u, T0[i] - .12, T0[i] + .2)); });
+    if (again) MST.forEach((s, i) => { const q = SPOT[s + v], p = f.at([q.x, q.y]); ring(p[0], p[1], q.w * f.z, q.h * f.z, seg(u, T0[i] - .16, T0[i] + .16)); });
   },
   ev: () => [{ t: 0, type: 'whip' }, ...RT.map((t, n) => ({ t, type: 'step', n })), { t: DONE, type: 'done' }],
 };
 S.watch = { // a price falls while you do something else
-  cap: [[.9, 9, 'It watches for you']], note: 'Illustration', light: true,
+  cap: [[.3, 9, 'It watches for you']], note: 'Illustration', light: true,
   draw(u, d) {
-    stage(true); const f = eio(seg(u, .55, .8)), o = ei(seg(u, d - .18, d)), y = 470; X.save(); X.translate(CX, y); X.scale((1 - o) * back(seg(u, -.1, .12), 1.2), 1); X.translate(-CX, -y); card(CX - 620, 190, 1240, 560, 44, '#fff'); font(56, 600, 'Georgia'); say(null, 'The Monsoon Atlas', CX - 540, 290, 60, COL.ink, { align: 'left', fam: 'Georgia' }); say(null, 'Paper Lane Books', CX - 540, 362, 36, '#6A707C', { align: 'left', wt: 500, fam: 'Inter' });
+    stage(true); const f = eio(seg(u, 1.45, 1.7)), o = ei(seg(u, d - .18, d)), y = 470; X.save(); X.translate(CX, y); X.scale((1 - o) * back(seg(u, -.1, .12), 1.2), 1); X.translate(-CX, -y); card(CX - 620, 190, 1240, 560, 44, '#fff'); font(56, 600, 'Georgia'); say(null, 'The Monsoon Atlas', CX - 540, 290, 60, COL.ink, { align: 'left', fam: 'Georgia' }); say(null, 'Paper Lane Books', CX - 540, 362, 36, '#6A707C', { align: 'left', wt: 500, fam: 'Inter' });
     X.save(); X.beginPath(); X.rect(CX - 560, 420, 1120, 280); X.clip(); say(null, '₹2,499', CX - 540, 565 - f * 290, 230, COL.ink, { align: 'left' }); say(null, '₹1,899', CX - 540, 565 + (1 - f) * 290, 230, '#23603C', { align: 'left' }); X.restore();
-    X.restore(); const a = back(seg(u, .8, 1), 1.1) * (1 - o); if (a > 0) { const w = 700, h = 150, x = W - 70 - w * a, yy = 60; card(x, yy, w, h, 26, COL.ink, 'rgba(0,0,0,.4)'); X.save(); X.fillStyle = '#C9D3E6'; diamond(x + 78, yy + 75, .3); X.fill(); X.restore(); say(null, 'Changed: The Monsoon Atlas', x + 140, yy + 52, 40, '#fff', { align: 'left' }); say(null, 'Now: ₹1,899', x + 140, yy + 102, 34, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); }
+    X.restore(); const a = back(seg(u, 1.9, 2.1), 1.1) * (1 - o); if (a > 0) { const w = 700, h = 150, x = W - 70 - w * a, yy = 60; card(x, yy, w, h, 26, COL.ink, 'rgba(0,0,0,.4)'); X.save(); X.fillStyle = '#C9D3E6'; diamond(x + 78, yy + 75, .3); X.fill(); X.restore(); say(null, 'Changed: The Monsoon Atlas', x + 140, yy + 52, 40, '#fff', { align: 'left' }); say(null, 'Now: ₹1,899', x + 140, yy + 102, 34, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); }
   },
-  ev: () => [{ t: 0, type: 'whip' }, { t: .6, type: 'drop2' }, { t: .8, type: 'ping' }],
+  ev: () => [{ t: 0, type: 'whip' }, { t: 1.5, type: 'drop2' }, { t: 1.9, type: 'ping' }],
 };
 function phoneBody(x, y, w, h) { card(x, y, w, h, 56, '#101114', 'rgba(20,24,34,.4)'); X.fillStyle = '#F7F8FA'; rr(x + 16, y + 16, w - 32, h - 32, 42); X.fill(); X.fillStyle = '#101114'; rr(x + w / 2 - 50, y + 32, 100, 22, 11); X.fill(); }
 const photo = (x, y, w, r = 16) => { const h = w * 9 / 16; X.save(); X.shadowColor = 'rgba(20,24,34,.35)'; X.shadowBlur = 34; X.shadowOffsetY = 12; X.fillStyle = '#fff'; rr(x, y, w, h, r); X.fill(); X.restore(); X.save(); rr(x, y, w, h, r); X.clip(); const s = SPOT.video; X.drawImage(IMG['video!'], s.x * 2, s.y * 2, s.w * 2, s.h * 2, x, y, w, h); X.restore(); };
 S.phone = { // scan, and photos and links go both ways
-  cap: [[V ? .9 : 1.1, 9, 'No app, no account']], note: 'Illustration', light: true,
+  cap: [[.3, 9, 'No app, no account']], note: 'Illustration', light: true,
   draw(u, d) {
     stage(true); const o = ei(seg(u, d - .25, d)), L = V ? { x: 90, y: 440, w: 900, h: 500 } : { x: 170, y: 90, w: 980, h: 720 }, F = V ? { x: 350, y: 1000, w: 380, h: 500 } : { x: 1310, y: 60, w: 400, h: 770 }, a = .5 * (1 - eo(seg(u, 0, .22))), on = u >= .85;
     X.save(); X.globalAlpha = 1; card(L.x, L.y, L.w, L.h, 30, '#fff'); X.fillStyle = '#EDF0F5'; X.beginPath(); X.roundRect(L.x, L.y, L.w, 60, [30, 30, 0, 0]); X.fill(); X.fillStyle = '#B9BEC9'; for (let i = 0; i < 3; i++) { X.beginPath(); X.arc(L.x + 40 + i * 30, L.y + 30, 9, 0, 7); X.fill(); }
@@ -237,12 +238,12 @@ const CMDS = ['gamblium-cli research open books.example', 'gamblium-cli research
 const askR = () => { const k = V ? 1.72 : 1.95, w = 560 * k, h = 420 * k; return { k, w, h, x: CX - w / 2, y: CY - h / 2 }; };
 function askCard(u, d) {
   const r = askR(), a = back(seg(u, 0, .18), 1.1), f = ei(seg(u, d - .3, d)); X.save(); X.translate(CX, CY); X.scale(lerp(.86, 1, a), lerp(.86, 1, a)); X.translate(-CX, -CY); X.save(); X.shadowColor = 'rgba(190,200,222,.3)'; X.shadowBlur = 90; X.fillStyle = '#EEF0F3'; rr(r.x, r.y, r.w, r.h, 36); X.fill(); X.restore(); X.save(); rr(r.x, r.y, r.w, r.h, 36); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG.ask, r.x, r.y, r.w, r.h); X.restore(); X.restore();
-  const b = SPOT['ask-1h']; if (u > d * .55) { X.fillStyle = '#121316'; const g = f, x = r.x + b.x * r.k, y = r.y + b.y * r.k, q = lerpR({ x, y, w: b.w * r.k, h: b.h * r.k, r: 18 }, { x: -80, y: -80, w: W + 160, h: H + 160, r: 0 }, g); rr(q.x, q.y, q.w, q.h, q.r); X.fill(); if (!f) say(null, '1 hour', x + b.w * r.k / 2, y + b.h * r.k / 2 + 1, 15 * r.k, '#fff', { fam: 'Inter' }); }
+  const b = SPOT['ask-1h']; if (u > 1.2) { X.fillStyle = '#121316'; const g = f, x = r.x + b.x * r.k, y = r.y + b.y * r.k, q = lerpR({ x, y, w: b.w * r.k, h: b.h * r.k, r: 18 }, { x: -80, y: -80, w: W + 160, h: H + 160, r: 0 }, g); rr(q.x, q.y, q.w, q.h, q.r); X.fill(); if (!f) say(null, '1 hour', x + b.w * r.k / 2, y + b.h * r.k / 2 + 1, 15 * r.k, '#fff', { fam: 'Inter' }); }
 }
 const ask1 = (u) => { const r = askR(), b = SPOT['ask-1h']; return [r.x + (b.x + b.w / 2) * r.k, r.y + (b.y + b.h / 2) * r.k]; };
 S.agent = { // an agent drives a browser with no window; the person is asked
-  cap: V ? [[.3, 9, 'It asks first']] : [[.9, 3.95, 'Your AI’s own browser'], [4.4, 9, 'It asks first']], note: V ? '' : 'Dashed: a browser with no window. Illustration',
-  ptr: (d) => (V ? [[d * .55, ask1, 1]] : [[4 + (d - 4) * .55, ask1, 1]]),
+  cap: V ? [[.2, 9, 'It asks first']] : [[.5, 3.95, 'Your AI’s own browser'], [4.15, 9, 'It asks first']], note: (u) => (u < ASKT ? 'Dashed: a browser with no window. Illustration' : ''),
+  ptr: (d) => [[ASKT + 1.2, ask1, 1]],
   draw(u, d) {
     stage(false); if (u >= ASKT) return askCard(u - ASKT, d - ASKT);
     card(160, 70, 1600, 260, 30, '#101114', 'rgba(0,0,0,.6)'); X.strokeStyle = 'rgba(255,255,255,.2)'; X.lineWidth = 1.5; rr(160, 70, 1600, 260, 30); X.stroke();
@@ -251,25 +252,25 @@ S.agent = { // an agent drives a browser with no window; the person is asked
   },
   ev: (d) => [...(V ? [] : [...[...Array(14).keys()].map((n) => ({ t: .1 + n * .065, type: 'key', n })), { t: 1.05, type: 'pop' }, ...[...Array(11).keys()].map((n) => ({ t: 2 + n * .068, type: 'key', n }))]), { t: ASKT, type: 'ping' }, { t: d - .3, type: 'close' }],
 };
-const PT = [[0, 'a01'], [.2, 'a02'], [.38, 'a03'], [.56, 'a04'], [.74, 'a05'], [.92, 'a06'], [1.4, 'a07']];
+const PT = [[0, 'a01'], [.2, 'a02'], [.38, 'a03'], [.56, 'a04'], [.74, 'a05'], [.92, 'a06'], [1.45, 'a07']];
 S.pentest = { // recorded earlier on our own practice server; nothing is tested for this film
-  cap: [[V ? .4 : .8, 9, 'Test your own sites']], note: 'Recorded on our own practice server',
+  cap: [[.3, 9, 'Test your own sites']], note: 'Recorded on our own practice server',
   ptr: () => [[1.35, () => frame(IMG['pt-a06'], PIC, Q0, 1).at([176, 47]), 1], [2, null]],
   draw(u, d) {
-    stage(false); const late = !V && u >= 3.1; let n = PT.filter(([t]) => u >= t).pop()[1]; if (late) n = u < 3.45 ? 'b01' : u < 4.1 ? 'b02' : 'b04';
-    page(IMG['pt-' + n], u < 1.4 ? kick(PIC, u) : PIC, late ? { x: 760, y: 320, z: 2.2 } : u < 1.4 ? Q0 : lerpV(Q0, V ? { x: 235, y: 260, z: 2.05 } : { x: 380, y: 230, z: 2.15 }, eo(seg(u, 1.4, 1.65))), 1, true);
+    stage(false); const n = PT.filter(([t]) => u >= t).pop()[1];
+    page(IMG['pt-' + n], u < 1.45 ? kick(PIC, u) : PIC, u < 1.45 ? Q0 : lerpV(Q0, V ? { x: 235, y: 330, z: 2.15 } : { x: 296, y: 160, z: 2.7 }, eo(seg(u, 1.45, 1.8))), 1, true);
   },
-  ev: () => [{ t: 0, type: 'whip' }, ...PT.slice(1, 6).map(([t], n) => ({ t, type: 'step', n })), { t: 1.4, type: 'pop' }, ...(V ? [] : [{ t: 3.1, type: 'whip' }, { t: 3.45, type: 'pop' }])],
+  ev: () => [{ t: 0, type: 'whip' }, ...PT.slice(1, 6).map(([t], n) => ({ t, type: 'step', n })), { t: 1.45, type: 'pop' }],
 };
 const Q0 = V ? { x: 235, y: 160, z: 2.05 } : { x: 370, y: 140, z: 2.15 };
 const LK = { x: 975, y: 402, z: 1.9 };
-S.look = { // light or dark: our own pages change at once
-  cap: [[1.1, 9, 'Make it yours']],
-  ptr: () => [[.6, () => frame(IMG['welcome-dark'], PIC, LK).at(spot('w-light')), 1], [1.4, () => frame(IMG['welcome-dark'], PIC, LK).at(spot('w-dark')), 1], [2, null]],
-  draw(u, d) { const lit = (u >= .6 && u < 1.4) || u >= 2.7; stage(lit); const nt = u >= 2.1; page(IMG[nt ? (lit ? 'newtab-light' : 'newtab') : lit ? 'welcome-light' : 'welcome-dark'], u < .2 ? kick(PIC, u) : PIC, nt ? lerpV({ x: 720, y: 300, z: 1.5 }, { x: 720, y: 300, z: 1.62 }, seg(u, 2.1, 4)) : LK, 2, !lit); },
-  ev: () => [{ t: 0, type: 'whip' }, { t: 2.1, type: 'open' }, { t: 2.7, type: 'step', n: 3 }],
+S.look = { // one click: our own pages turn light at once
+  cap: [[.3, 9, 'Make it yours']],
+  ptr: () => [[.8, () => frame(IMG['welcome-dark'], PIC, LK).at(spot('w-light')), 1], [1.95, null]],
+  draw(u) { const lit = u >= .9, nt = u >= 1.7; stage(lit); page(IMG[nt ? 'newtab-light' : lit ? 'welcome-light' : 'welcome-dark'], u < .2 ? kick(PIC, u) : nt ? kick(PIC, u - 1.7, .16) : PIC, nt ? { x: 720, y: 200, z: 1.67 } : LK, 2, !lit); },
+  ev: () => [{ t: 0, type: 'whip' }, { t: .9, type: 'done' }, { t: 1.7, type: 'open' }],
 };
-const GRID = [['downloads!', 'Torrents', 520, 640, 1.05], ['tabs!', 'Memory by tab', 700, 480, 1], ['sessions!', 'Sessions', 700, 300, .8], ['commandbar!', 'Search everything', 300, 170, .75], ['t-look!', 'Four themes', 830, 440, .8], ['imagetext!', 'Text from pictures', 480, 330, .5], ['security!', 'Security check-up', 560, 200, .8], ['t-shortcuts!', 'Your own shortcuts', 640, 420, .8], ['t-popup!', 'One menu', 190, 190, 1.1], ['t-history!', 'History', 700, 190, .8], ['awake!', 'Keep a tab awake', 690, 400, 1], ['pdf-signed!', 'PDF tools', 420, 420, .6]];
+const GRID = [['downloads!', 'Torrents', 395, 590, 1.6], ['tabs!', 'Where memory goes', 1218, 420, 1.12], ['sessions!', 'Sessions', 430, 590, 1.35], ['commandbar!', 'Search everything', 160, 85, 1.25], ['t-look!', 'Four themes', 735, 432, 1.02], ['security!', 'Security check-up', 420, 95, 1.05], ['t-shortcuts!', 'Your own shortcuts', 838, 325, 1.8], ['t-popup!', 'One menu', 150, 95, 1.35], ['t-history!', 'History', 400, 215, 1.5], ['awake!', 'Keep a tab awake', 690, 400, 1.6], ['t-popup!', 'Tor windows', 150, 222, 1.6], ['t-look!', 'Colour sets', 735, 750, 1.15]];
 S.grid = {
   draw(u, d) {
     const n = V ? 6 : 12, c = V ? 2 : 4, gw = V ? 470 : 420, gh = V ? 400 : 296, gx = 24, rows = n / c, x0 = CX - (c * gw + (c - 1) * gx) / 2, y0 = (V ? CY : H / 2) - (rows * gh + (rows - 1) * gx) / 2, step = V ? .09 : .1, f0 = d - .5; stage(false);
@@ -291,8 +292,8 @@ S.end = {
 
 /* ---------- the two edits ---------- */
 const EDIT = V
-  ? [['burst', 3.5], ['heat', 2], ['mark', 1], ['frost', 3.5], ['comment', 3], ['numbers', 6], ['video', 3.5], ['pdf', 3.5], ['macro', 6], ['phone', 3.5], ['agent', 3], ['pentest', 3.5], ['grid', 1.5], ['end', 5.5]]
-  : [['burst', 3.5], ['heat', 2], ['mark', 1.5], ['frost', 3.5], ['comment', 3.5], ['numbers', 6.5], ['download', 4.5], ['video', 3.5], ['frame', 3.5], ['pdf', 6.5], ['macro', 6.5], ['watch', 3.5], ['phone', 4], ['agent', 7.5], ['pentest', 5], ['look', 4], ['grid', 3], ['end', 6]];
+  ? [['burst', 3.5], ['heat', 2], ['mark', 1], ['frost', 3.5], ['comment', 3], ['numbers', 6], ['video', 3.5], ['pdf', 3.5], ['macro', 6], ['phone', 3], ['agent', 3], ['pentest', 3.5], ['grid', 1.5], ['end', 6]]
+  : [['burst', 3.5], ['heat', 2], ['mark', 1.5], ['frost', 3.5], ['comment', 3.5], ['numbers', 6.5], ['download', 4.5], ['video', 3.5], ['frame', 3.5], ['pdf', 5.5], ['macro', 6.5], ['watch', 3], ['phone', 3.5], ['agent', 6.5], ['pentest', 3.5], ['look', 3], ['grid', 3], ['end', 6]];
 const CUT = []; { let t = 0; for (const [k, d] of EDIT) { CUT.push({ k, d, t0: t, s: S[k] }); t += d; } }
 const DUR = CUT.reduce((a, c) => a + c.d, 0);
 // One pointer for the whole film: it always leaves from where it last was and takes 8 frames to arrive.
@@ -301,10 +302,10 @@ function pointer(t, c) {
   let k = -1; while (k + 1 < KEYS.length && KEYS[k + 1].t - .27 <= t) k++; if (k < 0) return; const key = KEYS[k]; if (!key.p || key.c !== c || (c.s.late && t - c.t0 < c.d * c.s.late)) return;
   const at = (q) => q.p(clamp(t - q.c.t0, 0, q.c.d)), to = at(key); let from = to; for (let j = k - 1; j >= 0; j--) if (KEYS[j].p) { from = KEYS[j].c === c ? at(KEYS[j]) : KEYS[j].p(KEYS[j].c.d); break; }
   const e = eio(seg(t, key.t - .27, key.t)), last = KEYS.slice(0, k + 1).filter((q) => q.click && q.t <= t).pop();
-  cursor(lerp(from[0], to[0], e), lerp(from[1], to[1], e), last ? seg(t, last.t, last.t + .35) : 0);
+  cursor(lerp(from[0], to[0], e), lerp(from[1], to[1], e), last ? seg(t, last.t, last.t + .2) % 1 : 0);
 }
 function render(t) {
-  const c = CUT.find((q) => t < q.t0 + q.d) || CUT[CUT.length - 1], u = t - c.t0; c.s.draw(u, c.d); if (c.s.note) note(c.s.note, c.s.light);
+  const c = CUT.find((q) => t < q.t0 + q.d) || CUT[CUT.length - 1], u = t - c.t0; c.s.draw(u, c.d); { const n = typeof c.s.note === 'function' ? c.s.note(u) : c.s.note; if (n) note(n, c.s.light); }
   for (const [n, [a, b, s]] of (c.s.cap || []).entries()) caption(u, a, Math.min(b, c.d), s, c.k + n); pointer(t, c);
 }
 window.DUR = DUR;
