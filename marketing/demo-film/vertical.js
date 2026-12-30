@@ -69,10 +69,10 @@ const SHOTS = [
     const fl = 1 - seg(u, 0, .12); if (fl > 0) { X.fillStyle = `rgba(255,255,255,${fl})`; X.fillRect(0, 0, W, H); }
   }],
 ];
-const CUT = []; { let b = 0; for (const [k, n, draw] of SHOTS) { CUT.push({ k, t0: b * BAR, d: n * BAR, draw }); b += n; } }
+const CUT = []; { const at = (q) => Math.round((FIRST - 1 + q) * BAR * 30) / 30 - Math.round((FIRST - 1) * BAR * 30) / 30; let b = 0; for (const [k, n, draw] of SHOTS) { CUT.push({ k, t0: at(b), d: at(b + n) - at(b), draw }); b += n; }   /* each cut on the frame nearest its beat */ }
 const DUR = CUT.reduce((a, c) => a + c.d, 0), START = Object.fromEntries(CUT.map((c) => [c.k, c.t0]));
 window.DUR = DUR;
-window.render = (t) => { t = clamp(t, 0, DUR - 1e-4); texts = []; X.setTransform(1, 0, 0, 1, 0, 0); X.globalAlpha = 1; X.shadowColor = 'transparent'; X.setLineDash([]); const c = CUT.find((q) => t < q.t0 + q.d) || CUT[CUT.length - 1]; c.draw(t - c.t0); };
+window.render = (t) => { t = clamp(t, 0, DUR - 1e-4); texts = []; X.setTransform(1, 0, 0, 1, 0, 0); X.globalAlpha = 1; X.shadowColor = 'transparent'; X.setLineDash([]); const c = CUT.find((q) => t < q.t0 + q.d - 1e-6) || CUT[CUT.length - 1]; c.draw(Math.max(0, t - c.t0)); };
 window.TEXTS = () => texts;
 const T = START.test, Z = START.tension, ROWS = [...Array(Math.ceil(N / COLS)).keys()];
 window.EV = [...CUT.map((c) => ({ t: c.t0, type: 'shot', k: c.k, d: c.d, bar: FIRST + Math.round(c.t0 / BAR) })), { t: .02, type: 'freeze', n: 9 }, ...ROWS.map((n) => ({ t: BEAT * 2 + n * BEAT / 2, type: 'freeze', n })), ...[0, 1, 2, 3].map((n) => ({ t: 2 * BAR + n * BEAT, type: 'sleep', n })),
