@@ -65,7 +65,7 @@ Check permissions, private logs, failed saves and stopped sessions with offline 
 Use Session Manager as the project switcher. Check six named sessions, refresh order and independent saved tab sets.
 
 - [ ] 32 · Named sessions · [sessions.rs](../crates/gamblium/src/sessions.rs) — Create six disposable projects, reopen them and verify isolated preferences. The mock only exercised six displayed rows.
-- [ ] 33 · Fork and clone · [sessions.rs](../crates/gamblium/src/sessions.rs) — Check whether copying a stopped session leaves the original running hidden, as noted in bug-log.md.
+- [x] 33 · Fork and clone · [sessions.rs](../crates/gamblium/src/sessions.rs) — Check whether copying a stopped session leaves the original running hidden, as noted in bug-log.md. _Fixed (31cd570, #83): a stopped session's clone/fork now stops the temporary copy source by its exact PID. Verified live (Codex): stopped clone and fork both leave the source stopped; a live clone keeps its own source PID. Cleanup is bound to the process actually launched (launch.rs/main.rs)._
 - [ ] 34 · Its own proxy · [sessions.rs](../crates/gamblium/src/sessions.rs) — Confirm settings do not carry between two isolated profiles.
 - [ ] 35 · Saved tabs · [sessions.js](../extension/sessions.js) — Confirm saved sets remain distinguishable from named browsers and sensitive form fields are omitted.
 - [ ] 36 · Open a link in another session · [background.js](../extension/background.js) — Verify the chosen project receives a sample link once and rule removal restores normal behavior.
