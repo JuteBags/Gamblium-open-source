@@ -1,9 +1,10 @@
-// First run: one decision per screen. What is asked sits on the left of the
-// card, the choices on the right. Opened once per profile by the background
+// First run in three steps: you (name, light or dark), your things (import, sites), ready. What is
+// asked sits on the left of the card, the choices on the right. Everything else has a default and
+// its place in Settings. Opened once per profile by the background
 // while storage "onboarded" is not true. Every choice is saved the moment it
 // is made, so closing the tab loses nothing; "onboarded" is set when the
 // person finishes or skips.
-import { readPrefs, greeting, timeOptions, isPinned, togglePin, WIDGETS, ENGINES, STARTERS, DEFAULT_LAYOUT } from '../newtab/logic.js';
+import { readPrefs, greeting, timeOptions, isPinned, togglePin, ENGINES, STARTERS, DEFAULT_LAYOUT } from '../newtab/logic.js';
 import { lookOf } from './pages-logic.js';
 import { siteIcon, siteIconEl } from '../site-icons.js';
 import './address.js'; // shown under the clean address
@@ -55,7 +56,6 @@ if (!stored.newtab && known?.global?.look?.newtab) prefs = readPrefs(known.globa
 if (!ownKeys.has('widgets')) prefs.widgets = withDefaultCards(prefs.widgets);
 let theme = 'moon-dark';
 let colours = stored.colours; // {accent, bg} when the person made their own
-let imported = false;
 let bringShown = false;
 
 // Onboarding's choices are the browser's: global memory (helper), read by every session.
@@ -87,7 +87,6 @@ function keepPrefs() {
   local('gamblium.newtab', JSON.stringify(prefs));
   keepGlobalSoon();
 }
-const pressed = (name) => document.querySelector(`input[name="${name}"]:checked`)?.value;
 
 // ---- the look, on this page now and on the browser at its next start
 
@@ -103,6 +102,7 @@ function wear() {
   root.dataset.look = look;
   // Own colours are neither of the two themes, so neither card is marked.
   for (const r of document.querySelectorAll('input[name="look"]')) r.checked = !colours && r.value === theme;
+  $('nightRow').hidden = look !== 'dark';
   return look;
 }
 async function keepLook() {
@@ -111,8 +111,7 @@ async function keepLook() {
   local('gamblium.colours', colours ? JSON.stringify(colours) : null);
   keepGlobal();
   // The preset decides the frame; with own colours the launcher derives it from them.
-  helper({ type: 'brand-set', theme: look === 'light' ? 'moon-light' : 'moon-dark', darkPages: look === 'dark' && pressed('night') === 'yes' });
-  paintDots();
+  helper({ type: 'brand-set', theme: look === 'light' ? 'moon-light' : 'moon-dark', darkPages: look === 'dark' && $('night').checked });
 }
 for (const r of document.querySelectorAll('input[name="look"]')) {
   r.addEventListener('change', () => {
@@ -121,23 +120,7 @@ for (const r of document.querySelectorAll('input[name="look"]')) {
     keepLook();
   });
 }
-$('customise').addEventListener('click', () => {
-  const open = $('own').hidden;
-  $('own').hidden = !open;
-  $('customise').ariaExpanded = String(open);
-});
-for (const [id, key] of [['ownAccent', 'accent'], ['ownBg', 'bg']]) {
-  $(id).addEventListener('input', () => {
-    colours = { ...(colours ?? {}), [key]: $(id).value };
-    wear(); // follow the picker while it is dragged
-  });
-  $(id).addEventListener('change', keepLook);
-}
-$('ownReset').addEventListener('click', () => {
-  colours = null;
-  keepLook();
-});
-for (const r of document.querySelectorAll('input[name="night"]')) r.addEventListener('change', keepLook);
+$('night').addEventListener('change', keepLook);
 
 // ---- name: the top of a new tab, greeting you as you type
 
@@ -147,27 +130,18 @@ function paintHello() {
   $('pDate').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   $('pTime').textContent = new Intl.DateTimeFormat([], timeOptions(prefs.clock)).format(now).replace(/\s?[AP]M$/i, '');
 }
+if (!prefs.search) prefs.search = ENGINES[0].id; // the first one unless another is chosen on the last step
+$('engine').replaceChildren(...ENGINES.map((e) => new Option(e.name, e.id, false, e.id === prefs.search)));
+$('engine').addEventListener('change', () => {
+  prefs.search = $('engine').value;
+  keepPrefs();
+});
 $('name').value = prefs.name;
 $('name').addEventListener('input', () => {
   prefs.name = $('name').value.trim().slice(0, 30);
   keepPrefs();
   paintHello();
 });
-
-// ---- search engine
-
-$('engines').replaceChildren(...ENGINES.map((e, i) => {
-  const box = make('input', { type: 'radio', name: 'engine', value: e.id, checked: prefs.search ? prefs.search === e.id : i === 0 });
-  box.addEventListener('change', () => {
-    prefs.search = e.id;
-    keepPrefs();
-  });
-  const mark = siteIcon(e.url);
-  const badge = make('span', { className: 'mono', ariaHidden: 'true' }, mark ? [siteIconEl(mark, 24)] : []);
-  if (!mark) badge.textContent = e.name[0];
-  return make('label', { className: 'option' }, [box, make('span', { className: 'oname', textContent: e.name }), badge]);
-}));
-$('openSearch').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://settings/search' }));
 
 // ---- sites you use most: they become tiles on the new tab page
 
@@ -183,48 +157,19 @@ $('starters').replaceChildren(...STARTERS.map((site) => {
   return make('li', {}, make('label', {}, [box, badge, site.title, make('span', { className: 'tick', ariaHidden: 'true' })]));
 }));
 
-// ---- the new tab page
-
-const CHOICE = WIDGETS.filter((w) => w.id !== 'clock' && w.id !== 'pins'); // the greeting and quick access are always there to start with
-$('parts').replaceChildren(...CHOICE.map((w) => {
-  const box = make('input', { type: 'checkbox', checked: prefs.widgets[w.id] });
-  box.addEventListener('change', () => {
-    prefs.widgets[w.id] = box.checked;
-    keepPrefs();
-  });
-  return make('li', {}, make('label', { title: w.hint }, [box, w.label]));
-}));
-for (const r of document.querySelectorAll('input[name="clock"]')) {
-  r.checked = r.value === prefs.clock;
-  r.addEventListener('change', () => {
-    prefs.clock = r.value;
-    keepPrefs();
-    paintHello();
-  });
-}
-
 // ---- the screens
 
 const SCREENS = {
-  name: { title: 'What should I call you?', line: 'Only to greet you on new tabs. Your name stays on this computer.' },
-  look: { title: 'Pick your light.', line: 'Try both. The whole page changes as you choose.' },
-  night: { title: 'Should white websites go dark too?', line: 'Some sites only come in white. Gamblium can darken them for you.' },
-  search: { title: 'Pick your search.', line: 'Used by the search box on every new tab.' },
-  sites: { title: 'Choose the sites you use most.', line: 'They become tiles on your new tab, one click away.' },
-  import: { title: 'Bring your things?', line: 'Passwords, addresses and autofill, bookmarks and history can come over from Chrome, Edge or Firefox in one click. Or press Next to start fresh.' },
-  newtab: { title: 'Set up your new tab.', line: 'Pick what you want to see each time. Change it any time from the square at the bottom right of a new tab.' },
+  you: { title: 'What should I call you?', line: 'Your name stays on this computer; new tabs greet you with it. Then choose dark or light.' },
+  things: { title: 'Bring your things?', line: 'Import from your other browser, or skip it. The sites you tick become tiles on your new tab.' },
   done: { title: 'Ready.', line: 'The window\'s frame and tabs take the new look the next time Gamblium starts.', next: 'Open a new tab' },
 };
-/** The screens in order. The question about white websites is only asked for a dark look. */
-const order = () => Object.keys(SCREENS).filter((id) => id !== 'night' || root.dataset.look === 'dark');
-let at = 'name';
+const ORDER = Object.keys(SCREENS);
+let at = 'you';
 
 function paintDots() {
-  const ids = order();
-  // One dot per question; the last screen ("It is yours.") is not a question, so it has no dot and no number.
-  $('dots').replaceChildren(...ids.filter((id) => id !== 'done').map((id) => make('li', { className: id === at || at === 'done' ? 'on' : '' })));
-  const n = ids.indexOf(at);
-  $('count').textContent = at === 'done' ? 'All set' : `${n + 1} of ${ids.length - 1}`;
+  $('dots').replaceChildren(...ORDER.map((id) => make('li', { className: id === at ? 'on' : '' })));
+  $('count').textContent = `${ORDER.indexOf(at) + 1} of ${ORDER.length}`;
 }
 function show(id) {
   at = id;
@@ -233,34 +178,15 @@ function show(id) {
   $('title').textContent = id === 'done' && prefs.name ? `Ready, ${prefs.name}.` : s.title;
   $('line').textContent = s.line;
   $('next').textContent = s.next ?? 'Next';
-  $('back').disabled = order()[0] === id;
+  $('back').disabled = ORDER[0] === id;
   $('said').textContent = '';
-  if (id === 'done') paintSummary();
-  if (id === 'import' && !bringShown) {
+  if (id === 'things' && !bringShown) {
     bringShown = true;
     import('./bring.js').then((m) => m.renderBring($('bringBox')));
-    // The summary at the end says whether the importer was opened.
-    $('bringBox').addEventListener('click', (e) => { if (e.target.closest('.bring-import')) imported = true; });
   }
   paintDots();
-  (id === 'name' ? $('name') : $('title')).focus();
+  (id === 'you' ? $('name') : $('title')).focus();
 }
-/** A row of small chips, each a name with its mark when there is one. */
-const chips = (items) => make('span', { className: 'chips' }, items.map(([text, mark]) => make('span', { className: 'chip' }, [...(mark ? [siteIconEl(mark, 14)] : []), text])));
-function paintSummary() {
-  const look = root.dataset.look;
-  const on = WIDGETS.filter((w) => prefs.widgets[w.id]).map((w) => w.label);
-  const rows = [
-    ['Look', colours ? `Your own colours (${look})` : look === 'light' ? 'Moonlight · light' : 'Moonlight · dark'],
-    ...(look === 'dark' ? [['Websites', pressed('night') === 'yes' ? 'White ones are made dark' : 'Left as they are']] : []),
-    ['Search', ENGINES.find((e) => e.id === prefs.search)?.name ?? 'The browser\'s own'],
-    ['Pinned', prefs.pins.length ? chips(prefs.pins.map((p) => [p.title, siteIcon(p.url)])) : 'Nothing yet'],
-    ['Imported', imported ? 'You opened the importer' : 'Nothing. Settings has it when you want it.'],
-    ['New tab', on.length ? chips(on.map((t) => [t])) : 'Just the search box'],
-  ];
-  $('summary').replaceChildren(...rows.map(([k, v]) => make('li', {}, [make('span', { textContent: k }), typeof v === 'string' ? make('span', { textContent: v }) : v])));
-}
-
 const done = () => chrome.storage.local.set({ onboarded: true });
 async function finish() {
   // Finished with nothing changed still writes global memory: otherwise the onboarding came back
@@ -271,20 +197,19 @@ async function finish() {
 }
 async function forward() {
   if (at === 'done') return finish();
-  if (at === 'search' && !prefs.search) {
-    prefs.search = pressed('engine') ?? '';
-    keepPrefs();
-  }
-  const ids = order();
-  show(ids[ids.indexOf(at) + 1]);
+  show(ORDER[ORDER.indexOf(at) + 1]);
 }
 $('next').addEventListener('click', forward);
 $('back').addEventListener('click', () => {
-  const ids = order();
-  show(ids[Math.max(0, ids.indexOf(at) - 1)]);
+  show(ORDER[Math.max(0, ORDER.indexOf(at) - 1)]);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'name') forward();
+});
+for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click', async () => {
+  await keepGlobal();
+  await done();
+  chrome.tabs.create({ url: chrome.runtime.getURL(b.dataset.open) });
 });
 $('restart').addEventListener('click', async () => {
   await done();
@@ -294,4 +219,4 @@ $('restart').addEventListener('click', async () => {
 
 wear();
 paintHello();
-show('name');
+show('you');
