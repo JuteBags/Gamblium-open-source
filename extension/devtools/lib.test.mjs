@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hostOf, shortUrl, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown } from "./lib.js";
+import { listEmptyText, hostOf, shortUrl, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown } from "./lib.js";
 
 // atob/TextDecoder exist in node 18+ globals.
 
@@ -618,4 +618,11 @@ test("auth: a numeric/short reset token (or the lab flag) is weak; a long random
   assert.ok(resetTokenFinding({ body: "lab-flag{weak-reset}" }).flag);
   assert.equal(resetTokenFinding({ body: '{"reset_token":"Hc9_Kd2Lm4Np7Qr0Ts3Uv6Wx"}' }).dangerous, false);
   assert.equal(resetTokenFinding({ body: '{"ok":true}' }).dangerous, false);
+});
+
+test("the empty list never says Recording when nothing can arrive", () => {
+  assert.match(listEmptyText({ held: false, recording: true, lost: "" }), /^Recording/);
+  assert.match(listEmptyText({ held: false, recording: false, lost: "" }), /^Paused/);
+  assert.equal(listEmptyText({ held: false, recording: true, lost: "the tab was closed" }), "Not recording: the tab was closed.");
+  assert.match(listEmptyText({ held: true, recording: true, lost: "" }), /filter/);
 });

@@ -7,7 +7,7 @@
 // All analysis is in lib.js (tested). Active actions (resend, audit) are gated to the scope file.
 
 import { readJwt, weakSecret } from "../decode.js";
-import { hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding, protoInject, protoPollutionFinding, deserPayloads, deserFinding, CACHE_MARKER, CACHE_UNKEYED_HEADERS, cacheFinding, AUTH_RATE_ATTEMPTS, rateLimitFinding, resetTokenFinding } from "./lib.js";
+import { listEmptyText, hostOf, b64urlDecode, looksLikeJwt, parseJwt, idHints, headerFindings, cookieFindings, toCurl, requestPairs, secretFindings, leakFindings, collectIssues, mergeIssues, rankedIssues, reportMarkdown, applyVars, endpointKey, FUZZ_PAYLOADS, fuzzTargets, fuzzPlan, fuzzFindings, booleanDiff, setParam, SQLI_TIME_PAYLOADS, timingFinding, unionColumnPlan, unionFindings, sqliVerdict, xssMarker, xssProbeValue, xssFinding, domXssSinks, xssVerdict, REDIRECT_CANARY, openRedirectFinding, corsFinding, csrfFinding, PATH_TRAVERSAL_PAYLOADS, pathTraversalFinding, CMD_PAYLOADS, cmdInjectionFinding, SSTI_PAYLOADS, sstiFinding, SSRF_PAYLOADS, ssrfFinding, injectionVerdict, UPLOAD_PAYLOADS, isFileUpload, setUploadName, uploadFinding, isXmlBody, xxePayloads, xxeFinding, NOSQL_OPS, nosqlInject, nosqlFinding, GRAPHQL_INTROSPECTION, isGraphqlRequest, graphqlFinding, protoInject, protoPollutionFinding, deserPayloads, deserFinding, CACHE_MARKER, CACHE_UNKEYED_HEADERS, cacheFinding, AUTH_RATE_ATTEMPTS, rateLimitFinding, resetTokenFinding } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, kids = []) => {
@@ -39,8 +39,10 @@ const scopeLabel = { in: "In scope", out: "Out", "?": "Unknown" };
 
 let adapter = null; // the capture source: { onRequest, onNavigated?, getBody(har,cb), origin() }
 let entries = [];
+let historyVersion = 0; // goes up on Clear: an answer asked for before it is dropped
 let selected = null;
 let recording = true;
+let sourceLost = ""; // why no request can arrive (not attached, the tab closed)
 let nextId = 1;
 let view = "requests";
 let endpointFilter = null; // when set (from the Endpoints view), the list shows only this endpoint
@@ -88,8 +90,9 @@ function harBody(har) {
 // the page has moved on and the debugger has dropped the live body (the headline BOLA check needs
 // the original). Bodies are fetched once here, for the Issues scan, so keeping them costs no fetch.
 const KEEP_BODY_MAX = 1_000_000;
-async function harvest(rec) {
+async function harvest(rec, version) {
   const body = await harBody(rec.har);
+  if (version !== historyVersion) return;
   // The snapshot: the text if it is not huge, else just its length (the diff can still say "changed").
   rec.body = body.length <= KEEP_BODY_MAX ? body : null;
   rec.bodyLen = body.length;
@@ -122,14 +125,16 @@ async function scopeOf(host) {
 
 async function addRequest(har) {
   if (!recording) return;
+  const version = historyVersion;
   const rec = { id: nextId++, har, scope: "?", hints: idHints(requestPairs(har)) };
   entries.push(rec);
   if (entries.length > 3000) entries.shift();
   renderSoon();
   rec.scope = await scopeOf(hostOf(har.request?.url || ""));
+  if (version !== historyVersion) return;
   renderSoon();
   if (selected === rec.id) showScope(rec); // opened before the answer came
-  harvest(rec).catch(() => {});
+  harvest(rec, version).catch(() => {});
   if (view === "endpoints") renderEndpoints();
   else updateEndpointsCount();
 }
@@ -199,6 +204,7 @@ function renderList() {
     rows.append(tr);
   }
   $("listEmpty").style.display = shown ? "none" : "block";
+  $("listEmpty").textContent = listEmptyText({ held: entries.some((e) => !e.nav), recording, lost: sourceLost });
   // Opened from the Endpoints view: the list says so, and one click shows everything again.
   const only = $("onlyEndpoint");
   if (only) {
@@ -277,7 +283,7 @@ function resendHeaders(req) {
   return (req.headers || []).filter((h) => !String(h.name).startsWith(":") && !/^(host|content-length|connection)$/i.test(h.name)).map((h) => ({ name: h.name, value: h.value }));
 }
 function authBanner(host) {
-  return el("div", { className: "oos-banner", style: "margin:0 0 10px" }, el("span", { textContent: `Authorised targets only — ${host} is in your test scope.` }));
+  return el("div", { className: "scope-ok" }, el("span", { textContent: `Authorised targets only — ${host} is in your test scope.` }));
 }
 function backBtn(rec) {
   const b = el("button", { textContent: "Back" });
@@ -313,7 +319,7 @@ function openRace(rec) {
     result.replaceChildren(el("div", { className: "muted", textContent: `Firing ${n} together…` }));
     const r = await send({ type: "pentest-burst", request: { url: req.url, method: req.method, headers: resendHeaders(req), body: (req.postData && req.postData.text) || "", count: n } });
     fire.disabled = false;
-    if (!r || r.ok === false) { result.replaceChildren(el("div", { className: "finding cookie", textContent: (r && r.error) || "the burst failed" })); return; }
+    if (!r || r.ok === false) { result.replaceChildren(el("div", { className: "sendfail", textContent: (r && r.error) || "the burst failed" })); return; }
     renderBurst(result, r);
   });
 }
@@ -340,7 +346,7 @@ function renderBurst(box, r) {
 }
 
 function fuzzRow(step, info) {
-  const cls = info.sqlError ? "finding" : info.error ? "muted" : "";
+  const cls = info.sqlError ? "finding bad" : info.error ? "muted" : "";
   const tell = info.error ? info.error : `${info.status}${info.sqlError ? "  · SQL error" : info.bigLen ? `  · ${info.lenDelta > 0 ? "+" : ""}${info.lenDelta} bytes` : ""}`;
   return el("div", { className: "fuzz-row " + cls }, [el("code", { textContent: step.payload }), el("span", { className: "muted", textContent: `  ${step.kind}  ` }), el("span", { textContent: tell })]);
 }
@@ -387,7 +393,7 @@ function openFuzz(rec) {
     rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Baseline…" }));
     const delay = 1000 / Math.max(1, Math.min(10, Number(rate.value) || 1));
     const baseRes = await send({ type: "pentest-resend", request: base });
-    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; run.disabled = false; return; }
+    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "sendfail", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; run.disabled = false; return; }
     out.replaceChildren(el("div", { className: "muted", textContent: `Baseline ${baseRes.status}, ${fmtSize((baseRes.body || "").length)}. Running…` }));
     const baseline = { status: baseRes.status, bodyLen: (baseRes.body || "").length };
     const plan = fuzzPlan(base, loc);
@@ -405,7 +411,7 @@ function openFuzz(rec) {
     }
     const bd = booleanDiff(byKind["bool-true"], byKind["bool-false"]);
     const verdicts = [];
-    if (strongHit) verdicts.push(el("div", { className: "finding", textContent: `SQL error leaked on ${JSON.stringify(strongHit.payload)} — ${loc.label} reaches a query unescaped. This parameter is injectable.` }));
+    if (strongHit) verdicts.push(el("div", { className: "finding bad", textContent: `SQL error leaked on ${JSON.stringify(strongHit.payload)} — ${loc.label} reaches a query unescaped. This parameter is injectable.` }));
     if (bd && bd.differ) verdicts.push(el("div", { className: "finding", textContent: `Boolean tell: ' OR '1'='1 returned ${bd.trueLen} bytes, ' AND '1'='2 returned ${bd.falseLen} — the parameter changes the query's logic.` }));
     if (!verdicts.length) verdicts.push(el("div", { className: "muted", textContent: "No SQL error or boolean difference this run — not conclusive. Try another parameter or a manual Edit & resend." }));
     out.replaceChildren(...verdicts);
@@ -432,7 +438,7 @@ function openFuzz(rec) {
     rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Baseline…" }));
     const delay = 1000 / Math.max(1, Math.min(10, Number(rate.value) || 1));
     const baseRes = await send({ type: "pentest-resend", request: base });
-    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; deepen.disabled = false; run.disabled = false; return; }
+    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "sendfail", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; deepen.disabled = false; run.disabled = false; return; }
     const baseline = { status: baseRes.status, ms: Number(baseRes.ms) || 0 };
     out.replaceChildren(el("div", { className: "muted", textContent: `Baseline ${baseRes.status}, ${baseline.ms} ms. Timing…` }));
 
@@ -468,9 +474,9 @@ function openFuzz(rec) {
 
     const verdict = sqliVerdict({ error: lastQuick.error, boolean: lastQuick.boolean, timing, union });
     const lines = [];
-    if (timing) lines.push(el("div", { className: "finding", textContent: `Time-based SQLi (${timeDb}): a sleep payload delayed the response by ${timing.delta} ms (baseline ${timing.baseMs} ms → ${timing.ms} ms), confirmed twice.` }));
-    if (union.found) lines.push(el("div", { className: "finding", textContent: `UNION-based SQLi: the query balances at ${union.columns} columns — a UNION injection point.` }));
-    lines.push(el("div", { className: verdict.injectable ? "finding" : "muted", textContent: verdict.injectable ? `Verdict — ${verdict.label}` : "No time-based delay and no UNION column count this run. Not conclusive; run the quick fuzz too, or try another parameter." }));
+    if (timing) lines.push(el("div", { className: "finding bad", textContent: `Time-based SQLi (${timeDb}): a sleep payload delayed the response by ${timing.delta} ms (baseline ${timing.baseMs} ms → ${timing.ms} ms), confirmed twice.` }));
+    if (union.found) lines.push(el("div", { className: "finding bad", textContent: `UNION-based SQLi: the query balances at ${union.columns} columns — a UNION injection point.` }));
+    lines.push(el("div", { className: verdict.injectable ? (timing || union.found ? "finding bad" : "finding") : "muted", textContent: verdict.injectable ? `Verdict — ${verdict.label}` : "No time-based delay and no UNION column count this run. Not conclusive; run the quick fuzz too, or try another parameter." }));
     out.replaceChildren(...lines);
     send({ type: "pentest-log", entry: { action: "fuzz-deep", host, count: uRows.length + SQLI_TIME_PAYLOADS.length } });
     running = false; deepen.disabled = false; run.disabled = false;
@@ -514,7 +520,7 @@ function openXss(rec) {
     running = true; probeBtn.disabled = true;
     rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Baseline…" }));
     const baseRes = await send({ type: "pentest-resend", request: base });
-    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; probeBtn.disabled = false; return; }
+    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "sendfail", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; probeBtn.disabled = false; return; }
     const dom = domXssSinks(baseRes.body || "");
     let reflected = null;
     if (pick) {
@@ -525,17 +531,17 @@ function openXss(rec) {
       if (res && res.ok !== false) {
         reflected = xssFinding(res.body || "", marker);
         const tell = reflected.dangerous ? "  · broke out" : reflected.reflected ? "  · reflected, encoded" : "  · not reflected";
-        rows.append(el("div", { className: "fuzz-row " + (reflected.dangerous ? "finding" : "") }, [el("code", { textContent: probe }), el("span", { className: "muted", textContent: `  xss · ${loc.label}  ` }), el("span", { textContent: `${res.status}${tell}` })]));
+        rows.append(el("div", { className: "fuzz-row " + (reflected.dangerous ? "finding bad" : "") }, [el("code", { textContent: probe }), el("span", { className: "muted", textContent: `  xss · ${loc.label}  ` }), el("span", { textContent: `${res.status}${tell}` })]));
       } else {
         rows.append(el("div", { className: "fuzz-row muted" }, [el("code", { textContent: probe }), el("span", { textContent: `  ${(res && res.error) || "failed"}` })]));
       }
     }
     const verdict = xssVerdict({ reflected, dom });
     const lines = [];
-    if (reflected && reflected.dangerous) lines.push(el("div", { className: "finding", textContent: `Reflected XSS: the probe came back unescaped in a ${reflected.context} context (${reflected.broke.join("+")} survived) — this parameter is injectable.` }));
+    if (reflected && reflected.dangerous) lines.push(el("div", { className: "finding bad", textContent: `Reflected XSS: the probe came back unescaped in a ${reflected.context} context (${reflected.broke.join("+")} survived) — this parameter is injectable.` }));
     else if (reflected && reflected.reflected) lines.push(el("div", { className: "muted", textContent: "The parameter is reflected, but the dangerous characters came back encoded — not injectable here." }));
     for (const d of dom) lines.push(el("div", { className: "finding", textContent: `DOM-XSS sink: ${d.source} flows to ${d.sink} in a page script — ${d.snippet}` }));
-    lines.push(el("div", { className: verdict.vulnerable ? "finding" : "muted", textContent: verdict.vulnerable ? `Verdict — ${verdict.label}` : "No reflected break-out and no DOM source→sink this run. Not conclusive; try another parameter, or check stored XSS by hand." }));
+    lines.push(el("div", { className: verdict.vulnerable ? (reflected && reflected.dangerous ? "finding bad" : "finding") : "muted", textContent: verdict.vulnerable ? `Verdict — ${verdict.label}` : "No reflected break-out and no DOM source→sink this run. Not conclusive; try another parameter, or check stored XSS by hand." }));
     out.replaceChildren(...lines);
     send({ type: "pentest-log", entry: { action: "xss", host, count: pick ? 1 : 0 } });
     running = false; probeBtn.disabled = false;
@@ -571,15 +577,15 @@ function openXss(rec) {
       const marker = xssMarker();
       const probe = xssProbeValue(marker);
       const submit = await send({ type: "pentest-resend", request: setParam(base, loc, probe) });
-      if (!submit || submit.ok === false) { storedOut.replaceChildren(el("div", { className: "finding cookie", textContent: (submit && submit.error) || "the submit failed" })); running = false; storedBtn.disabled = false; probeBtn.disabled = false; return; }
+      if (!submit || submit.ok === false) { storedOut.replaceChildren(el("div", { className: "sendfail", textContent: (submit && submit.error) || "the submit failed" })); running = false; storedBtn.disabled = false; probeBtn.disabled = false; return; }
       storedOut.replaceChildren(el("div", { className: "muted", textContent: `Submitted (${submit.status}). Re-fetching the view…` }));
       const view = await send({ type: "pentest-resend", request: { url: renderUrl.value || req.url, method: "GET", headers: resendHeaders(req), body: "" } });
-      if (!view || view.ok === false) { storedOut.replaceChildren(el("div", { className: "finding cookie", textContent: (view && view.error) || "the view fetch failed (is the view URL in scope?)" })); running = false; storedBtn.disabled = false; probeBtn.disabled = false; return; }
+      if (!view || view.ok === false) { storedOut.replaceChildren(el("div", { className: "sendfail", textContent: (view && view.error) || "the view fetch failed (is the view URL in scope?)" })); running = false; storedBtn.disabled = false; probeBtn.disabled = false; return; }
       const stored = xssFinding(view.body || "", marker);
       const lines = [];
       if (stored.dangerous) {
-        lines.push(el("div", { className: "finding", textContent: `Stored XSS: the probe is rendered unescaped by the view (${stored.context} context; ${stored.broke.join("+")} survived) — stored input reaches the page as live markup.` }));
-        lines.push(el("div", { className: "finding", textContent: `Verdict — ${xssVerdict({ stored }).label}` }));
+        lines.push(el("div", { className: "finding bad", textContent: `Stored XSS: the probe is rendered unescaped by the view (${stored.context} context; ${stored.broke.join("+")} survived) — stored input reaches the page as live markup.` }));
+        lines.push(el("div", { className: "finding bad", textContent: `Verdict — ${xssVerdict({ stored }).label}` }));
       } else if (stored.reflected) {
         lines.push(el("div", { className: "muted", textContent: "The marker is stored and shown, but encoded on the way out — not stored XSS here." }));
       } else {
@@ -637,9 +643,9 @@ function openChecks(rec) {
     const origin = "https://evil.example";
     const r = { ...base, headers: [...base.headers.filter((h) => h.name.toLowerCase() !== "origin"), { name: "Origin", value: origin }] };
     const res = await send({ type: "pentest-resend", request: r });
-    if (!res || res.ok === false) { corsOut.className = "fuzz-row finding"; corsOut.textContent = (res && res.error) || "failed"; running = false; corsBtn.disabled = false; return; }
+    if (!res || res.ok === false) { corsOut.className = "fuzz-row sendfail"; corsOut.textContent = (res && res.error) || "failed"; running = false; corsBtn.disabled = false; return; }
     const c = corsFinding(res.headers, origin);
-    corsOut.className = "fuzz-row " + (c.dangerous ? "finding" : "muted");
+    corsOut.className = "fuzz-row " + (c.dangerous ? "finding bad" : "muted");
     corsOut.textContent = c.dangerous
       ? `CORS misconfiguration: the server reflected Origin ${origin} in Access-Control-Allow-Origin AND set Allow-Credentials: true — any site could read this origin's authenticated responses.`
       : c.wildcard ? "CORS: Access-Control-Allow-Origin: * — credentials can't be read this way; informational."
@@ -668,7 +674,7 @@ function openChecks(rec) {
       }
       await wait(300);
     }
-    redirOut.className = "fuzz-row " + (hit ? "finding" : "muted");
+    redirOut.className = "fuzz-row " + (hit ? "finding bad" : "muted");
     redirOut.textContent = hit
       ? `Open redirect: parameter ${hit.loc.label} controls the redirect target — Location: ${hit.f.location} points off-site. Phishing / token-leak risk.`
       : "No parameter sent the redirect off-site this run.";
@@ -714,7 +720,7 @@ function openInject(rec) {
     running = true; run.disabled = true;
     rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Running…" }));
     const delay = 1000 / Math.max(1, Math.min(10, Number(rate.value) || 2));
-    const row = (payload, cat, status, hit) => rows.append(el("div", { className: "fuzz-row " + (hit ? "finding" : "") }, [el("code", { textContent: payload }), el("span", { className: "muted", textContent: `  ${cat}  ` }), el("span", { textContent: `${status}${hit ? "  · HIT" : ""}` })]));
+    const row = (payload, cat, status, hit) => rows.append(el("div", { className: "fuzz-row " + (hit ? "finding bad" : "") }, [el("code", { textContent: payload }), el("span", { className: "muted", textContent: `  ${cat}  ` }), el("span", { textContent: `${status}${hit ? "  · HIT" : ""}` })]));
     const runSet = async (cat, payloads, detect) => {
       for (const p of payloads) {
         const value = typeof p === "string" ? p : p.v;
@@ -733,11 +739,11 @@ function openInject(rec) {
     const ssrf = await runSet("ssrf", SSRF_PAYLOADS, (res) => ssrfFinding(res.body || ""));
     const verdict = injectionVerdict({ path, cmd, ssti, ssrf });
     const lines = [];
-    if (path) lines.push(el("div", { className: "finding", textContent: `Path traversal: ${loc.label} reaches the filesystem — ${path.evidence}.` }));
-    if (cmd) lines.push(el("div", { className: "finding", textContent: `Command injection: ${loc.label} reaches a shell — ${cmd.evidence}.` }));
-    if (ssti) lines.push(el("div", { className: "finding", textContent: `SSTI: ${loc.label} is evaluated by the template engine (1234×5678 came back as 7006652).` }));
-    if (ssrf) lines.push(el("div", { className: "finding", textContent: `SSRF: ${loc.label} made the server fetch an internal address — ${ssrf.evidence}.` }));
-    lines.push(el("div", { className: verdict.vulnerable ? "finding" : "muted", textContent: verdict.vulnerable ? `Verdict — ${verdict.label}` : "No path/command/SSTI/SSRF tell on this parameter this run. Try another parameter." }));
+    if (path) lines.push(el("div", { className: "finding bad", textContent: `Path traversal: ${loc.label} reaches the filesystem — ${path.evidence}.` }));
+    if (cmd) lines.push(el("div", { className: "finding bad", textContent: `Command injection: ${loc.label} reaches a shell — ${cmd.evidence}.` }));
+    if (ssti) lines.push(el("div", { className: "finding bad", textContent: `SSTI: ${loc.label} is evaluated by the template engine (1234×5678 came back as 7006652).` }));
+    if (ssrf) lines.push(el("div", { className: "finding bad", textContent: `SSRF: ${loc.label} made the server fetch an internal address — ${ssrf.evidence}.` }));
+    lines.push(el("div", { className: verdict.vulnerable ? "finding bad" : "muted", textContent: verdict.vulnerable ? `Verdict — ${verdict.label}` : "No path/command/SSTI/SSRF tell on this parameter this run. Try another parameter." }));
     out.replaceChildren(...lines);
     send({ type: "pentest-log", entry: { action: "inject", host, count: PATH_TRAVERSAL_PAYLOADS.length + CMD_PAYLOADS.length + SSTI_PAYLOADS.length + SSRF_PAYLOADS.length } });
     running = false; run.disabled = false;
@@ -780,14 +786,14 @@ function openUpload(rec) {
       const res = await send({ type: "pentest-resend", request: { ...base, body: setUploadName(base.body, p.name, p.type) } });
       if (!res || res.ok === false) { rows.append(el("div", { className: "fuzz-row muted" }, [el("code", { textContent: p.name }), el("span", { textContent: `  ${(res && res.error) || "failed"}` })])); await wait(400); continue; }
       const f = uploadFinding(res);
-      const tell = f.strong ? "  · ACCEPTED (confirmed)" : f.accepted ? "  · possibly accepted" : "  · rejected";
-      rows.append(el("div", { className: "fuzz-row " + (f.dangerous ? "finding" : "") }, [el("code", { textContent: p.name }), el("span", { className: "muted", textContent: `  ${p.note} · ${res.status}` }), el("span", { textContent: tell })]));
+      const tell = f.strong ? "  · accepted by the server" : f.accepted ? "  · possibly accepted" : "  · rejected";
+      rows.append(el("div", { className: "fuzz-row " + (f.strong ? "finding bad" : f.accepted ? "finding" : "muted") }, [el("code", { textContent: p.name }), el("span", { className: "muted", textContent: `  ${p.note} · ${res.status}` }), el("span", { textContent: tell })]));
       if (f.dangerous) accepted.push({ p, f });
       await wait(400);
     }
     const strong = accepted.filter((a) => a.f.strong);
     const lines = [];
-    if (strong.length) lines.push(el("div", { className: "finding", textContent: `Dangerous file upload: the app accepted ${strong.map((a) => a.p.name).join(", ")} — an executable/active type got through the filter.` }));
+    if (strong.length) lines.push(el("div", { className: "finding bad", textContent: `Dangerous file upload: the app accepted ${strong.map((a) => a.p.name).join(", ")} — an executable or active type got through the filter. The server said it took the file; nothing was fetched back or run.` }));
     else if (accepted.length) lines.push(el("div", { className: "finding", textContent: `Possible dangerous upload: ${accepted.map((a) => a.p.name).join(", ")} returned success with no visible rejection — verify the stored file is reachable and served as its type.` }));
     else lines.push(el("div", { className: "muted", textContent: "Every dangerous type was rejected this run — the upload filter looks sound." }));
     out.replaceChildren(...lines);
@@ -895,7 +901,7 @@ function openNosql(rec) {
     running = true; run.disabled = true;
     rows.replaceChildren(); out.replaceChildren(el("div", { className: "muted", textContent: "Baseline…" }));
     const baseRes = await send({ type: "pentest-resend", request: nosqlPlain(base, loc, "gxNoSuchValue987") });
-    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; run.disabled = false; return; }
+    if (!baseRes || baseRes.ok === false) { out.replaceChildren(el("div", { className: "sendfail", textContent: (baseRes && baseRes.error) || "the baseline request failed" })); running = false; run.disabled = false; return; }
     const baseline = { status: baseRes.status, body: baseRes.body || "" };
     out.replaceChildren(el("div", { className: "muted", textContent: `Baseline ${baseline.status} with a junk value. Injecting operators…` }));
     let hit = null;
@@ -945,7 +951,7 @@ function openGraphql(rec) {
     out.replaceChildren(el("div", { className: "muted", textContent: "Sending…" }));
     const headers = base.headers.filter((h) => h.name.toLowerCase() !== "content-type").concat([{ name: "Content-Type", value: "application/json" }]);
     const res = await send({ type: "pentest-resend", request: { url: base.url, method: "POST", headers, body: GRAPHQL_INTROSPECTION } });
-    if (!res || res.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (res && res.error) || "the request failed" })); running = false; run.disabled = false; return; }
+    if (!res || res.ok === false) { out.replaceChildren(el("div", { className: "sendfail", textContent: (res && res.error) || "the request failed" })); running = false; run.disabled = false; return; }
     const f = graphqlFinding(res);
     out.replaceChildren(el("div", { className: f.dangerous ? "finding" : "muted", textContent: f.dangerous ? `GraphQL introspection is ENABLED (${res.status}) — the server returned its full schema (types, queries, mutations) to an unauthenticated query. Disable introspection in production.` : `No schema returned (${res.status}). Introspection looks disabled, or this is not a GraphQL endpoint.` }));
     send({ type: "pentest-log", entry: { action: "graphql", host, count: 1 } });
@@ -984,7 +990,7 @@ function openProto(rec) {
     out.replaceChildren(el("div", { className: "muted", textContent: "Sending…" }));
     const headers = base.headers.filter((h) => h.name.toLowerCase() !== "content-type").concat([{ name: "Content-Type", value: "application/json" }]);
     const res = await send({ type: "pentest-resend", request: { url: base.url, method: base.method === "GET" ? "POST" : base.method, headers, body: protoInject(base.body) } });
-    if (!res || res.ok === false) { out.replaceChildren(el("div", { className: "finding cookie", textContent: (res && res.error) || "the request failed" })); running = false; run.disabled = false; return; }
+    if (!res || res.ok === false) { out.replaceChildren(el("div", { className: "sendfail", textContent: (res && res.error) || "the request failed" })); running = false; run.disabled = false; return; }
     const f = protoPollutionFinding(res);
     out.replaceChildren(el("div", { className: f.dangerous ? "finding" : "muted", textContent: f.dangerous ? `Prototype pollution (${res.status}): the server merged an attacker-controlled __proto__ key — this can grant admin, bypass checks, or reach RCE via a gadget. Reject __proto__ / constructor / prototype keys.` : `No pollution tell (${res.status}). The server appears to drop or reject __proto__ keys.` }));
     send({ type: "pentest-log", entry: { action: "proto-pollution", host, count: 1 } });
@@ -1116,7 +1122,7 @@ function openAuth(rec) {
     if (running) return;
     running = true; resetBtn.disabled = true; resetOut.textContent = "Sending…";
     const res = await send({ type: "pentest-resend", request: { url: resetUrl.value || base.url, method: "POST", headers: base.headers, body: base.body } });
-    if (!res || res.ok === false) { resetOut.className = "fuzz-row finding"; resetOut.textContent = (res && res.error) || "the reset request failed"; running = false; resetBtn.disabled = false; return; }
+    if (!res || res.ok === false) { resetOut.className = "fuzz-row sendfail"; resetOut.textContent = (res && res.error) || "the reset request failed"; running = false; resetBtn.disabled = false; return; }
     const f = resetTokenFinding(res);
     resetOut.className = "fuzz-row " + (f.dangerous ? "finding" : "muted");
     resetOut.textContent = f.dangerous ? `Weak reset token${f.token ? ` (${f.token})` : ""}: it is numeric/sequential or too short — an attacker can guess it and take over the account. Use a long, random, single-use token with a short expiry.` : `No weak token seen (${res.status}). ${f.token ? "The token looks long/random." : "No token was returned here."}`;
@@ -1369,7 +1375,7 @@ function openIdentities() {
   save.addEventListener("click", async () => {
     const bad = await saveIdentities();
     if (bad) { help.className = "finding"; help.textContent = `Not saved (${bad}). They work until this window closes.`; return; }
-    $("overlay").hidden = true;
+    closeOverlay();
   });
   const help = el("div", { className: "muted", style: "margin-bottom:10px", textContent: "In Edit & resend, reference these with $1.user, $1.cookie, $2.auth, and so on. “Replay across identities” fires the request as each one and compares access." });
   showOverlay("Identities", [help, rows, el("div", { className: "row", style: "margin-top:10px" }, [add, save])]);
@@ -1440,7 +1446,7 @@ function openResend(rec) {
     if (applied.missing.length) result.replaceChildren(el("div", { className: "finding", textContent: "Unresolved variables (left as-is): " + applied.missing.join(", ") }));
     const r = await send({ type: "pentest-resend", request: { url: applied.url, method: applied.method, headers: applied.headers, body: applied.body } });
     sendBtn.disabled = false;
-    if (!r.ok) { result.replaceChildren(el("div", { className: "finding cookie", textContent: r.error || "failed" })); return; }
+    if (!r.ok) { result.replaceChildren(el("div", { className: "sendfail", textContent: r.error || "failed" })); return; }
     // The body captured when the request was first seen; the live one is gone once the page moved on.
     const orig = rec.body != null ? rec.body : (rec.bodyLen ? null : await harBody(rec.har));
     const origLen = rec.bodyLen ?? (orig ? orig.length : null);
@@ -1628,13 +1634,27 @@ async function exportReport() {
 }
 
 // ---- Site audit -----------------------------------------------------------
+let overlayFrom = null; // where the keyboard was, to go back to
 function showOverlay(title, nodes) {
   $("overlayTitle").textContent = title;
   $("overlayBody").replaceChildren(...[].concat(nodes));
-  $("overlay").hidden = false;
+  const o = $("overlay");
+  if (!o.hidden) return;
+  overlayFrom = document.activeElement;
+  o.hidden = false;
+  for (const x of document.body.children) if (x !== o && x.tagName !== "SCRIPT") x.inert = true;
+  ($("overlayBody").querySelector("input, textarea, select") || $("overlayClose")).focus();
+}
+function closeOverlay() {
+  if ($("overlay").hidden) return;
+  $("overlay").hidden = true;
+  for (const x of document.body.children) x.inert = false;
+  if (overlayFrom?.isConnected) overlayFrom.focus();
+  overlayFrom = null;
 }
 
 async function auditSite(withCve) {
+  const version = historyVersion;
   const origin = await adapter.origin();
   if (!origin || !/^https?:/.test(origin)) { showOverlay("Site audit", el("div", { className: "empty", textContent: "This page has no web address to audit." })); return; }
   const host = hostOf(origin);
@@ -1655,7 +1675,7 @@ async function auditSite(withCve) {
   if (!fr0.service) auditIssues.push({ fingerprint: fp("no-cdn"), level: "host", severity: "low", tier: "finding", confidence: "firm", host, path: "", title: "No CDN/WAF in front", detail: fr0.note || "The resolved IP is likely the origin (little DDoS buffer, IP not masked).", source: "site-audit" });
   for (const f of r.findings || []) auditIssues.push({ fingerprint: fp("hdr:" + f.title), level: "host", severity: f.severity === "high" ? "high" : f.severity === "medium" ? "medium" : f.severity === "low" ? "low" : "info", tier: "finding", confidence: "firm", host, path: "", title: f.title, detail: f.detail || "", source: "site-audit" });
   for (const [prod, list] of Object.entries(r.cves || {})) for (const c of list) auditIssues.push({ fingerprint: fp("cve:" + c.id), level: "host", severity: "high", tier: "finding", confidence: "tentative", host, path: "", title: `${c.id} (${prod})`, detail: c.summary || c.description || "", source: "cve" });
-  mergeIssues(issueStore, auditIssues.map((i) => ({ ...i, reqId: null })));
+  if (version === historyVersion) mergeIssues(issueStore, auditIssues.map((i) => ({ ...i, reqId: null })));
   updateIssuesCount();
   if (view === "issues") renderIssues();
 
@@ -1734,6 +1754,19 @@ async function refreshScopeChip() {
   }
 }
 
+function showRecording() {
+  const on = recording && !sourceLost;
+  $("rec").classList.toggle("rec-on", on);
+  $("rec").disabled = !!sourceLost;
+  $("rec").childNodes[1].textContent = sourceLost ? "Not recording" : on ? "Recording" : "Paused";
+}
+/** The capture source ended or never began: say why instead of "Recording". */
+export function sourceEnded(why) {
+  sourceLost = why;
+  showRecording();
+  renderList();
+}
+
 // ---- wire up (called once by the host page with its capture adapter) -------
 export function initView(a) {
   adapter = a;
@@ -1741,11 +1774,26 @@ export function initView(a) {
   $("filter").addEventListener("input", renderList);
   $("scope").addEventListener("change", renderList);
   $("method").addEventListener("change", renderList);
-  $("clear").addEventListener("click", () => { entries = []; selected = null; for (const k of Object.keys(issueStore)) delete issueStore[k]; updateIssuesCount(); renderIssues(); $("detailBody").style.display = "none"; $("detailEmpty").style.display = "block"; renderList(); });
+  $("clear").addEventListener("click", () => {
+    historyVersion++;
+    entries = [];
+    selected = null;
+    endpointFilter = null;
+    for (const k of Object.keys(issueStore)) delete issueStore[k];
+    updateIssuesCount();
+    renderIssues();
+    renderEndpoints();
+    $("dUrl").onclick = null;
+    for (const id of ["dUrl", "dMethod", "dMeta", "pane-req", "pane-res", "pane-find", "pane-decode"]) $(id).replaceChildren();
+    $("findCount").style.display = "none";
+    $("detailBody").style.display = "none";
+    $("detailEmpty").style.display = "block";
+    renderList();
+  });
   $("rec").addEventListener("click", () => {
     recording = !recording;
-    $("rec").classList.toggle("rec-on", recording);
-    $("rec").childNodes[1].textContent = recording ? "Recording" : "Paused";
+    showRecording();
+    renderList();
   });
   $("copyCurl").addEventListener("click", async () => {
     const rec = entries.find((e) => e.id === selected);
@@ -1778,8 +1826,9 @@ export function initView(a) {
   $("exportReport").addEventListener("click", () => exportReport());
   $("identities")?.addEventListener("click", () => openIdentities());
   $("auditSite").addEventListener("click", () => auditSite(false));
-  $("overlayClose").addEventListener("click", () => ($("overlay").hidden = true));
-  $("overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") $("overlay").hidden = true; });
+  $("overlayClose").addEventListener("click", closeOverlay);
+  $("overlay").addEventListener("click", (e) => { if (e.target.id === "overlay") closeOverlay(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") closeOverlay(); });
 
   a.onRequest(addRequest);
   if (a.onNavigated) a.onNavigated(onNavigated);
