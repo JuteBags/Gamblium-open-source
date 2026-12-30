@@ -39,7 +39,7 @@ dr = STOP - 1; drone = sum(np.sin(2 * np.pi * f * t_(dr)) * a for f, a in [(73.4
 CH = [[50, 57, 62, 66], [47, 54, 62, 66], [43, 55, 59, 66], [45, 57, 61, 64]]; PAT = [0, 2, 3, 1, 2, 3, 0, 2, 1, 3, 2, 0, 3, 2, 1, 2]
 # Chapters: thin for the tabs, fullest for Media, lighter for Files, building through Tools. 1 light, 2 groove, 3 all of it.
 LEVEL = {'frost': 1, 'comment': 1, 'numbers': 1, 'costs': 2, 'dial': 2, 'limit': 2, 'files': 2, 'pdf': 2, 'download': 2, 'screenshot': 2, 'phone': 2, 'tools': 2, 'watch': 2}
-ASK = (AT['agent'][0] + 3, AT['agent'][0] + 4.5)                     # the permission card: almost nothing, until the answer
+ASK = (AT['agent'][0] + 2.75, AT['agent'][0] + 4.25)                     # the permission card: almost nothing, until the answer
 def level(t): return 0 if ASK[0] <= t < ASK[1] else LEVEL.get(shot_at(t), 3)
 def lead(t):                                                          # in the volume shot one layer of the music follows the slider
     a, d = AT['volume']; x = np.clip((t - a - .75) / 1.5, 0, 1); return .55 * (.6 + 1.3 * x) if a <= t < a + d else .55
@@ -52,7 +52,7 @@ for t in np.arange(GO, END - .01, .125):
     if lv > 1 and k % 2 == 0: add(music, S.hit('shaker', None, .55 if k % 4 == 2 else .3), t, .17, .25)
     if lv > 2 and k % 8 == 4: add(music, hp(noise(.12), 1600) * env_exp(.12, .028), t, .16, -.1); add(music, hp(noise(.03), 2400) * env_exp(.03, .006), t + .012, .12, .12)
     if k == 0: [note(music, 'vibraphone', p + 12, t, 1.9, .3, .17, (i - 1.5) * .35) for i, p in enumerate(ch)]
-for i, p in enumerate([62, 66, 69, 74, 81]): note(music, 'vibraphone', p, AT['numbers'][0] + 5, 2, .5, .36, (i - 2) * .3)
+for i, p in enumerate([62, 66, 69, 74, 81]): note(music, 'vibraphone', p, AT['numbers'][0] + 3, 2, .5, .36, (i - 2) * .3)
 for i, p in enumerate([38, 50, 57, 62, 66, 69, 74]): note(music, 'vibraphone' if p > 52 else 'marimba', p, END, 5, .6, .55, (i - 3) * .2)
 note(music, 'jazz_bass', 38, END, 4, .7, .6); note(music, 'glockenspiel', 86, END + .5, 4, .3, .22); note(music, 'glockenspiel', 93, END + 1, 4, .22, .16)
 
@@ -118,5 +118,5 @@ print('mix', F, round(len(mix) / SR, 2), 's,', loud, 'LUFS')
 
 # Subtitles from the same events, for players that show them.
 cues = [{'t0': e['t'], 't1': e['to'], 'text': e['s']} for e in EV if e['type'] == 'cap']; a, d = AT['numbers']
-cues += [{'t0': a + .2, 't1': a + d - .3, 'text': 'RAM in use, the same 45 tabs, 6 in use, after 8 minutes: Brave 4.4 GB, Gamblium 1.8 GB.\n16 GB laptop, memory nearly full. Both as installed, median of 3.'}, {'t0': END + .3, 't1': DUR, 'text': 'Gamblium, a Windows browser built on Brave. Free and open source.'}]
+cues += [{'t0': a + .2, 't1': a + d - .3, 'text': 'RAM in use, the same 45 tabs, 6 in use, after 8 minutes: Brave 4.4 GB, Gamblium 1.8 GB.\n16 GB laptop, memory nearly full. Both as installed, median of 3. 28 of Gamblium\'s tabs were asleep; they reload.'}, {'t0': END + .3, 't1': DUR, 'text': 'Gamblium, a Windows browser built on Brave. Free and open source.'}]
 json.dump(sorted(cues, key=lambda c: c['t0']), open(HERE + f'/out/cues-{F}.json', 'w', encoding='utf-8'), ensure_ascii=False)

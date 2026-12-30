@@ -12,14 +12,14 @@ const FILES = [
   ['a0', `article${v}.png`], ...[1, 2, 3, 4, 5].map((n) => ['a' + n, `article-${n}${v}.png`]), ['light', 'lockup-light.svg'], ['dark', 'lockup-dark.svg'], ['qr', 'qr.png'], ['save', 'tour/save.png'], ['ask', 'tour/ask-login.png'],
   ...T('video', 'video-menu', 'pdf-type-0', 'pdf-type-1', 'pdf-type-2', 'pdf-type-3', 'pdf-type-4', 'pdf-type-5', 'pdf-type-6', 'pdf-edited', 'macro-1', 'macro-2', 'macro-3', 'macro-4', 'macro-5', 'macro-6'), ...TW1('macro-8', 'video'),
   ...['a01', 'a02', 'a03', 'a04', 'a05', 'a06', 'a07'].map((n) => ['pt-' + n, `pentest/${n}.png`]),
-  ...T('pdf-redacted', 'pdf-sign', 'pdf-signed'),
-  ...TW1('downloads', 'commandbar', 'security', 't-look', 't-shortcuts', 't-history', 't-scratch', 't-organize', 't-lock', 'imagetext', 'newtab', 'popout', 'guide', 'guide-pick', 'guide-long', 'inbox-asha', 'inbox-ravi', 'limit-0'), ['tabs!', 'tabs.png'],
-  ...[0, 1, 2, 3].map((n) => ['lim' + n, `tour/limit-1-${n}.png`]), ...[...Array(15).keys()].map((n) => ['temp' + n, `tour/temp-${n}.png`]), ...[100, 120, 140, 160, 180].map((n) => ['vol' + n, `tour/vol-${n}.png`]), ['song0', 'lyrics/1.png'], ['song1', 'lyrics/5.png'],
+  ...T('pdf-sign'),
+  ...TW1('downloads', 'commandbar', 'security', 't-look', 't-shortcuts', 't-scratch', 't-organize', 't-lock', 'guide-pick', 'guide-long', 'inbox-asha', 'inbox-ravi', 'limit-0'), ['tabs!', 'tabs.png'],
+  ...[0, 1, 2, 3].map((n) => ['lim' + n, `tour/limit-1-${n}.png`]), ...[...Array(15).keys()].map((n) => ['xt' + n, `tour/x-temp-${n}.png`]), ...[100, 120, 140, 160, 180].map((n) => ['xv' + n, `tour/x-vol-${n}.png`]), ['pdfA', 'tour/x-pdf-before.png'], ['pdfB', 'tour/x-pdf-saved.png'], ...TW1('x-compress', 'x-schedule', 'x-pdf-signed', 'newtab-light', 'file'), ['song0', 'lyrics/1.png'], ['song1', 'lyrics/5.png'],
 ];
 const SPOT = await (await fetch('shots/tour/spots.json')).json(), spot = (n, fx = .5, fy = .5) => { const s = SPOT[n + v]; return [s.x + s.w * fx, s.y + s.h * fy]; };
 
 /* ---------- where things go: pictures and captions never share space ---------- */
-const PIC = V ? { x: 60, y: 420, w: 960, h: 1080, r: 34 } : { x: 160, y: 128, w: 1600, h: 744, r: 24 }, FULL = { x: 0, y: 0, w: W, h: H, r: 0 };
+const PIC = V ? { x: 60, y: 420, w: 960, h: 1080, r: 34 } : { x: 160, y: 128, w: 1600, h: 744, r: 24 }, FULL = V ? { x: 0, y: 0, w: W, h: H, r: 0 } : { x: 0, y: 120, w: W, h: H - 120, r: 0 };
 const CX = W / 2, CY = PIC.y + PIC.h / 2, CAPY = V ? 300 : 958, CAPX = V ? 88 : 72;
 let texts = [];
 const say = (id, s, x, y, px, col, o = {}) => {
@@ -80,7 +80,7 @@ const WIN0 = V ? { x: 60, y: 430, w: 960, h: 1060, r: 30 } : { x: 310, y: 90, w:
 let PLUS = (() => { const s = WIN0.w / (V ? 960 : 1300), f = V ? 1.25 : 1; return [WIN0.x + 16 * s + 364 * f * s, WIN0.y + 37 * f * s]; })();
 
 S.heat = { // six are used; the rest cost memory all the same
-  cap: [[0, .9, 'You use 6', true]],
+  cap: [[0, 2, 'You use 6']],
   draw(u) {
     const h = ss(seg(u, .3, 1.7)), t = clock0 + u; stage(false, 1 + h * .5);
     wall({ ...home, z: 1 + .05 * ss(seg(u, 0, 2)) }, (i) => { const j = Math.floor(u * 30), n = USED.indexOf(i), w = n >= 0 && u >= n * .05, shake = h * 4; return { s: n >= 0 ? 1 + .12 * Math.sin(Math.PI * seg(u, n * .05, n * .05 + .25)) : 1, clock: t * (1 + h * .3), heat: h, white: w, jx: (hash(i + j * 3) - .5) * shake, jy: (hash(i * 3 + j) - .5) * shake }; });
@@ -114,37 +114,38 @@ S.frost = { // the rest pause; the ones left longest go to sleep
 };
 const BOX = V ? { x: 300, y: 600, z: 1.61 } : { x: 718, y: 500, z: 2 }, END = V ? [252, 583] : [812, 498];
 // The measured test, in one place (docs/features-diff.md). Brave's tab states were not recorded, so the blocks say nothing about them.
-const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs, 6 in use, after 8 minutes', '16 GB laptop, memory nearly full. Both as installed, median of 3'] };
-const BLK = 40, BGAP = 11, GW = 15 * BLK + 14 * BGAP, HALF = (n) => ({ x: n * W / 2, y: 0, w: W / 2, h: 830 });
-const blockY = (u) => lerp(330, 640, eio(seg(u, 2.6, 3.05)));      // the blocks land in the middle, then make room for the figures
+const TEST = { gb: [['Brave', 4.4], ['Gamblium', 1.8]], scale: 5, lines: ['Same 45 tabs, 6 in use, after 8 minutes', '16 GB laptop, memory nearly full. Both as installed, median of 3', '28 of Gamblium\'s tabs were asleep. They reload'] };
+const BLK = 40, BGAP = 11, GW = 15 * BLK + 14 * BGAP, TOP = 120, HALF = (n) => ({ x: n * W / 2, y: TOP, w: W / 2, h: 850 - TOP });
+const blockY = (u) => lerp(400, 672, eio(seg(u, 1.25, 1.65)));      // the blocks land in the middle, then make room for the figures
 const block = (n, i, u = 0) => { const b = HALF(n); return { x: b.x + (b.w - GW) / 2 + (i % 15) * (BLK + BGAP), y: blockY(u) + Math.floor(i / 15) * (BLK + BGAP), w: BLK, h: BLK, r: 9 }; };
 S.comment = { // the paused tab, exactly as it was left: finish the sentence
   cap: [[.25, 9, 'Paused tabs keep your place']], name: 'Tab pausing', note: 'Sleeping tabs reload', light: true,
-  ptr: (d) => [[.55, (u) => frame(IMG.a0, PIC, viewC(u)).at(END), 1], [.85, null]],
+  ptr: (d) => [[.4, (u) => frame(IMG.a0, PIC, viewC(u)).at(END), 1], [.6, null]],
   draw(u, d) {
     stage(true); const a = eio(seg(u, 0, .24)), o = ei(seg(u, d - .22, d)); if (u < .24) wall(home, (i) => (i === CLICK ? null : calm(i, 9)));
-    const n = u < 1 ? 0 : Math.min(5, 1 + Math.floor((u - 1) / .3)); let r = lerpR(tileR(CLICK), PIC, a); if (o) r = lerpR(r, block(1, 0), o); page(IMG['a' + n], r, a < 1 ? { ...BOX, z: 1 } : o ? { ...BOX, z: 1 } : viewC(u));
+    const n = u < .6 ? 0 : Math.min(5, 1 + Math.floor((u - .6) / .3)); let r = lerpR(tileR(CLICK), PIC, a); if (o) r = lerpR(r, block(1, 0), o); page(IMG['a' + n], r, a < 1 ? { ...BOX, z: 1 } : o ? { ...BOX, z: 1 } : viewC(u));
     if (u < .5) for (let k = 0; k < 16; k++) { const q = seg(u, 0, .5), an = k / 16 * 6.283 + hash(k), p = pos(CLICK), l = eo(q) * (260 + 300 * hash(k + 3)); alpha(1 - q, () => { X.save(); X.translate(p.x + TW / 2 + Math.cos(an) * l, p.y + TH / 2 + Math.sin(an) * l + q * q * 160); X.rotate(an + q * 4); X.fillStyle = k % 2 ? '#fff' : '#B4C2D8'; X.beginPath(); X.moveTo(0, -13); X.lineTo(11, 9); X.lineTo(-9, 11); X.fill(); X.restore(); }); }
   },
-  ev: (d) => [{ t: 0, type: 'open' }, ...[...Array(12).keys()].map((n) => ({ t: 1 + n * .125, type: 'key', n })), { t: d - .22, type: 'close' }],
+  ev: (d) => [{ t: 0, type: 'open' }, ...[...Array(12).keys()].map((n) => ({ t: .6 + n * .125, type: 'key', n })), { t: d - .22, type: 'close' }],
 };
 const viewC = (u) => lerpV({ ...BOX, z: V ? 1.6 : 1.12 }, { ...BOX, z: BOX.z * (1 + .05 * seg(u, .5, 4.3)) }, eio(seg(u, .2, .5)));
 const BAR = V ? { x: 90, y: 900, w: 900, h: 60, r: 30 } : { x: 330, y: 570, w: 1260, h: 56, r: 28 };
+const NAP = (i) => { const k = [...Array(N).keys()].filter((j) => !USED.includes(j) && j).sort((p, q) => hash(p + 5) - hash(q + 5)).indexOf(i); return k >= 0 && k < 28 ? 3.2 + k * .09 : 99; };   // 28 of the 45 slept in the median run; which ones is drawn
 S.numbers = { // both sides alike until the bars grow; the bars take their length from the figures
-  name: 'RAM in use', pill: true, light: true,
+  name: 'RAM in use', light: true,
   draw(u, d) {
-    const o = eio(seg(u, d - .3, d)), g = eio(seg(u, 3, 5)); X.fillStyle = COL.fog; X.fillRect(0, 0, W, H);
+    const o = eio(seg(u, d - .3, d)), g = eio(seg(u, 1.7, 3)); X.fillStyle = COL.fog; X.fillRect(0, 0, W, H);
     TEST.gb.forEach(([who, val], ours) => {
-      const b = HALF(ours), cx = b.x + b.w / 2, x0 = b.x + (b.w - GW) / 2; X.save(); X.translate(-o * W / 2, 0); X.fillStyle = ours ? '#fff' : COL.black; X.fillRect(b.x, 0, ours ? W : b.w, 830);
-      const soft = ours ? '#555B66' : '#9DA1AA'; say(null, who, cx, 200, 60, ours ? COL.ink : COL.white, { wt: 600 });
-      if (u > 1.2) { const t = eo(seg(u, 1.2, 2.2)); X.fillStyle = ours ? '#E3E7EE' : '#26292E'; rr(x0, 520, Math.max(44, GW * t), 44, 22); X.fill(); for (let k = 0; k <= TEST.scale; k++) if (u > 1.9 + k * .12) say(null, k + (k === TEST.scale ? ' GB' : ''), x0 + 6 + (GW - 12) * k / TEST.scale, 594, 26, soft, { wt: 500, fam: 'Inter' }); }
-      if (g) { X.fillStyle = ours ? '#3F5A85' : mix(COL.ember, COL.red, .35); rr(x0, 520, Math.max(44, GW * val * g / TEST.scale), 44, 22); X.fill(); const pop = 1 + .07 * Math.sin(Math.PI * seg(u, 4.95, 5.2)); X.save(); X.translate(cx, 372); X.scale(pop, pop); say(null, (val * g).toFixed(1) + ' GB', 0, 0, 220, ours ? COL.ink : mix(COL.ember, COL.red, .35)); X.restore(); texts.push({ id: 'n' + who, text: `${val} GB`, pass: true, x0: cx - 300, x1: cx + 300, y0: 270, y1: 470 }); }
-      for (let i = 0; i < N; i++) { const first = ours && !i, t0 = (i % 15) * .03 + Math.floor(i / 15) * .12, q = first ? 1 : seg(u, t0, t0 + .28); if (q <= 0) continue; const e = block(ours, i, u), n = USED.indexOf(i), on = n >= 0 && u > 1.6 + n * .15, hop = on ? Math.sin(Math.PI * seg(u, 1.6 + n * .15, 1.9 + n * .15)) * 12 : 0; X.fillStyle = on ? (ours ? '#3F5A85' : '#8FA3C4') : ours ? '#C4CAD5' : '#4A4E58'; rr(e.x, e.y - (1 - eo(q)) * 420 - hop, BLK, BLK, 9); X.fill(); }
+      const b = HALF(ours), cx = b.x + b.w / 2, x0 = b.x + (b.w - GW) / 2; X.save(); X.translate(-o * W / 2, 0); X.fillStyle = ours ? '#fff' : COL.black; X.fillRect(b.x, TOP, ours ? W : b.w, 850 - TOP);
+      const soft = ours ? '#555B66' : '#9DA1AA'; say(null, who, cx, 194, 60, ours ? COL.ink : COL.white, { wt: 600 });
+      if (u > .7) { const t = eo(seg(u, .7, 1.4)); X.fillStyle = ours ? '#E3E7EE' : '#26292E'; rr(x0, 540, Math.max(44, GW * t), 44, 22); X.fill(); for (let k = 0; k <= TEST.scale; k++) if (u > 1.62 + k * .04) say(null, k + (k === TEST.scale ? ' GB' : ''), x0 + 6 + (GW - 12) * k / TEST.scale, 618, 26, soft, { wt: 500, fam: 'Inter' }); }
+      if (g) { X.fillStyle = ours ? '#3F5A85' : mix(COL.ember, COL.red, .35); rr(x0, 540, Math.max(44, GW * val * g / TEST.scale), 44, 22); X.fill(); const pop = 1 + .07 * Math.sin(Math.PI * seg(u, 2.95, 3.2)); X.save(); X.translate(cx, 384); X.scale(pop, pop); say(null, (val * g).toFixed(1) + ' GB', 0, 0, 220, ours ? COL.ink : mix(COL.ember, COL.red, .35)); X.restore(); texts.push({ id: 'n' + who, text: `${val} GB`, pass: true, x0: cx - 300, x1: cx + 300, y0: 280, y1: 490 }); }
+      for (let i = 0; i < N; i++) { const first = ours && !i, t0 = (i % 15) * .03 + Math.floor(i / 15) * .12, q = first ? 1 : seg(u, t0, t0 + .28); if (q <= 0) continue; const e = block(ours, i, u), n = USED.indexOf(i), on = n >= 0 && u > .8 + n * .12, hop = on ? Math.sin(Math.PI * seg(u, .8 + n * .12, 1.1 + n * .12)) * 12 : 0; const zz = ours && n < 0 ? ss(seg(u, NAP(i), NAP(i) + .3)) : 0; X.globalAlpha = 1 - .62 * zz; X.fillStyle = on ? (ours ? '#3F5A85' : '#8FA3C4') : ours ? '#C4CAD5' : '#4A4E58'; rr(e.x, e.y - (1 - eo(q)) * 420 - hop, BLK, BLK, 9); X.fill(); X.globalAlpha = 1; if (zz) { X.strokeStyle = `rgba(120,132,152,${zz})`; X.lineWidth = 3; X.setLineDash([7, 6]); rr(e.x + 2, e.y + 2, BLK - 4, BLK - 4, 8); X.stroke(); X.setLineDash([]); } }
       X.restore();
     });
-    if (o < .05) TEST.lines.forEach((s, n) => { const t = n ? 1 : .15; if (u < t) return; const i = eo(seg(u, t, t + .2)), y = 902 + n * 74; X.save(); X.beginPath(); X.rect(0, y - 36, W, 72); X.clip(); say('cond' + n, s, CX, y + (1 - i) * 70, 46, n ? '#555B66' : COL.ink, { wt: n ? 500 : 600, fam: 'Inter' }); X.restore(); });
+    if (o < .05) TEST.lines.forEach((s, n) => { const t = [.15, .7, 1.55][n]; if (u < t) return; const i = eo(seg(u, t, t + .2)), y = 898 + n * 62; X.save(); X.beginPath(); X.rect(0, y - 31, W, 62); X.clip(); say('cond' + n, s, CX, y + (1 - i) * 60, 44, n ? '#555B66' : COL.ink, { wt: n ? 500 : 600, fam: 'Inter' }); X.restore(); });
   },
-  ev: (d) => [{ t: 0, type: 'whip' }, ...USED.map((i, n) => ({ t: 1.6 + n * .15, type: 'use', n })), { t: 5, type: 'digit', n: 1 }, { t: d - .3, type: 'whip' }],
+  ev: (d) => [{ t: 0, type: 'whip' }, ...USED.map((i, n) => ({ t: .8 + n * .12, type: 'use', n })), { t: 3, type: 'digit', n: 1 }, { t: d - .3, type: 'whip' }],
 };
 const DROP = 1.2, BACK = 1.7, LANES = [[0, 1], [.3, 2], [.6, 4], [.9, 8]];
 S.download = { // one file, more connections; the line drops and it carries on from there
@@ -175,28 +176,29 @@ const vv = (u) => lerpV(V0, V1, eio(seg(u, .3, .6)));
 const sheet = () => { const k = V ? 2 : 1.9, w = 460 * k, h = 384 * k, x = CX - w / 2, y = CY - h / 2; return { x, y, w, h, at: (p) => [x + p[0] * k, y + p[1] * k] }; };
 // The sign in the sample video, in page pixels: its words are read off the frame.
 const SIGN = [['Ferry times', 385, 104, 500], ['First boat', 562, 68, 740], ['Every hour', 666, 68, 740], ['Last boat', 770, 68, 740]], WORDS = ['Ferry times', 'First boat 06:40', 'Every hour until 18:40', 'Last boat 19:15'];
+const READ = (i) => 1.1 + i * .25;
 S.frame = {
   name: 'Copy text from video', note: 'Sample page. Words drawn over the real frame', light: true,
   ptr: (d) => [[.25, () => frame(IMG.video, PIC, V1).at(RC), 1], [.75, () => frame(IMG.video, PIC, V1).at(ITEM.text), 1], [1.05, null]],
   draw(u, d) {
     stage(true); const vw = lerpV(V1, { x: 729, y: 360, z: 1.75 }, eio(seg(u, .78, 1.0))), at = page(u >= .25 && u < .78 ? IMG['video-menu'] : IMG.video, PIC, vw), z = vw.z, sc = 1080 / 2560;
-    if (u < .85) return; const cx = 1130, cy = 210, a = back(seg(u, 1.25, 1.42), 1.2);
-    if (a > 0) { X.save(); X.translate(cx + 290, cy + 230); X.scale(a, a); X.translate(-cx - 290, -cy - 230); card(cx, cy, 560, 450, 28, '#fff', 'rgba(0,0,0,.4)'); X.restore(); }
-    SIGN.forEach(([s, y, h, w], i) => { const p = at([180 + 372 * sc, 94 + (y + h * .1) * sc]), bw = w * sc * z, bh = h * 1.25 * sc * z, k = eo(seg(u, .85 + i * .06, .98 + i * .06)); if (u < 2.1) { X.fillStyle = 'rgba(143,163,196,.55)'; rr(p[0], p[1], bw * k, bh, 8); X.fill(); }
-      const f = eio(seg(u, 1.3 + i * .08, 1.62 + i * .08)); if (f > 0) { const tx = lerp(p[0], cx + 44, f), ty = lerp(p[1] + bh / 2, cy + 86 + i * 92 + (i ? 16 : 0), f) - Math.sin(Math.PI * f) * 90; say(null, WORDS[i], tx, ty, i ? 40 : 54, f > .75 ? COL.ink : '#fff', { align: 'left', wt: i ? 500 : 700, fam: i ? 'Inter' : 'InterTight' }); } });
+    if (u < .95) return; const cx = 1130, cy = 210, a = back(seg(u, .95, 1.1), 1.2);
+    if (a > 0) { X.save(); X.translate(cx + 290, cy + 230); X.scale(a, a); X.translate(-cx - 290, -cy - 230); card(cx, cy, 590, 450, 28, '#fff', 'rgba(0,0,0,.4)'); X.restore(); }
+    SIGN.forEach(([s, y, h, w], i) => { const t = READ(i), p = at([180 + 372 * sc, 94 + (y + h * .1) * sc]), bw = w * sc * z, bh = h * 1.25 * sc * z, k = eo(seg(u, t, t + .16)); if (!k) return; X.fillStyle = 'rgba(143,163,196,.55)'; rr(p[0], p[1], bw * k, bh, 8); X.fill();
+      X.save(); X.globalAlpha = eo(seg(u, t + .06, t + .2)); say(null, WORDS[i], cx + 48, cy + 86 + i * 92 + (i ? 16 : 0), i ? 44 : 58, COL.ink, { align: 'left', wt: i ? 500 : 700, fam: i ? 'Inter' : 'InterTight' }); X.restore(); });
   },
-  ev: () => [...[0, 1, 2, 3].map((n) => ({ t: .85 + n * .06, type: 'lane', n })), { t: 1.62, type: 'done' }],
+  ev: () => [...[0, 1, 2, 3].map((n) => ({ t: READ(n), type: 'lane', n })), { t: 2.05, type: 'done' }],
 };
-const P0 = V ? { x: 333, y: 242, z: 2.4 } : { x: 800, y: 345, z: 1.9 }, P1 = { x: 800, y: 690, z: 1.9 }, P2 = { x: 740, y: 590, z: 4.6 };
+const P0 = V ? { x: 333, y: 242, z: 2.4 } : { x: 800, y: 345, z: 1.9 }, P1 = { x: 800, y: 690, z: 1.9 }, P2 = { x: 270, y: 135, z: 3.56 }, near2 = (fx) => { const a = SPOT['x-phone'], b = SPOT['x-phone-end']; return [a.x - 420 + (b.x + b.w - a.x) * fx, a.y - 500 + a.h * .5]; };   // in the close-up's own pixels: it was cut from (420, 500)
 const PR = V ? { ...PIC, y: 560, h: 600 } : PIC;
 S.pdf = { // type over a word, black out a number (it leaves the file: capture-tour.mjs checks the saved copy), sign last
-  cap: [[2.7, 5.25, 'Redacted for good']], name: 'PDF editor', pill: (u) => u >= 2.6 && u < 5.25, light: true,
-  ptr: () => { const near = (fx) => () => frame(IMG['pdf-edited'], FULL, P2).at(spot('pdf-phone', fx)); return [[.5, () => frame(IMG['pdf-type-0'], PR, P0).at(spot('pdf-word')), 1], [.8, null], [3, near(0)], [3.5, near(1.04)], [4, null], [5.75, () => frame(IMG['pdf-sign'], PIC, { x: 720, y: 405, z: 1.7 }).at(spot('pdf-ok')), 1], [6.2, null]]; },
+  cap: [[2.7, 5.25, 'Redacted for good']], name: 'PDF editor', light: true,
+  ptr: () => { const near = (fx) => () => frame(IMG.pdfA, FULL, P2, 4).at(near2(fx)); return [[.5, () => frame(IMG['pdf-type-0'], PR, P0).at(spot('pdf-word')), 1], [.8, null], [3, near(0)], [3.5, near(1.04)], [4, null], [5.75, () => frame(IMG['pdf-sign'], PIC, { x: 720, y: 405, z: 1.7 }).at(spot('pdf-ok')), 1], [6.2, null]]; },
   draw(u) {
     stage(true);
     if (u < 2.6) { const n = Math.floor((u - .75) / .125); page(IMG[u < 1.6 ? 'pdf-type-' + clamp(n, 0, 6) : 'pdf-edited'], kick(PR, u), lerpV(P0, { ...P0, z: P0.z * 1.05 }, seg(u, 0, 2.6))); }
-    else if (u < 5.25) { const f = frame(IMG['pdf-edited'], FULL, P2), q = SPOT['pdf-phone'], done = u >= 3.5; page(IMG[done ? 'pdf-redacted' : 'pdf-edited'], FULL, { ...P2, z: P2.z * (1 + .04 * seg(u, 3.5, 5.25)) }); if (!done && u > 3) { const p0 = f.at([q.x, q.y]), k = eio(seg(u, 3.23, 3.5)); X.fillStyle = '#000'; X.fillRect(p0[0] - 8, p0[1] - 6, (q.w + 5) * f.z * k, (q.h + 2) * f.z); } }
-    else if (u < 5.85) page(IMG['pdf-sign'], kick(PIC, u - 5.25, .14), { x: 720, y: 405, z: 1.7 }); else page(IMG['pdf-signed'], PIC, lerpV({ ...P1, z: 1.5 }, P1, eo(seg(u, 5.85, 6.15))));
+    else if (u < 5.25) { const done = u >= 3.5, vw = { ...P2, z: P2.z * (1 + .05 * seg(u, 2.6, 5.25)) }, f = frame(IMG.pdfA, FULL, vw, 4); page(done ? IMG.pdfB : IMG.pdfA, FULL, vw, 4); if (!done && u > 3) { const p0 = f.at(near2(0)), p1 = f.at(near2(1)), h = SPOT['x-phone'].h * f.z, k = eio(seg(u, 3.23, 3.5)); X.fillStyle = '#000'; X.fillRect(p0[0] - 6, p0[1] - h * .5, (p1[0] - p0[0] + 12) * k, h); } }
+    else if (u < 5.85) page(IMG['pdf-sign'], kick(PIC, u - 5.25, .14), { x: 720, y: 405, z: 1.7 }); else page(IMG['x-pdf-signed!'], PIC, lerpV({ ...P1, z: 1.5 }, P1, eo(seg(u, 5.85, 6.15))));
   },
   ev: () => [...[0, 1, 2, 3, 4, 5].map((n) => ({ t: .875 + n * .125, type: 'key', n })), { t: 2.6, type: 'whip' }, { t: 3.5, type: 'drop' }, { t: 5.25, type: 'pop' }, { t: 5.85, type: 'done' }],
 };
@@ -225,34 +227,32 @@ S.watch = { // a price falls while you do something else
 };
 function phoneBody(x, y, w, h) { card(x, y, w, h, 56, '#101114', 'rgba(20,24,34,.4)'); X.fillStyle = '#F7F8FA'; rr(x + 16, y + 16, w - 32, h - 32, 42); X.fill(); X.fillStyle = '#101114'; rr(x + w / 2 - 50, y + 32, 100, 22, 11); X.fill(); }
 const photo = (x, y, w, r = 16) => { const h = w * 9 / 16; X.save(); X.shadowColor = 'rgba(20,24,34,.35)'; X.shadowBlur = 34; X.shadowOffsetY = 12; X.fillStyle = '#fff'; rr(x, y, w, h, r); X.fill(); X.restore(); X.save(); rr(x, y, w, h, r); X.clip(); const s = SPOT.video; X.drawImage(IMG['video!'], s.x * 2, s.y * 2, s.w * 2, s.h * 2, x, y, w, h); X.restore(); };
-const TALL = 1440 / 2745, tall = (x, y, h) => { const w = h * TALL; card(x, y, w, h, 12, '#fff'); X.save(); rr(x, y, w, h, 12); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG['guide-long!'], x, y, w, h); X.restore(); };
-S.phone = { // scan, and photos and links go both ways
+S.phone = { // scan, and the page's picture crosses to the phone
   cap: [[.3, 9, 'No app, no account']], name: 'Send to phone', note: 'Illustration', light: true,
   draw(u, d) {
     stage(true); const L = { x: 170, y: 140, w: 980, h: 720 }, F = { x: 1310, y: 112, w: 400, h: 760 }, a = .5 * (1 - eo(seg(u, 0, .22))), on = u >= .85;
-    X.save(); X.globalAlpha = 1; card(L.x, L.y, L.w, L.h, 30, '#fff'); X.fillStyle = '#EDF0F5'; X.beginPath(); X.roundRect(L.x, L.y, L.w, 60, [30, 30, 0, 0]); X.fill(); X.fillStyle = '#B9BEC9'; for (let i = 0; i < 3; i++) { X.beginPath(); X.arc(L.x + 40 + i * 30, L.y + 30, 9, 0, 7); X.fill(); }
-    const q = V ? 330 : 440, qx = L.x + L.w / 2 - q / 2, qy = L.y + 60 + (L.h - 60 - q) / 2; if (!on) { X.imageSmoothingEnabled = false; X.drawImage(IMG.qr, qx, qy, q, q); X.imageSmoothingEnabled = true; }
-    X.save(); X.translate(a * 500 * (V ? 0 : 1), a * 600 * (V ? 1 : 0)); phoneBody(F.x, F.y, F.w, F.h); const sy = F.y + (V ? 90 : 130);
+    card(L.x, L.y, L.w, L.h, 30, '#fff'); X.fillStyle = '#EDF0F5'; X.beginPath(); X.roundRect(L.x, L.y, L.w, 60, [30, 30, 0, 0]); X.fill(); X.fillStyle = '#B9BEC9'; for (let i = 0; i < 3; i++) { X.beginPath(); X.arc(L.x + 40 + i * 30, L.y + 30, 9, 0, 7); X.fill(); }
+    const q = 440, qx = L.x + L.w / 2 - q / 2, qy = L.y + 60 + (L.h - 60 - q) / 2; if (!on) { X.imageSmoothingEnabled = false; X.drawImage(IMG.qr, qx, qy, q, q); X.imageSmoothingEnabled = true; }
+    X.save(); X.translate(a * 500, 0); phoneBody(F.x, F.y, F.w, F.h);
     if (!on) { const m = seg(u, .3, .8), z = F.w - 130, bx = F.x + 65, by = F.y + F.h / 2 - z / 2; X.imageSmoothingEnabled = false; X.drawImage(IMG.qr, bx + 30, by + 30, z - 60, z - 60); X.imageSmoothingEnabled = true; X.strokeStyle = COL.deep; X.lineWidth = 8; for (const [px, py, sx, ssy] of [[bx, by, 1, 1], [bx + z, by, -1, 1], [bx, by + z, 1, -1], [bx + z, by + z, -1, -1]]) { X.beginPath(); X.moveTo(px + sx * 44, py); X.lineTo(px, py); X.lineTo(px, py + ssy * 44); X.stroke(); } X.fillStyle = COL.deep; X.fillRect(bx, by + z * m, z, 5); }
-    X.restore();
-    if (on) { // the whole-page picture goes to the phone, a photo comes back
-      const pop = back(seg(u, .85, 1), 1.4), mx = L.x + L.w * .66, my = L.y + 250; X.save(); X.translate(mx, my); X.scale(pop, pop); X.fillStyle = '#3C8A5B'; X.beginPath(); X.arc(0, 0, 56, 0, 7); X.fill(); X.strokeStyle = '#fff'; X.lineWidth = 11; X.lineCap = 'round'; X.lineJoin = 'round'; X.beginPath(); X.moveTo(-23, 0); X.lineTo(-6, 19); X.lineTo(26, -19); X.stroke(); X.restore(); say(null, 'Phone connected', mx, my + 110, 52, COL.ink);
-      const g = eio(seg(u, 1.25, 1.65)), h = lerp(560, 480, g); tall(lerp(L.x + 80, F.x + (F.w - 480 * TALL) / 2, g), lerp(L.y + 110, F.y + 80, g) - Math.sin(Math.PI * g) * 60, h);
-      const k = eio(seg(u, 2, 2.4)); if (u > 1.8) { const w = lerp(260, 480, k); photo(lerp(F.x + 70, mx - 240, k), lerp(F.y + 580, my + 170, k) - Math.sin(Math.PI * k) * 60, w); }
-    }
-    X.restore();
+    X.restore(); if (!on) return;
+    const pop = back(seg(u, .85, 1), 1.4), mx = L.x + L.w * .73, my = L.y + 330; X.save(); X.translate(mx, my); X.scale(pop, pop); X.fillStyle = '#3C8A5B'; X.beginPath(); X.arc(0, 0, 56, 0, 7); X.fill(); X.strokeStyle = '#fff'; X.lineWidth = 11; X.lineCap = 'round'; X.lineJoin = 'round'; X.beginPath(); X.moveTo(-23, 0); X.lineTo(-6, 19); X.lineTo(26, -19); X.stroke(); X.restore(); say(null, 'Phone connected', mx, my + 110, 52, COL.ink);
+    // the same crop of the page on both sides; on the phone it then scrolls under a thumb
+    const g = eio(seg(u, 1.3, 1.85)), S0 = { x: L.x + 50, y: L.y + 90, w: 330, h: 600, r: 16 }, S1 = { x: F.x + 16, y: F.y + 16, w: F.w - 32, h: F.h - 32, r: 42 }, R = lerpR(S0, S1, g), im = IMG['guide-long!'], vw = 1000, vh = vw * R.h / R.w, sy = 74 + 606 * eio(seg(u, 2.2, d - .1));
+    R.y -= Math.sin(Math.PI * g) * 50; card(R.x, R.y, R.w, R.h, R.r, '#fff', g < 1 ? undefined : 'transparent'); X.save(); rr(R.x, R.y, R.w, R.h, R.r); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(im, 220 * 2, sy * 2, vw * 2, vh * 2, R.x, R.y, R.w, R.h); X.restore();
+    if (g === 1) { X.fillStyle = '#101114'; rr(F.x + F.w / 2 - 50, F.y + 32, 100, 22, 11); X.fill(); }
   },
-  ev: () => [{ t: .05, type: 'whip' }, { t: .85, type: 'keep' }, { t: 1.25, type: 'send' }, { t: 1.65, type: 'done' }, { t: 2, type: 'send' }],
+  ev: () => [{ t: .05, type: 'whip' }, { t: .85, type: 'keep' }, { t: 1.4, type: 'send' }, { t: 1.85, type: 'done' }],
 };
-const CMDS = ['gamblium-cli research open books.example', 'gamblium-cli research login'], ASKT = 3;
-const askR = () => { const k = 1.72, w = 560 * k, h = 420 * k; return { k, w, h, x: CX - w / 2, y: CY - h / 2 }; };
+const CMDS = ['gamblium-cli research open books.example', 'gamblium-cli research login'], ASKT = 2.75;
+const ASKY = 28, askR = () => { const k = 2.4, w = 560 * k, h = 303 * k; return { k, w, h, x: CX - w / 2, y: CY - h / 2 }; };   // the question down to the time buttons
 function askCard(u, d) {
-  const r = askR(), a = back(seg(u, 0, .18), 1.1), f = ei(seg(u, d - .3, d)); X.save(); X.translate(CX, CY); X.scale(lerp(.86, 1, a), lerp(.86, 1, a)); X.translate(-CX, -CY); X.save(); X.shadowColor = 'rgba(190,200,222,.3)'; X.shadowBlur = 90; X.fillStyle = '#EEF0F3'; rr(r.x, r.y, r.w, r.h, 36); X.fill(); X.restore(); X.save(); rr(r.x, r.y, r.w, r.h, 36); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG.ask, r.x, r.y, r.w, r.h); X.restore(); X.restore();
-  const b = SPOT['ask-1h']; if (u > 1.5) { X.fillStyle = '#121316'; const g = f, x = r.x + b.x * r.k, y = r.y + b.y * r.k, q = lerpR({ x, y, w: b.w * r.k, h: b.h * r.k, r: 18 }, { x: -80, y: -80, w: W + 160, h: H + 160, r: 0 }, g); rr(q.x, q.y, q.w, q.h, q.r); X.fill(); if (!f) say(null, '1 hour', x + b.w * r.k / 2, y + b.h * r.k / 2 + 1, 15 * r.k, '#fff', { fam: 'Inter' }); }
+  const r = askR(), a = back(seg(u, 0, .18), 1.1), f = 0; X.save(); X.translate(CX, CY); X.scale(lerp(.86, 1, a), lerp(.86, 1, a)); X.translate(-CX, -CY); X.save(); X.shadowColor = 'rgba(190,200,222,.3)'; X.shadowBlur = 90; X.fillStyle = '#EEF0F3'; rr(r.x, r.y, r.w, r.h, 36); X.fill(); X.restore(); X.save(); rr(r.x, r.y, r.w, r.h, 36); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG.ask, 0, ASKY * 2, 1120, 606, r.x, r.y, r.w, r.h); X.restore(); X.restore();
+  const b = SPOT['ask-1h']; if (u > 1.5) { X.fillStyle = '#121316'; const g = f, x = r.x + b.x * r.k, y = r.y + (b.y - ASKY) * r.k, q = lerpR({ x, y, w: b.w * r.k, h: b.h * r.k, r: 18 }, { x: -80, y: -80, w: W + 160, h: H + 160, r: 0 }, g); rr(q.x, q.y, q.w, q.h, q.r); X.fill(); if (!f) say(null, '1 hour', x + b.w * r.k / 2, y + b.h * r.k / 2 + 1, 15 * r.k, '#fff', { fam: 'Inter' }); }
 }
-const ask1 = (u) => { const r = askR(), b = SPOT['ask-1h']; return [r.x + (b.x + b.w / 2) * r.k, r.y + (b.y + b.h / 2) * r.k]; };
+const ask1 = (u) => { const r = askR(), b = SPOT['ask-1h']; return [r.x + (b.x + b.w / 2) * r.k, r.y + (b.y - ASKY + b.h / 2) * r.k]; };
 S.agent = { // an agent drives a browser with no window; the person is asked
-  cap: [[.4, 9, 'Your AI asks first']], name: 'Built for AI agents', note: (u) => (u < ASKT ? 'Dashed: a browser with no window. Illustration' : ''),
+  cap: [[ASKT, 9, 'Your AI asks first']], name: 'Built for AI agents', note: (u) => (u < ASKT ? 'Dashed: a browser with no window. Illustration' : ''),
   ptr: () => [[ASKT + 1.5, ask1, 1]],
   draw(u, d) {
     stage(false); if (u >= ASKT) return askCard(u - ASKT, d - ASKT);
@@ -260,7 +260,7 @@ S.agent = { // an agent drives a browser with no window; the person is asked
     [[.1, .8], [1.6, 2.3]].forEach(([a, b], n) => { if (u < a) return; const s = CMDS[n], c = Math.floor(s.length * seg(u, a, b)); say(null, '>', 210, 204 + n * 92, 46, '#8FA3C4', { align: 'left', fam: 'monospace' }); const w = say(null, s.slice(0, c), 252, 204 + n * 92, 46, '#F2F4F8', { align: 'left', fam: 'monospace', wt: 500 }); if (u < b + .2) { X.fillStyle = '#F2F4F8'; X.fillRect(258 + w, 180 + n * 92, 22, 48); } });
     if (u > .9) { const a = eo(seg(u, .9, 1.1)), r = { x: 420, y: 402, w: 1080, h: 468, r: 26 }; X.save(); X.globalAlpha = .62 * a; rr(r.x, r.y, r.w, r.h, r.r); X.clip(); const f = frame(IMG['macro-1'], r, { x: 530, y: 190, z: 1.45 }); X.drawImage(IMG['macro-1'], f.sx * 2, f.sy * 2, f.vw * 2, f.vh * 2, r.x, r.y, r.w, r.h); X.restore(); X.save(); X.setLineDash([22, 16]); X.lineDashOffset = -u * 60; X.strokeStyle = '#C9D3E6'; X.lineWidth = 4; rr(r.x, r.y, r.w, r.h, r.r); X.stroke(); X.restore(); }
   },
-  ev: (d) => [...(V ? [] : [...[...Array(14).keys()].map((n) => ({ t: .1 + n * .05, type: 'key', n })), { t: .9, type: 'pop' }, ...[...Array(11).keys()].map((n) => ({ t: 1.6 + n * .06, type: 'key', n }))]), { t: ASKT, type: 'ping' }, { t: d - .3, type: 'close' }],
+  ev: (d) => [...(V ? [] : [...[...Array(14).keys()].map((n) => ({ t: .1 + n * .05, type: 'key', n })), { t: .9, type: 'pop' }, ...[...Array(11).keys()].map((n) => ({ t: 1.6 + n * .06, type: 'key', n }))]), { t: ASKT, type: 'ping' }],
 };
 const PT = [[0, 'a01'], [.2, 'a02'], [.38, 'a03'], [.56, 'a04'], [.74, 'a05'], [.92, 'a06'], [1.45, 'a07']];
 S.pentest = { // recorded earlier on our own practice server; nothing is tested for this film
@@ -273,7 +273,7 @@ S.pentest = { // recorded earlier on our own practice server; nothing is tested 
   ev: () => [{ t: 0, type: 'whip' }, ...PT.slice(1, 6).map(([t], n) => ({ t, type: 'step', n })), { t: 1.45, type: 'pop' }],
 };
 const Q0 = V ? { x: 235, y: 160, z: 2.05 } : { x: 370, y: 140, z: 2.15 };
-const GRID = [['downloads!', 'Torrents', 395, 590, 1.6], ['imagetext!', 'Text from a picture', 1200, 160, .75], ['commandbar!', 'Command bar', 160, 85, 1.25], ['security!', 'Security check-up', 420, 95, 1.05], ['t-look!', 'Four themes', 735, 432, 1.02], ['t-organize!', 'PDF merge, reorder', 180, 160, 1], ['t-lock!', 'PDF lock', 720, 335, .75], ['t-shortcuts!', 'Your own shortcuts', 838, 312, 2.3], ['macro-6', 'Watch or replay', 480, 260, .95], ['newtab!', 'New Tab cards', 720, 480, .42], ['t-scratch!', 'Scratchpad', 200, 110, 1], ['t-history!', 'History', 400, 215, 1.5]];
+const GRID = [['downloads!', 'Torrents', 395, 590, 1.6], ['video!', 'Text from a picture', 430, 330, .82], ['commandbar!', 'Command bar', 160, 85, 1.25], ['security!', 'Security check-up', 420, 95, 1.05], ['t-look!', 'Four themes', 735, 432, 1.02], ['t-organize!', 'PDF merge, reorder', 180, 160, 1], ['t-lock!', 'PDF lock', 640, 372, .95], ['t-shortcuts!', 'Your own shortcuts', 838, 312, 2.3], ['x-schedule!', 'Scheduled macros', 412, 446, 1.5], ['newtab-light!', 'New Tab cards', 480, 200, .8], ['t-scratch!', 'Scratchpad', 200, 110, 1], ['x-compress!', 'PDF compress', 66, 640, 2.9]];
 S.grid = {
   draw(u, d) {
     const n = V ? 6 : 12, c = V ? 2 : 4, gw = V ? 470 : 420, gh = V ? 400 : 296, gx = 24, rows = n / c, x0 = CX - (c * gw + (c - 1) * gx) / 2, y0 = (V ? CY : H / 2) - (rows * gh + (rows - 1) * gx) / 2, step = V ? .09 : .1, f0 = d - .5; stage(false);
@@ -286,44 +286,48 @@ S.grid = {
 const CYE = H * .4;
 S.end = {
   draw(u) {
-    stage(false); const a = back(seg(u, -.06, .24), 1.2); alpha(1, () => logo(IMG.dark, CX, CYE, (V ? 820 : 940) * lerp(.7, 1, a)));
+    stage(false); const a = back(seg(u, -.06, .24), 1.2); const cx0 = CX - 940 * .43;
+    for (let i = 0; i < 18; i++) { const t0 = i * .05, q = ei(seg(u, t0, t0 + .7)); if (u < t0 || q >= 1) continue; const an = i / 18 * 6.283 * 5 + .4, l = 1100 * (1 - q), k = .16 + .9 * (1 - q); X.save(); X.globalAlpha = .85 * Math.min(1, (u - t0) * 8); X.translate(cx0 + Math.cos(an) * l, CYE + Math.sin(an) * l * .7); X.scale(k, k); X.fillStyle = '#24272D'; rr(-88, -66, 176, 132, 12); X.fill(); X.fillStyle = '#3A3F48'; X.fillRect(-70, -30, 140, 14); X.fillRect(-70, 0, 100, 14); X.restore(); }
+    alpha(1, () => logo(IMG.dark, CX, CYE, (V ? 820 : 940) * lerp(.7, 1, a)));
     const row = (id, s, y, px, at, col, o) => { if (u < at) return; const i = eo(seg(u, at, at + .16)); X.save(); X.beginPath(); X.rect(0, y - px * .75, W, px * 1.5); X.clip(); X.translate(0, (1 - i) * px * 1.5); say(null, s, CX, y, px, col, o); X.restore(); font(px, o?.wt || 600, o?.fam); const w = X.measureText(s).width; texts.push({ id, text: s, x0: CX - w / 2, x1: CX + w / 2, y0: y - px / 2, y1: y + px / 2 }); };
-    row('end1', 'A Windows browser built on Brave', CYE + 178, 60, .25, COL.white); row('end2', 'Free and open source', CYE + 268, 46, .4, '#9DA1AA', { wt: 500 }); row('end3', 'github.com/JuteBags/Gamblium-open-source', CYE + (V ? 420 : 390), V ? 46 : 44, .55, COL.white, { wt: 500, fam: 'Inter' });
+    row('end1', 'A Windows browser built on Brave', CYE + 178, 60, .3, COL.white); row('end2', 'Free and open source', CYE + 268, 46, .55, '#9DA1AA', { wt: 500 }); row('end3', 'github.com/JuteBags/Gamblium-open-source', CYE + (V ? 420 : 390), V ? 46 : 44, .8, COL.white, { wt: 500, fam: 'Inter' });
   },
   ev: () => [{ t: 0, type: 'end' }],
 };
 
 /* ---------- shots new in version 3 ---------- */
-const ROWS3 = [442, 502.5, 564], TILE3 = [[257, 188], [447, 154], [607, 140]], MAPR = { x: 160, y: 128, w: 1600, h: 190, r: 24 }, ROWR = { x: 160, y: 344, w: 1600, h: 528, r: 24 }, MAPV = { x: 830, y: 213, z: 1.36 }, ROWV = { x: 600, y: 492, z: 2.32 };
-S.costs = { // the list, three rows of it; the row under the pointer lights up its tab
-  cap: [[.2, 9, 'See what each tab costs']], name: 'Tabs and memory', note: 'Sample tabs. Highlight drawn for the film', light: true,
-  ptr: () => [.75, 1.75, 2.75].map((t, i) => [t, () => frame(IMG['tabs!'], ROWR, ROWV).at([760, ROWS3[i] + 6])]),
+const ROWS3 = [442, 502.5, 564], TILE3 = [[257, 188], [447, 154], [607, 140]], MAPR = { x: 160, y: 128, w: 1600, h: 108, r: 24 }, NAMER = { x: 160, y: 262, w: 890, h: 610, r: 24 }, MEMR = { x: 1076, y: 262, w: 684, h: 610, r: 24 }, MAPV = { x: 832, y: 212, z: 1.37 }, NAMEV = { x: 386, y: 503, z: 3.34 }, MEMV = { x: 811, y: 503, z: 3.34 };
+S.costs = { // the list, three rows of it: names on one card, memory on the other; the row under the pointer lights up its tab
+  cap: [[.2, 9, 'See what each tab uses']], name: 'Tabs and memory', note: 'Sample tabs. Highlight drawn for the film', light: true,
+  ptr: () => [.6, 1.6, 2.6].map((t, i) => [t, () => frame(IMG['tabs!'], MEMR, MEMV).at([800, ROWS3[i] + 8])]),
   draw(u) {
-    stage(true); const a = page(IMG['tabs!'], kick(MAPR, u), MAPV), b = page(IMG['tabs!'], kick(ROWR, u, .3), ROWV), n = Math.min(2, Math.floor(u - .75)); if (u < .75) return;
-    const m = lerp(Math.max(0, n - 1), n, eo(seg(u, .75 + n, .95 + n))), at = (v) => { const i = Math.min(1, Math.floor(m)), f = m - i; return lerp(v[i], v[i + 1], f); }, za = frame(IMG['tabs!'], MAPR, MAPV).z, zb = frame(IMG['tabs!'], ROWR, ROWV).z;
+    stage(true); const a = page(IMG['tabs!'], kick(MAPR, u), MAPV), b = page(IMG['tabs!'], kick(NAMER, u, .3), NAMEV), n = Math.min(2, Math.floor(u - .6)); page(IMG['tabs!'], kick(MEMR, u, .36), MEMV); if (u < .6) return;
+    const m = lerp(Math.max(0, n - 1), n, eo(seg(u, .6 + n, .8 + n))), at = (v) => { const i = Math.min(1, Math.floor(m)), f = m - i; return lerp(v[i], v[i + 1], f); }, za = frame(IMG['tabs!'], MAPR, MAPV).z, zb = frame(IMG['tabs!'], NAMER, NAMEV).z;
     const p = a([at(TILE3.map((q) => q[0])), 178]), w = at(TILE3.map((q) => q[1])) * za, y = b([0, at(ROWS3)])[1];
     X.save(); rr(MAPR.x, MAPR.y, MAPR.w, MAPR.h, 24); X.clip(); X.strokeStyle = COL.deep; X.lineWidth = 8; X.fillStyle = 'rgba(63,90,133,.2)'; rr(p[0], p[1], w, 69 * za, 16); X.fill(); X.stroke(); X.restore();
-    X.save(); rr(ROWR.x, ROWR.y, ROWR.w, ROWR.h, 24); X.clip(); X.fillStyle = 'rgba(63,90,133,.13)'; X.fillRect(ROWR.x, y - 29 * zb, ROWR.w, 58 * zb); X.fillStyle = COL.deep; X.fillRect(ROWR.x, y - 29 * zb, 10, 58 * zb); X.restore();
+    for (const r of [NAMER, MEMR]) { X.save(); rr(r.x, r.y, r.w, r.h, 24); X.clip(); X.fillStyle = 'rgba(63,90,133,.13)'; X.fillRect(r.x, y - 30 * zb, r.w, 60 * zb); if (r === NAMER) { X.fillStyle = COL.deep; X.fillRect(r.x, y - 30 * zb, 10, 60 * zb); } X.restore(); }
   },
-  ev: () => [0, 1, 2].map((n) => ({ t: .75 + n, type: 'step', n: 2 - n })),
+  ev: () => [0, 1, 2].map((n) => ({ t: .6 + n, type: 'step', n: 2 - n })),
 };
-const dialK = (u) => 6 * eio(seg(u, .5, 1.25)) + 8 * eio(seg(u, 1.75, 2.5)), DR = { x: 860, y: 240, w: 900, h: 500, r: 24 }, DV = { x: 190, y: 366, z: 2.37 };
+const dialK = (u) => 6 * eio(seg(u, .4, .95)) + 8 * eio(seg(u, 1.3, 2)), DR = { x: 160, y: 128, w: 1600, h: 312, r: 24 }, DZ = 4.65, dialAt = (r, k) => [r.x + r.w / 2 + (SPOT['x-temp'].x + 10 + (SPOT['x-temp'].w - 20) * k / 14 - 190) * DZ, r.y + 266];
+// The panel's own line and slider, cut from it at y = 290. A long line wraps and pushes the slider 22 down: here the slider keeps its place.
+const WRAPS = (k) => k > 0 && k < 13, dialCard = (r, k) => { card(r.x, r.y, r.w, r.h, r.r, '#F5F6F8'); X.save(); rr(r.x, r.y, r.w, r.h, r.r); X.clip(); X.imageSmoothingQuality = 'high'; const im = IMG['xt' + k], x0 = 190 - r.w / DZ / 2, part = (sy, h, y) => X.drawImage(im, x0 * 5, sy * 5, r.w / DZ * 5, h * 5, r.x, y, r.w, h * DZ), w = WRAPS(k); part(13, w ? 46 : 25, r.y + 10); part(w ? 64 : 42, 20, r.y + 266 - 10 * DZ); X.restore(); };
 S.dial = { // one drag, from frozen to never frozen, on the mail tab
   cap: [[.2, 9, 'Always on for mail']], name: 'Per-site control', note: 'Sample mail. Frost drawn for the film', light: true,
-  ptr: () => [[.4, (u) => { const k = dialK(u), q = SPOT['temp-' + Math.round(k)]; return frame(IMG.temp0, DR, DV).at([q.x + 10 + (q.w - 20) * k / 14, q.y + q.h / 2]); }, 1]],
+  ptr: () => [[.3, (u) => { return dialAt(DR, dialK(u)); }, 1]],
   draw(u) {
-    stage(true); const k = dialK(u), L = kick({ x: 160, y: 128, w: 660, h: 744, r: 24 }, u); page(IMG['inbox-asha!'], L, { x: 330, y: 330, z: .96 }); page(IMG['temp' + Math.round(k)], kick(DR, u, .3), DV);
-    const blink = k > .5 && k < 13 && u > 1.25 && u < 1.5 ? .75 : 0, f = (1 - ss(seg(k, 8, 14))) * (1 - blink); if (f <= 0) return;
+    stage(true); const k = dialK(u), L = kick({ x: 160, y: 464, w: 1600, h: 408, r: 24 }, u, .3); page(IMG['inbox-asha!'], L, { x: 380, y: 90, z: 2.105 }); dialCard(kick(DR, u), Math.round(k));
+    const blink = k > .5 && k < 13 && u > .95 && u < 1.2 ? .75 : 0, f = (1 - ss(seg(k, 8, 14))) * (1 - blink); if (f <= 0) return;
     X.save(); rr(L.x, L.y, L.w, L.h, L.r); X.clip(); X.fillStyle = `rgba(176,190,212,${.66 * f})`; X.fillRect(L.x, L.y, L.w, L.h); X.strokeStyle = `rgba(255,255,255,${.95 * f})`; X.lineWidth = 4;
     for (let c = 0; c < 4; c++) for (let n = 0; n < 5; n++) { let px = c % 2 ? L.x + L.w : L.x, py = c > 1 ? L.y + L.h : L.y; const an = Math.atan2(L.y + L.h / 2 - py, L.x + L.w / 2 - px) + (hash(c * 9 + n) - .5) * 1.5, l = 50 + 60 * hash(c * 5 + n); X.beginPath(); X.moveTo(px, py); for (let q = 0; q < 3; q++) { px += Math.cos(an) * l; py += Math.sin(an) * l; X.lineTo(px, py); for (const e of [.9, -.9]) { X.lineTo(px + Math.cos(an + e) * l * .4, py + Math.sin(an + e) * l * .4); X.moveTo(px, py); } } X.stroke(); }
     X.restore();
   },
-  ev: () => [{ t: 1.25, type: 'lane', n: 1 }, { t: 2.5, type: 'keep' }],
+  ev: () => [{ t: .95, type: 'lane', n: 1 }, { t: 2, type: 'keep' }],
 };
 const LV = { x: 1220, y: 460, z: 3.4 }, LSAVE = 2.5;
 S.limit = { // a memory limit on a group of tabs
   name: 'Memory limit per tab group', note: 'Sample tabs', light: true,
-  ptr: () => [[.5, () => frame(IMG['limit-0!'], PIC, LV).at(spot('lim-open')), 1], [LSAVE, () => frame(IMG.lim0, PIC, LV).at(spot('lim-ok')), 1]],
+  ptr: () => [[.5, () => frame(IMG['limit-0!'], PIC, LV).at(spot('lim-open')), 1], [1.15, () => frame(IMG.lim0, PIC, LV).at(spot('lim-ok'))], [LSAVE, () => frame(IMG.lim0, PIC, LV).at(spot('lim-ok')), 1]],
   draw(u) { stage(true); page(u < .6 ? IMG['limit-0!'] : IMG['lim' + clamp(Math.floor((u - .85) / .25), 0, 3)], kick(PIC, u), LV); if (u > LSAVE) { const f = frame(IMG.lim0, PIC, LV), q = SPOT['lim-ok'], p = f.at([q.x, q.y]); ring(p[0], p[1], q.w * f.z, q.h * f.z, seg(u, LSAVE, LSAVE + .4)); } },
   ev: () => [{ t: 0, type: 'whip' }, { t: .6, type: 'pop' }, ...[0, 1, 2].map((n) => ({ t: 1.1 + n * .25, type: 'key', n })), { t: LSAVE, type: 'done' }],
 };
@@ -333,45 +337,45 @@ S.popout = { // the video leaves its page and stays on top while the page change
   draw(u) {
     stage(true); const g = eio(seg(u, .4, .8)), f = frame(IMG.video, PIC, V0), s = SPOT.video, p = f.at([s.x, s.y]), from = { x: p[0], y: p[1], w: s.w * f.z, h: s.h * f.z, r: 14 }, clip = () => { X.save(); rr(PIC.x, PIC.y, PIC.w, PIC.h, PIC.r); X.clip(); };
     page(IMG.video, PIC, V0); if (g) { clip(); X.fillStyle = '#25464F'; rr(from.x, from.y, from.w, from.h, 14); X.fill(); X.restore(); }
-    for (const [t, k] of [[1.5, 'guide!'], [2.5, 'macro-1']]) if (u >= t) { const e = eo(seg(u, t, t + .25)); clip(); page(IMG[k], { ...PIC, y: PIC.y + (1 - e) * PIC.h }, { x: 720, y: 360, z: 1.12 }); X.restore(); }
-    if (!g) return; const r = lerpR(from, { ...PIP, y: PIP.y + 6 * Math.sin(u * 2.4) }, g); card(r.x, r.y, r.w, r.h, r.r, '#17313A', 'rgba(0,0,0,.55)'); X.save(); rr(r.x, r.y, r.w, r.h, r.r); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG['popout!'], r.x, r.y, r.w, r.h); X.restore();
+    for (const [t, k] of [[1, 'file!'], [2.1, 'macro-1']]) if (u >= t) { const e = eo(seg(u, t, t + .25)); clip(); page(IMG[k], { ...PIC, y: PIC.y + (1 - e) * PIC.h }, { x: 720, y: 330, z: 1.12 }); X.restore(); }
+    if (!g) return; const r = lerpR(from, { ...PIP, y: PIP.y + 6 * Math.sin(u * 2.4) }, g); card(r.x, r.y, r.w, r.h, r.r, '#17313A', 'rgba(0,0,0,.55)'); X.save(); rr(r.x, r.y, r.w, r.h, r.r); X.clip(); X.imageSmoothingQuality = 'high'; { const s = SPOT.video; X.drawImage(IMG['video!'], s.x * 2, s.y * 2, s.w * 2, s.h * 2, r.x, r.y, r.w, r.h); } X.restore();
   },
-  ev: () => [{ t: .4, type: 'open' }, { t: .8, type: 'pop' }, { t: 1.5, type: 'whip' }, { t: 2.5, type: 'whip' }],
+  ev: () => [{ t: .4, type: 'open' }, { t: .8, type: 'pop' }, { t: 1, type: 'whip' }, { t: 2.1, type: 'whip' }],
 };
-const volAt = (u) => 100 + 80 * eio(seg(u, .75, 2.25)), VR = { x: 860, y: 370, w: 900, h: 240, r: 24 }, VV = { x: 190, y: 211, z: 2.37 };
+const volAt = (u) => 100 + 80 * eio(seg(u, .75, 2.25)), VR = { x: 160, y: 128, w: 1600, h: 204, r: 24 }, VV = { x: 190, y: 29.5, z: 4.74 };
 S.volume = { // two tabs play; one goes past 100 %, the other stays
   name: 'Volume per tab', note: 'Illustration. The slider is the real one', light: true,
-  ptr: () => [[.6, (u) => { const x = volAt(u); return frame(IMG.vol100, VR, VV).at([72 + (x > 105 ? 157 : 204) * x / 300, 200]); }, 1]],
+  ptr: () => [[.6, (u) => { const x = volAt(u); return frame(IMG.xv100, VR, VV, 5).at([72 + (x > 105 ? 157 : 204) * x / 300, 30]); }, 1]],
   draw(u) {
     stage(true); const vol = volAt(u);
     [['Lecture 4', vol], ['Night radio', 100]].forEach(([s, v0], n) => {
-      const r = kick({ x: 160, y: 160 + n * 350, w: 640, h: 320, r: 24 }, u, .2 + n * .1); card(r.x, r.y, r.w, r.h, 24, '#fff');
-      if (n) { X.fillStyle = '#4B3A6B'; rr(r.x + 36, r.y + 36, 160, 90, 12); X.fill(); X.strokeStyle = '#fff'; X.lineWidth = 7; for (const q of [14, 28]) { X.beginPath(); X.arc(r.x + 116, r.y + 81, q, 0, 7); X.stroke(); } } else photo(r.x + 36, r.y + 36, 160, 12);
-      say(null, s, r.x + 224, r.y + 66, 42, COL.ink, { align: 'left' }); say(null, Math.round(v0 / 20) * 20 + '%', r.x + 224, r.y + 114, 34, '#555B66', { align: 'left', wt: 500, fam: 'Inter' });
-      for (let i = 0; i < 24; i++) { const h = 122 * (v0 / 180) * (.35 + .65 * Math.abs(Math.sin(u * (6 + 3 * hash(i + n * 40)) + i * 1.3))); X.fillStyle = n ? '#8FA3C4' : v0 > 105 ? '#D09A22' : COL.deep; rr(r.x + 36 + i * 23.8, r.y + 290 - h, 15, h, 7); X.fill(); }
+      const r = kick({ x: 160 + n * 813, y: 372, w: 787, h: 500, r: 24 }, u, .2 + n * .1); card(r.x, r.y, r.w, r.h, 24, '#fff');
+      if (n) { X.fillStyle = '#4B3A6B'; rr(r.x + 40, r.y + 40, 208, 117, 14); X.fill(); X.strokeStyle = '#fff'; X.lineWidth = 8; for (const q of [18, 36]) { X.beginPath(); X.arc(r.x + 144, r.y + 98, q, 0, 7); X.stroke(); } } else photo(r.x + 40, r.y + 40, 208, 14);
+      say(null, s, r.x + 284, r.y + 74, 54, COL.ink, { align: 'left' }); say(null, Math.round(v0 / 20) * 20 + '%', r.x + 284, r.y + 134, 44, '#555B66', { align: 'left', wt: 500, fam: 'Inter' });
+      for (let i = 0; i < 24; i++) { const h = 262 * (v0 / 180) * (.35 + .65 * Math.abs(Math.sin(u * (6 + 3 * hash(i + n * 40)) + i * 1.3))); X.fillStyle = n ? '#8FA3C4' : v0 > 105 ? '#D09A22' : COL.deep; rr(r.x + 40 + i * 29.8, r.y + 460 - h, 20, h, 9); X.fill(); }
     });
-    page(IMG['vol' + (100 + 20 * Math.round((vol - 100) / 20))], kick(VR, u, .3), VV);
+    page(IMG['xv' + (100 + 20 * Math.round((vol - 100) / 20))], kick(VR, u, .3), VV, 5);
   },
   ev: () => [{ t: 0, type: 'whip' }],
 };
-const LB = { x: 935, y: 572, z: 1.9 };
+const LB = { x: 900, y: 565, z: 2 };
 const songAt = (u, off = 0) => { const n = u < 2 ? 0 : 1, w = 1560, h = w * 322 / 2280, b = 1 + .02 * Math.exp(-((u % .5) * 9)), y = 730 + off + (1 - eo(seg(u, 0, .25))) * 500; X.save(); X.translate(CX, y + h / 2); X.scale(b, b); X.shadowColor = 'rgba(0,0,0,.45)'; X.shadowBlur = 50; X.shadowOffsetY = 16; X.drawImage(IMG['song' + n], -w / 2, -h / 2, w, h); X.restore(); };
 S.lyrics = { // the strip our lyrics program draws, over the booking that is edited next
-  name: 'Floating lyrics', pill: true, note: 'Illustration. An invented song', light: true,
-  draw(u) { page(IMG['pdf-type-0'], FULL, LB); songAt(u); },
+  name: 'Floating lyrics', note: 'Illustration. An invented song', light: true,
+  draw(u) { stage(true); page(IMG['pdf-type-0'], FULL, LB); songAt(u); },
   ev: () => [{ t: 0, type: 'whip' }, { t: 2, type: 'step', n: 6 }],
 };
 const GV = { x: 720, y: 330, z: 1.12 };
-S.screenshot = { // the whole page becomes one tall picture
+S.screenshot = { // down the whole page, then all of it as one picture
   name: 'Full-page screenshot', note: 'Sample page', light: true,
-  ptr: () => [[.75, () => frame(IMG['guide-pick!'], PIC, GV).at([684, 32]), 1], [1.1, null]],
-  draw(u) {
-    stage(true); if (u < .85) { page(IMG['guide-pick!'], kick(PIC, u), GV); return; }
-    const g = eio(seg(u, 1.25, 2.4)), z = Math.exp(lerp(Math.log(1600 / 1440), Math.log(744 / 2745), g)), w = 1440 * z, r = lerp(24, 12, g), x = CX - w / 2, run = (2745 * z - 744) * Math.sin(Math.PI * g) * .5;
-    card(x, 128, w, 744, r, '#fff'); X.save(); rr(x, 128, w, 744, r); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG['guide-long!'], x, 128 - run, w, 2745 * z); X.restore();
-    if (u < 1.1) { X.fillStyle = `rgba(255,255,255,${.7 * (1 - seg(u, .85, 1.1))})`; rr(PIC.x, PIC.y, PIC.w, PIC.h, 24); X.fill(); }
+  ptr: () => [[.6, () => frame(IMG['guide-pick!'], PIC, GV).at([684, 32]), 1], [.95, null]],
+  draw(u, d) {
+    stage(true); if (u < .7) { page(IMG['guide-pick!'], kick(PIC, u), GV); return; }
+    const run = eio(seg(u, .8, 2.6)), g = eio(seg(u, 2.45, 3)), z = Math.exp(lerp(Math.log(1600 / 1440), Math.log(744 / 2745), g)), w = 1440 * z, x = CX - w / 2, full = 2745 * z;
+    card(x, 128, w, 744, 24, '#fff'); X.save(); rr(x, 128, w, 744, 24); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG['guide-long!'], x, 128 - (full - 744) * run, w, full); X.restore();
+    if (u < .95) { X.fillStyle = `rgba(255,255,255,${.7 * (1 - seg(u, .7, .95))})`; rr(PIC.x, PIC.y, PIC.w, PIC.h, 24); X.fill(); }
   },
-  ev: () => [{ t: 0, type: 'whip' }, { t: .85, type: 'pop' }, { t: 1.35, type: 'close' }, { t: 2.4, type: 'done' }],
+  ev: () => [{ t: 0, type: 'whip' }, { t: .7, type: 'pop' }, { t: 3, type: 'done' }],
 };
 S.sessions = { // one site, two people signed in
   name: 'Two accounts, one site', note: 'Sample site', light: true,
@@ -387,23 +391,23 @@ S.sessions = { // one site, two people signed in
 // A chapter word, one bar long, over the last picture leaving and the next arriving.
 const chapter = (word, own) => ({
   draw(u, d, c) {
-    const p = eio(seg(u, .5, 1.5)), n = CUT.indexOf(c), was = CUT[n - 1], next = CUT[n + 1];
+    const p = eio(seg(u, .2, .8)), n = CUT.indexOf(c), was = CUT[n - 1], next = CUT[n + 1];
     const side = (s, q, len, dx) => { X.save(); X.beginPath(); X.rect(dx, 0, W, H); X.clip(); X.translate(dx, 0); s.draw(q, len); X.restore(); };
     if (own) own(u, p); else { if (p < 1) side(was.s, was.d - .001, was.d, -p * W); if (p > 0) { landed = true; side(next.s, 0, next.d, (1 - p) * W); } }
-    texts = []; const a = seg(u, 0, .2) * (1 - seg(u, 1.8, 2)); X.fillStyle = `rgba(6,7,9,${.58 * a})`; X.fillRect(0, 0, W, H);
-    const i = eo(seg(u, 0, .22)), o = ei(seg(u, 1.82, 2)); X.save(); X.beginPath(); X.rect(0, H / 2 - 230, W, 460); X.clip(); say('chapter', word, CX + lerp(70, -70, u / d), H / 2 + (1 - i) * 440 - o * 440, 380, COL.white, { wt: 700 }); X.restore();
+    texts = []; const a = seg(u, 0, .1) * (1 - seg(u, d - .1, d)); X.fillStyle = `rgba(6,7,9,${.76 * a})`; X.fillRect(0, 0, W, H);
+    const i = eo(seg(u, 0, .16)), o = ei(seg(u, d - .12, d)); X.save(); X.beginPath(); X.rect(0, H / 2 - 230, W, 460); X.clip(); say('chapter', word, CX + lerp(70, -70, u / d), H / 2 + (1 - i) * 440 - o * 440, 380, COL.white, { wt: 700, pass: true }); X.restore();
   },
-  ev: () => [{ t: 0, type: 'whip' }, { t: 1, type: 'close' }],
+  ev: () => [{ t: 0, type: 'whip' }],
 });
 S.media = chapter('Media'); S.tools = chapter('Tools');
-S.files = chapter('Files', (u, p) => { stage(true); page(IMG['pdf-type-0'], lerpR(FULL, PIC, p), lerpV(LB, P0, p)); songAt(4 + Math.min(u, .6), ei(seg(u, .1, .6)) * 700); });
+S.files = chapter('Files', (u, p) => { stage(true); page(IMG['pdf-type-0'], lerpR(FULL, PIC, p), lerpV(LB, P0, p)); songAt(4 + Math.min(u, .4), ei(seg(u, .05, .35)) * 700); });
 
 /* ---------- the two edits ---------- */
 const EDIT = V
   ? [['burst', 3.5], ['heat', 2], ['mark', 1], ['frost', 3.5], ['comment', 3], ['numbers', 6], ['video', 3.5], ['pdf', 3.5], ['macro', 6], ['phone', 3], ['agent', 3], ['pentest', 3.5], ['grid', 1.5], ['end', 6]]
-  : [['burst', 3.5], ['heat', 2], ['mark', 2.5], ['frost', 4], ['comment', 4.5], ['numbers', 6.5], ['costs', 4], ['dial', 4], ['limit', 3],
-    ['media', 2], ['video', 3.5], ['frame', 3], ['popout', 3.5], ['volume', 3.5], ['lyrics', 4], ['files', 2], ['pdf', 7], ['download', 4], ['screenshot', 3.5], ['phone', 3.5],
-    ['tools', 2], ['watch', 4], ['macro', 5.5], ['sessions', 3], ['agent', 5.5], ['pentest', 3.5], ['grid', 3.5], ['end', 5]];
+  : [['burst', 3.5], ['heat', 2], ['mark', 2], ['frost', 4], ['comment', 3.5], ['numbers', 6.5], ['costs', 3.5], ['dial', 3], ['limit', 3],
+    ['media', 1], ['video', 3.5], ['frame', 3], ['popout', 3.5], ['volume', 3.5], ['lyrics', 4], ['files', 1], ['pdf', 7], ['download', 4], ['screenshot', 3.5], ['phone', 3.5],
+    ['tools', 1], ['watch', 4], ['macro', 5.5], ['sessions', 3], ['agent', 5.5], ['pentest', 3], ['grid', 3], ['end', 5]];
 const CUT = []; { let t = 0; for (const [k, d] of EDIT) { CUT.push({ k, d, t0: t, s: S[k] }); t += d; } }
 const DUR = CUT.reduce((a, c) => a + c.d, 0);
 // One pointer for the whole film: it always leaves from where it last was and takes 8 frames to arrive.
@@ -414,8 +418,9 @@ function pointer(t, c) {
   const e = eio(seg(t, key.t - .27, key.t)), last = KEYS.slice(0, k + 1).filter((q) => q.click && q.t <= t).pop();
   cursor(lerp(from[0], to[0], e), lerp(from[1], to[1], e), last ? seg(t, last.t, last.t + .2) % 1 : 0);
 }
+const PUSH = { mark: .02, sessions: .03, pentest: .03, grid: .03, end: .035, agent: 0 };
 function render(t) {
-  const c = CUT.find((q) => t < q.t0 + q.d) || CUT[CUT.length - 1], u = t - c.t0; landed = ['media', 'files', 'tools'].includes(CUT[CUT.indexOf(c) - 1]?.k); c.s.draw(u, c.d, c); if (c.s.name) title(c.s.name, c.s.light, typeof c.s.pill === 'function' ? c.s.pill(u) : c.s.pill); { const n = typeof c.s.note === 'function' ? c.s.note(u) : c.s.note; if (n) note(n, c.s.light); }
+  const c = CUT.find((q) => t < q.t0 + q.d) || CUT[CUT.length - 1], u = t - c.t0; landed = ['media', 'files', 'tools'].includes(CUT[CUT.indexOf(c) - 1]?.k); const push = PUSH[c.k] && !V ? PUSH[c.k] * u / c.d : 0; if (push) { X.save(); X.translate(CX, CY); X.scale(1 + push, 1 + push); X.translate(-CX, -CY); } c.s.draw(u, c.d, c); if (push) X.restore(); if (c.s.name) title(c.s.name, c.s.light, typeof c.s.pill === 'function' ? c.s.pill(u) : c.s.pill); { const n = typeof c.s.note === 'function' ? c.s.note(u) : c.s.note; if (n) note(n, c.s.light); }
   for (const [n, [a, b, s, pass]] of (c.s.cap || []).entries()) caption(u, a, Math.min(b, c.d), s, c.k + n, pass); pointer(t, c);
 }
 window.DUR = DUR;

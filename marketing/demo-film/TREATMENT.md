@@ -1,6 +1,6 @@
 # "One click, one result": Gamblium demo film
 
-**Version 3, wide, 105.5 s** (1920x1080, 28 shots). Every feature's name is on top of its shot. The vertical is being remade as a film of its own; `vertical.js` (`?fmt=v`) holds a rough of its bars 17 to 28.
+**Version 3, wide, 98.5 s** (1920x1080, 28 shots). Every feature's name is on top of its shot. The vertical is being remade as a film of its own; `vertical.js` (`?fmt=v`) holds a rough of its bars 17 to 28.
 30 fps, music and sound, no voice, readable with the sound off. Style: Dark Tech Keynote, in Gamblium's black and white.
 
 The first cut (60 s) spent all its time on memory and its middle was slow. The owner asked for many features, faster,
@@ -19,31 +19,31 @@ shots end on something the next one starts with. Only the numbers hold still.
 |---|---|---|---|---|
 | burst | 3.5 |  | 45 tabs open | drawn, around a real page |
 | heat | 2 |  | You use 6 | drawn; the bar has no figure on purpose |
-| mark | 2.5 |  | A Windows browser | drawn |
+| mark | 2 |  | A Windows browser | drawn |
 | frost | 4 | Tab pausing | Unused tabs pause, then sleep | drawn; a real paused tab has no mark |
-| comment | 4.5 | Tab pausing | Paused tabs keep your place | real page, typed into |
-| numbers | 6.5 | RAM in use | the test's conditions | drawn from measured figures; both sides alike, Brave's tab states were not recorded |
-| costs | 4 | Tabs and memory | See what each tab costs | real page, sample tabs; highlight drawn |
-| dial | 4 | Per-site control | Always on for mail | real slider; frost drawn |
+| comment | 3.5 | Tab pausing | Paused tabs keep your place | real page, typed into |
+| numbers | 6.5 | RAM in use | the test's conditions | drawn from measured figures; 28 of Gamblium's blocks go to sleep, as in the median run; Brave's tab states were not recorded |
+| costs | 3.5 | Tabs and memory | See what each tab uses | real page, sample tabs, State column left out; highlight drawn |
+| dial | 3 | Per-site control | Always on for mail | real line and slider, cut from the panel; frost drawn |
 | limit | 3 | Memory limit per tab group |  | real |
-| media | 2 |  | Media | chapter word |
+| media | 1 |  | Media | chapter word |
 | video | 3.5 | Built-in video downloader |  | real menu and sheet, sample page |
-| frame | 3 | Copy text from video |  | real page and menu; the lifted words are drawn |
-| popout | 3.5 | Pop-out player |  | the real window, its flight drawn |
+| frame | 3 | Copy text from video |  | real page and menu; the words on the card are drawn |
+| popout | 3.5 | Pop-out player |  | drawn: the video without its page |
 | volume | 3.5 | Volume per tab |  | real slider; tabs and levels drawn |
 | lyrics | 4 | Floating lyrics |  | drawn by our lyrics program, laid over the page; an invented song |
-| files | 2 |  | Files | chapter word |
-| pdf | 7 | PDF editor | Redacted for good | real; the capture checks that the number has left the saved file |
+| files | 1 |  | Files | chapter word |
+| pdf | 7 | PDF editor | Redacted for good | real; the close-up is the saved file opened again; the capture checks that the number has left it |
 | download | 4 | Downloads | Resume where they stopped | drawn |
 | screenshot | 3.5 | Full-page screenshot |  | real picker and picture; the pull-back is drawn |
 | phone | 3.5 | Send to phone | No app, no account | drawn |
-| tools | 2 |  | Tools | chapter word |
+| tools | 1 |  | Tools | chapter word |
 | watch | 4 | Page watcher | Tells you when it changes | drawn, with the notification's own words |
 | macro | 5.5 | Macros | Show it once / It does the rest | real recording and replay result |
 | sessions | 3 | Two accounts, one site |  | sample pages side by side |
 | agent | 5.5 | Built for AI agents | Your AI asks first | real commands and permission card; the dashed page is drawn |
-| pentest | 3.5 | Security testing | For your own sites | saved recordings from our own practice server |
-| grid | 3.5 |  | tile names | real pages |
+| pentest | 3 | Security testing | For your own sites | saved recordings from our own practice server |
+| grid | 3 |  | tile names | real pages |
 | end | 5 |  | address | drawn |
 
 ## Rules kept
