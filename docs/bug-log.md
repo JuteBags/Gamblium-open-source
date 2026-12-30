@@ -168,6 +168,12 @@ Every bug found while reading the whole codebase, old and new code alike.
 | --- | --- |
 | Tabs and memory, Tab groups: once a limit was set, its button was cut off at the card's edge ("500 MB"), and a long group name pushed it out of sight | Fixed; checked in a real browser with a real limit |
 
+## Found by trying the installer on a clean computer (Dec 31 2026)
+
+| What was wrong | State |
+| --- | --- |
+| Uninstalling left `gamblium.exe` behind, so installing again later counted as an update and skipped the welcome steps | Fixed; the release workflow now installs, starts and uninstalls on a clean computer for builds started by hand |
+
 ## Known, left for later
 
 - PDF: new letters in bold Bahnschrift are written in a look-alike (Windows ships it as one variable file, with no separate bold).
