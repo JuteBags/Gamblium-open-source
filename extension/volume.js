@@ -24,6 +24,18 @@ export function volumeLabel(level) {
 }
 
 /**
+ * The level map after a tab closes: drop only that tab's own level, keep every
+ * other tab's. Returns the same object (unchanged) when the tab had no level.
+ * Levels are keyed by tab id, so one tab closing must never reset another's.
+ */
+export function volumeAfterClose(levels, tabId) {
+  const all = levels || {};
+  if (!(tabId in all)) return all;
+  const { [tabId]: _gone, ...rest } = all;
+  return rest;
+}
+
+/**
  * Runs in the page's own world (chrome.scripting, MAIN, every frame). Applies `level` to every
  * <video>/<audio> now and later, and answers what it could do.
  */

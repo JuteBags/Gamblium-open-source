@@ -1,6 +1,6 @@
 import { discardTab } from "./discard.js";
 import { attachBook } from "./attachbook.js";
-import { volumeLevel, volumeInPage } from "./volume.js";
+import { volumeLevel, volumeInPage, volumeAfterClose } from "./volume.js";
 import { mediaSite, hasSignIn } from "./mediasite.js";
 import { cleanSteps, replaySteps, macroName, macroError, exportSteps, schedulePlan, MACRO_MAX_STEPS } from "./macro.js";
 import { needsRoute, withRoute } from "./netroute.js";
@@ -2047,7 +2047,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
   volumeLevels().then((all) => { if (all[tabId] && all[tabId] !== 1) volumeApply(tabId, all[tabId]); }).catch(() => {});
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
-  volumeLevels().then((all) => { if (tabId in all) { delete all[tabId]; chrome.storage.session.set({ volumes: all }); } }).catch(() => {});
+  volumeLevels().then((all) => { const next = volumeAfterClose(all, tabId); if (next !== all) chrome.storage.session.set({ volumes: next }); }).catch(() => {});
 });
 
 const WATCH_ALARM = "gamblium-watch";
