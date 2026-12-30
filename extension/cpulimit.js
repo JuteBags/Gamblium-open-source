@@ -51,3 +51,18 @@ export function cpuChanges(now, want) {
   for (const pid of Object.keys(now)) if (!(pid in want)) add(null, pid);
   return [...groups.values()];
 }
+
+/**
+ * What is limited after one helper call. A limit counts only for the processes the helper names;
+ * a lift counts only once the helper has answered, or the page would stay slow with nothing left
+ * to say so.
+ */
+export function cpuAfter(done, change, reply) {
+  const next = { ...done };
+  if (!reply?.ok) return next;
+  for (const pid of change.pids) {
+    if (change.percent !== null && (reply.pids || []).includes(pid)) next[pid] = change.percent;
+    else delete next[pid];
+  }
+  return next;
+}

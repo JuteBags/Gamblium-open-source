@@ -1,10 +1,11 @@
 import { discardTab, inSplit, markSplitShown, onScreen } from "./discard.js";
+import { helperCaller } from "./nativecall.js";
 import { attachBook } from "./attachbook.js";
 import { volumeLevel, volumeInPage, volumeAfterClose } from "./volume.js";
 import { mediaSite, hasSignIn } from "./mediasite.js";
 import { cleanSteps, replaySteps, macroName, macroError, exportSteps, schedulePlan, MACRO_MAX_STEPS } from "./macro.js";
 import { needsRoute, withRoute } from "./netroute.js";
-import { cpuLimitValue, cpuPlan, cpuChanges, hostOf as siteOf } from "./cpulimit.js";
+import { cpuLimitValue, cpuPlan, cpuChanges, cpuAfter, hostOf as siteOf } from "./cpulimit.js";
 import { WATCH_MAX, dueWatches, makeWatch, afterCheck, watchPeriod, watchMinutes } from "./watch.js";
 import { webAddress } from "./webaddress.js";
 import { STREAM_PATTERNS, addStream, streamCandidates } from "./streams.js";
@@ -1965,11 +1966,12 @@ async function cpuSync() {
   const limits = await cpuLimits();
   const { cpuCapped = {} } = await chrome.storage.session.get({ cpuCapped: {} });
   if (!Object.keys(limits).length && !Object.keys(cpuCapped).length) return;
-  const tabs = (await chrome.tabs.query({})).filter((t) => !t.discarded && siteOf(t.url || ""));
+  // Marked before filtering: the active half of a split may be a page that is not a site (New Tab).
+  const tabs = markSplitShown(await chrome.tabs.query({})).filter((t) => !t.discarded && siteOf(t.url || ""));
   let want = {};
   if (Object.keys(limits).length && tabs.length) {
     const reading = await native({ type: "stats" });
-    if (!reading?.ok) return;
+    if (!reading?.ok) return cpuRetry();
     const mainPid = {};
     await Promise.all(tabs.map(async (t) => {
       // getFrame gives no processId on Chromium 158; getAllFrames does (as the trimmer uses).
@@ -1982,15 +1984,23 @@ async function cpuSync() {
   // A process that has ended needs nothing lifted.
   const now = {};
   for (const [pid, pct] of Object.entries(cpuCapped)) now[pid] = pct;
-  const done = { ...now };
+  let done = { ...now };
+  let missed = false;
   for (const ch of cpuChanges(now, want)) {
-    const r = await native({ type: "cpu-cap", pids: ch.pids, percent: ch.percent });
-    for (const pid of ch.pids) {
-      if (ch.percent === null || !(r?.pids || []).includes(pid)) delete done[pid];
-      else done[pid] = ch.percent;
-    }
+    const r = await native({ type: "cpu-cap", pids: ch.pids, percent: ch.percent }).catch(() => null);
+    if (!r?.ok) missed = true;
+    done = cpuAfter(done, ch, r);
   }
   await chrome.storage.session.set({ cpuCapped: done });
+  if (missed) cpuRetry();
+  else cpuTries = 0;
+}
+
+// The helper did not answer: a tab in view must not stay limited until the next switch of tabs.
+// A few tries only, so a helper that is gone costs nothing while the browser sits idle.
+let cpuTries = 0;
+function cpuRetry() {
+  if (cpuTries < 5) cpuSoon(1000 * 2 ** cpuTries++);
 }
 
 async function cpuLimitSet(host, value) {
@@ -2004,7 +2014,8 @@ async function cpuLimitSet(host, value) {
   return { ok: true, host: h, limit: v };
 }
 
-chrome.tabs.onActivated.addListener(() => cpuSoon(0));
+chrome.tabs.onActivated.addListener(() => { cpuTries = 0; cpuSoon(0); });
+chrome.tabs.onUpdated.addListener((_id, info) => { if (info.splitViewId !== undefined) cpuSoon(0); });
 chrome.tabs.onRemoved.addListener(() => cpuSoon());
 chrome.webNavigation.onCommitted.addListener((d) => { if (d.frameId === 0) cpuSoon(1500); });
 
@@ -3229,6 +3240,8 @@ async function withBrowserRoute(request) {
   return withRoute(request, value, vpnWanted);
 }
 
+const callHelper = helperCaller((request) => chrome.runtime.sendNativeMessage(NATIVE_HOST, request));
+
 async function native(request) {
   if (!request || !NATIVE_TYPES.has(request.type)) return { ok: false, error: "unknown helper request" };
   if (needsRoute(request)) {
@@ -3237,7 +3250,7 @@ async function native(request) {
     request = routed.request;
   }
   try {
-    return await chrome.runtime.sendNativeMessage(NATIVE_HOST, request);
+    return await callHelper(request);
   } catch (e) {
     return {
       ok: false,
@@ -4537,7 +4550,7 @@ const PDF_VIEWER = chrome.runtime.getURL("pdf/viewer.html");
 // The rebranded copy's own PDF page already starts Gamblium PDF (the address bar keeps the PDF's
 // address): then nothing is sent here. The helper knows from the launcher (gamblium-launch.json).
 let builtinPdfAsked = null;
-const builtinPdf = () => (builtinPdfAsked ||= native({ type: "ping" }).then((r) => !!(r && r.ok && r.builtinPdf), () => false));
+const builtinPdf = () => (builtinPdfAsked ||= native({ type: "ping" }).then((r) => { if (!r?.ok) builtinPdfAsked = null; return !!(r?.ok && r.builtinPdf); }, () => { builtinPdfAsked = null; return false; }));
 builtinPdf();
 const pdfPassThrough = new Set(); // tab ids sent to the browser's own viewer on purpose
 chrome.webRequest.onHeadersReceived.addListener((d) => {

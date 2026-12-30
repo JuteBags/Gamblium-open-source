@@ -35,6 +35,8 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const PIECE: usize = 1 << 20;
 /// No request for this long and the server ends.
 const IDLE: Duration = Duration::from_secs(30 * 60);
+/// Its browser closed: time enough for a restart, whose Phone page takes the link over.
+const BROWSER_GONE: Duration = Duration::from_secs(60);
 /// The largest file either side may send.
 const MAX_FILE: u64 = 8 << 30;
 /// The largest text or link.
@@ -203,7 +205,15 @@ struct State {
 // ---------- the helper's side ----------
 
 /// Starts the server if it is not running; returns what the Phone page shows.
-pub fn start() -> Result<Value, String> {
+/// It ends with the browser that asked for it (`BROWSER_GONE`).
+pub fn start(browser: Option<u32>) -> Result<Value, String> {
+    if let Some(dir) = phone_dir() {
+        let _ = fs::create_dir_all(&dir);
+        let _ = match browser {
+            Some(pid) => fs::write(dir.join("browser.pid"), pid.to_string()),
+            None => fs::remove_file(dir.join("browser.pid")), // from a terminal: no browser to wait for
+        };
+    }
     if let Some(v) = running_link() {
         return Ok(v);
     }
@@ -285,6 +295,12 @@ pub fn status() -> Value {
 
 // ---------- the server ----------
 
+/// The browser that last opened the Phone page still runs. Started by hand (no note): yes.
+fn browser_there() -> bool {
+    let note = phone_dir().and_then(|d| fs::read_to_string(d.join("browser.pid")).ok());
+    note.and_then(|t| t.trim().parse().ok()).is_none_or(|pid: u32| crate::procs::is_running(pid))
+}
+
 pub fn serve() -> Result<(), String> {
     let ip = lan_address().map(|ip| ip.to_string()).unwrap_or_default();
     // Every interface, so the phone reaches it on the LAN address and the laptop page on
@@ -317,7 +333,18 @@ pub fn serve() -> Result<(), String> {
         fs::write(dir.join("link.json"), link.to_string()).map_err(|e| e.to_string())?;
     }
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let mut looked = Instant::now();
+    let mut browser_seen = Instant::now();
     loop {
+        if looked.elapsed() > Duration::from_secs(5) {
+            looked = Instant::now();
+            if browser_there() {
+                browser_seen = looked;
+            }
+        }
+        if browser_seen.elapsed() > BROWSER_GONE {
+            break;
+        }
         {
             let s = st.lock().unwrap();
             if s.stop || s.last.elapsed() > IDLE {
