@@ -1,0 +1,122 @@
+// Photographs Gamblium's features being used, step by step, for the tour film:
+//   node marketing/demo-film/capture-tour.mjs [section ...]    -> shots/tour/*.png and shots/tour/spots.json
+// The installed browser, headless, on a throwaway profile whose LOCALAPPDATA is a temporary folder: nothing of the
+// person's own can appear. Sites, names and files are made up. Pages opened with ?demo show their own sample data.
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
+const pp = createRequire('S:/projects/Gamblium/package.json')('puppeteer-core');
+const HERE = import.meta.dirname, OUT = path.join(HERE, 'shots', 'tour'); fs.mkdirSync(OUT, { recursive: true });
+const want = process.argv.slice(2), exe = path.join(process.env.LOCALAPPDATA, 'Gamblium', 'app', 'gamblium.exe');
+const X = 'chrome-extension://pbgbdlkcienglhbfadbjolphinilbpia/', sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SPOTS = path.join(OUT, 'spots.json'), spots = fs.existsSync(SPOTS) ? JSON.parse(fs.readFileSync(SPOTS)) : {};
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gamblium-tour-')), prof = path.join(root, 'profile');
+// Downloads go to the person's own folder here: the one made-up file is removed again at the end.
+const DL = path.join(os.homedir(), 'Downloads'), mine = () => fs.readdirSync(DL).filter((f) => /^coast-survey( \(\d+\))?\.zip/.test(f)), had = new Set(mine());
+
+const css = 'body{margin:0;background:#f7f6f2;color:#1b1c1f;font:18px/1.6 "Segoe UI",sans-serif}header{padding:18px 48px;background:#1f3d33;color:#fff;font-weight:600;font-size:20px}main{max-width:880px;margin:0 auto;padding:56px 40px}h1{font:600 46px/1.15 Georgia,serif;margin:0 0 14px}button{font:600 18px "Segoe UI";border:0;border-radius:10px;background:#1f3d33;color:#fff;padding:14px 26px}input{font:18px "Segoe UI";padding:13px 16px;border:1px solid #9a9ea6;border-radius:10px;width:340px;margin-right:12px}.price{font:600 44px Georgia,serif;margin:18px 0}';
+let price = '₹2,499';
+const SIZE = 48e6;
+const site = http.createServer((q, r) => {
+  const u = new URL(q.url, 'http://x'), html = (t, b, s = '') => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.end(`<!doctype html><title>${t}</title><style>${css}${s}</style>${b}`); };
+  if (u.pathname === '/coast-survey.zip') { // slow per connection: worth splitting
+    const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, z = m && m[2] ? +m[2] : SIZE - 1; let at = a;
+    r.writeHead(m ? 206 : 200, { 'content-type': 'application/zip', 'accept-ranges': 'bytes', 'content-length': z - a + 1, 'content-disposition': 'attachment; filename="coast-survey.zip"', ...(m ? { 'content-range': `bytes ${a}-${z}/${SIZE}` } : {}) });
+    const go = setInterval(() => { const n = Math.min(60000, z - at + 1); if (n <= 0) { clearInterval(go); return r.end(); } r.write(Buffer.alloc(n, 7)); at += n; }, 100); return void q.on('close', () => clearInterval(go));
+  }
+  if (u.pathname === '/jetty.mp4') { const f = fs.readFileSync(path.join(HERE, 'site', 'jetty.mp4')), m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, z = m && m[2] ? +m[2] : f.length - 1; r.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': z - a + 1, ...(m ? { 'content-range': `bytes ${a}-${z}/${f.length}` } : {}) }); return r.end(f.subarray(a, z + 1)); }
+  if (u.pathname === '/lecture') return html('Lecture 4: tides and the moon', '<header>Open Lectures</header><main><video src="/jetty.mp4" muted loop style="width:100%;border-radius:14px;display:block;aspect-ratio:16/9;background:#25464f"></video><h1 style="font-size:34px;margin-top:22px">Lecture 4: tides and the moon</h1><p>Filmed on the jetty, 48 minutes.</p></main>', 'main{max-width:1080px;padding:26px 24px}@media(max-width:700px){main{padding:150px 14px}}');
+  if (u.pathname === '/files') return html('Coast survey', '<header>Open Shore Data</header><main><h1>Coast survey, 2026</h1><p>Every beach, jetty and tide station on the coast, in one archive.</p><p style="margin-top:36px"><a id="get" href="/coast-survey.zip"><button>Download, 48 MB</button></a></p></main>');
+  if (u.pathname === '/invoice.html') return html('Invoice', '<main><h1>Harbour Print Co.</h1><p class="big">Invoice 2041</p><p class="big">Due on Friday</p><p>Two hundred copies, The Monsoon Atlas, hardback.</p><p>Printing and binding, paid on delivery.</p><p style="margin-top:210px">Signed for the printer:</p></main>', 'body{background:#fff}main{max-width:none;padding:50px 60px}h1{font:600 40px Georgia}.big{font:26px Georgia;margin:14px 0}p{font:19px Georgia}');
+  if (u.pathname === '/search') return html('Results', '<header>Paper Lane Books</header><main><h1>1 result</h1><a href="/atlas" style="font-size:26px">The Monsoon Atlas</a></main>');
+  if (u.pathname === '/atlas') return html('The Monsoon Atlas', `<header>Paper Lane Books</header><main><h1>The Monsoon Atlas</h1>Hardback, 312 pages<p class="price">${price}</p><button onclick="this.textContent='Added to basket'">Add to basket</button></main>`);
+  if (u.pathname === '/shop') return html('Paper Lane Books', '<header>Paper Lane Books</header><main><h1>Find a book</h1><form action="/search"><input id="q" name="q" placeholder="Title or author"><button>Search</button></form></main>');
+  html('Page', '<main><h1>Page</h1></main>');
+});
+await new Promise((r) => site.listen(0, '127.0.0.1', r));
+const env = { ...process.env, LOCALAPPDATA: root }; delete env.GAMBLIUM_HOME;
+const port = 9400 + Math.floor(Math.random() * 300); let b;
+// A morning, whatever the hour here.
+const ZONE = `Etc/GMT${((h) => (h > 0 ? '-' : '+') + Math.abs(h))(((9 - new Date().getUTCHours() + 36) % 24) - 12)}`;
+const SIZES = [['', 1440, 810], ['-v', 600, 960]], failed = [];
+const tab = async (url, w, h, mode = 'light') => { const p = await b.newPage(); await (await p.createCDPSession()).send('Emulation.setScrollbarsHidden', { hidden: true }); await p.setViewport({ width: w, height: h, deviceScaleFactor: 2 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: mode }, { name: 'prefers-reduced-motion', value: 'reduce' }]); await p.emulateTimezone(ZONE); await p.goto(url, { waitUntil: 'domcontentloaded' }); if (url.includes('#')) await p.reload(); await sleep(1500); return p; };
+const shot = async (p, n) => { await p.screenshot({ path: path.join(OUT, n + '.png') }); console.log(n); };
+const spot = async (p, name, sel) => { const e = typeof sel === 'string' ? await p.$(sel) : sel, r = e && await e.boundingBox(); if (!r) throw new Error('nothing at ' + sel); spots[name] = { x: r.x, y: r.y, w: r.width, h: r.height }; return e; };
+const S = `http://books.example`;
+
+const SECTIONS = {
+  async sheets() { // pages with their own sample data
+    for (const [k, w, h] of SIZES) for (const [n, u, mode] of [['phone', 'ui/phone.html?raw&demo'], ['permit', 'ui/permit.html?demo'], ['downloads', 'ui/downloads.html?raw&demo'], ['sessions', 'ui/sessions.html?raw&demo'], ['newtab', 'newtab/index.html', 'dark'], ['newtab-light', 'newtab/index.html'], ['imagetext', 'ui/imagetext.html?raw&demo'], ['security', 'ui/security.html?raw'], ['settings', 'ui/settings.html?raw#appearance'], ['pdf', 'pdf/viewer.html']]) {
+      const p = await tab(X + u, w, h, mode); await sleep(1500); await shot(p, n + k); await p.close();
+    }
+    for (const [n, u, w, h] of [['save', 'ui/mediasave.html?demo=choices', 460, 560], ['save-done', 'ui/mediasave.html?demo=choices', 460, 560], ['commandbar', 'ui/commandbar.html', 680, 520]]) { const p = await tab(X + u, w, h); await sleep(1500); await p.evaluate(() => { const w = document.createTreeWalker(document.body, 4); let t; while ((t = w.nextNode())) { t.textContent = t.textContent.replace('Youtube', 'lectures.example').replace('How browsers freeze background tabs', 'Lecture 4: tides and the moon').replace('2:31:40', '48:20').replace(/^A long one.*/, 'It saves in the background; you can pause it on the Downloads page.').replace('2.2 GB', '690 MB').replace('1.0 GB', '320 MB').replace('496 MB', '150 MB').replace('134 MB', '45 MB'); } }); if (n === 'save') { await spot(p, 'save-720', 'input[name=q]:not(:checked)'); await spot(p, 'save-ok', '#save'); } await shot(p, n); await p.close(); }
+  },
+  async download() {
+    for (const [k, w, h] of SIZES) {
+      const p = await tab(`http://localhost:${site.address().port}/files`, w, h); /* the downloader finds sites itself, so a real address */ await spot(p, 'get' + k, '#get button'); await shot(p, 'file' + k);
+      await p.click('#get button'); await sleep(1400); await shot(p, 'file-card' + k);
+      const d = await tab(X + 'ui/downloads.html?raw', w, h); for (let i = 0; i < 9; i++) { await shot(d, `dl-${i}${k}`); await sleep(500); }
+      for (let i = 0; i < 40 && !(await d.evaluate(() => /Done/.test(document.body.innerText))); i++) await sleep(700); await shot(d, 'dl-done' + k); await p.close(); await d.close();
+    }
+  },
+  async extra() {
+    for (const [k, w, h] of SIZES) {
+      // Choosing a look here is answered on the spot: a setting change must never leave this page (it reaches the person's own look).
+      const o = await tab('about:blank', w, h, 'dark'); await o.evaluateOnNewDocument(() => { const send = chrome.runtime?.sendMessage?.bind(chrome.runtime); if (send) chrome.runtime.sendMessage = async (m, ...r) => (m?.type === 'native' && !/(-get|-list|ping|stats)$/.test(m.request?.type) ? { ok: true } : send(m, ...r)); });
+      await o.goto(X + 'ui/welcome.html?raw', { waitUntil: 'domcontentloaded' }); await sleep(1500);
+      if (!(await o.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'native', request: { type: 'stub-check' } }))?.ok === true))) throw new Error('setting changes are not held back'); await o.evaluate(() => { const n = document.querySelector('input[type=text],input:not([type])'); if (n) { n.value = 'Asha'; n.dispatchEvent(new Event('input', { bubbles: true })); } }); await sleep(600); await shot(o, 'welcome-dark' + k); await spot(o, 'w-dark' + k, 'label[data-shows=dark] .mini'); await (await spot(o, 'w-light' + k, 'label[data-shows=light] .mini')).click(); await sleep(1200); await shot(o, 'welcome-light' + k); await o.close();
+// The phone page's real code is not photographed: it holds this computer's address. The film draws a code of its own (shots/qr.png).
+      const v = await tab(S + '/lecture', w, h); await v.evaluate(() => { const e = document.querySelector('video'); e.currentTime = 3; e.play(); }); await sleep(1500); await v.evaluate(() => document.querySelector('video').pause()); const e = await spot(v, 'video' + k, 'video'), a = await e.boundingBox(); await shot(v, 'video' + k);
+      await v.mouse.click(a.x + a.width * .52, a.y + 60, { button: 'right' }); await sleep(900); await shot(v, 'video-menu' + k); spots['video-at' + k] = { x: a.x + a.width * .52, y: a.y + 60, w: 0, h: 0 }; await v.close();
+    }
+    for (const [n, u, w, h] of [['ask-login', 'ui/permit.html?demo&what=' + encodeURIComponent('logins:books.example|research'), 560, 420], ['t-history', 'ui/history.html?raw&demo', 1440, 810], ['t-shortcuts', 'ui/shortcuts.html?raw&demo', 1440, 810], ['t-look', 'ui/settings.html?raw#appearance', 1440, 810], ['t-scratch', 'ui/scratch.html', 380, 640], ['t-popup', 'popup.html', 380, 640]]) { const p = await tab(X + u, w, h); await sleep(1500); if (n === 'ask-login') { await p.evaluate(() => { document.getElementById('asks').hidden = true; }); /* the sample rows are about settings */ await spot(p, 'ask-1h', (await p.evaluateHandle(() => [...document.querySelectorAll('button')].find((e) => e.textContent.trim() === '1 hour'))).asElement()); } if (n === 't-look') { await p.evaluate(() => [...document.querySelectorAll('a')].find((e) => /Appearance/.test(e.textContent))?.click()); await sleep(900); } await shot(p, n); await p.close(); }
+  },
+  async pdf() {
+    const src = await tab(S + '/invoice.html', 900, 1200), file = path.join(root, 'invoice.pdf'); await src.pdf({ path: file, format: 'A5', printBackground: true }); await src.close();
+    for (const [k, w, h] of SIZES) {
+      const p = await tab(X + 'pdf/viewer.html', w, h); await (await p.$('#pickPdf')).uploadFile(file); await sleep(3500); await shot(p, 'pdf-open' + k);
+      await spot(p, 'pdf-edit' + k, '[data-tool=edit]'); await p.click('[data-tool=edit]'); await sleep(1200); await shot(p, 'pdf-edit' + k);
+      const w0 = await p.evaluate(() => { const s = [...document.querySelectorAll('.page .textlayer span')].find((e) => /Friday/.test(e.textContent)); if (!s) return null; const t = s.firstChild, i = s.textContent.indexOf('Friday'), r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 6); const q = r.getBoundingClientRect(); return { x: q.x, y: q.y, w: q.width, h: q.height }; });
+      if (!w0) throw new Error('no "Friday" on the page'); spots['pdf-word' + k] = w0;
+      await p.mouse.click(w0.x + w0.w / 2, w0.y + w0.h / 2, { count: 2 }); await sleep(900); await shot(p, 'pdf-type-0' + k);
+      for (const [i, c] of [...'Monday'].entries()) { await p.keyboard.type(c); await sleep(350); await shot(p, `pdf-type-${i + 1}${k}`); }
+      await sleep(900); await p.keyboard.press('Enter'); await sleep(1500); await shot(p, 'pdf-edited' + k);
+      if (!(await p.evaluate(() => /Due on Monday/.test(document.querySelector('.page .textlayer').textContent)))) throw new Error('the edit was not kept');
+      await spot(p, 'pdf-sign' + k, '[data-tool=sign]'); await p.click('[data-tool=sign]'); await sleep(700); await p.click('#signMode [data-m=type]'); await p.type('#signName', 'Asha Verma'); await sleep(1200); await shot(p, 'pdf-sign' + k);
+      await spot(p, 'pdf-ok' + k, '#signOk'); await p.click('#signOk'); await sleep(900);
+      const at = await p.evaluate(() => { const r = document.querySelector('.page').getBoundingClientRect(); return { x: r.x + r.width * .34, y: Math.min(r.y + r.height * .74, innerHeight - 110), w: 0, h: 0 }; }); spots['pdf-place' + k] = at;
+      await p.mouse.click(at.x, at.y); await sleep(2500); await shot(p, 'pdf-signed' + k); await p.close();
+    }
+  },
+  async macro() {
+    for (const [k, w, h] of SIZES) {
+      price = '₹2,499';
+      const m = await tab(X + 'ui/macros.html?raw#steps', w, h); await m.type('#recUrl', S + '/shop'); await spot(m, 'rec' + k, '#recBtn'); await shot(m, 'macro-0' + k); await m.click('#recBtn');
+      let s; for (let i = 0; i < 50 && !s; i++) { await sleep(200); s = (await b.pages()).find((x) => x.url() === S + '/shop'); } if (!s) throw new Error('the recorded page did not open');
+      await s.setViewport({ width: w, height: h, deviceScaleFactor: 2 }); await s.waitForSelector('#q'); await sleep(900); await spot(s, 'm-q' + k, '#q'); await shot(s, 'macro-1' + k);
+      await s.click('#q'); await s.type('#q', 'monsoon'); await spot(s, 'm-go' + k, 'form button'); await shot(s, 'macro-2' + k); await s.click('form button'); await sleep(900); await spot(s, 'm-link' + k, 'main a'); await shot(s, 'macro-3' + k);
+      await s.click('main a'); await sleep(900); await spot(s, 'm-add' + k, 'main button'); await shot(s, 'macro-4' + k); await s.click('main button'); await sleep(500); await shot(s, 'macro-5' + k);
+      const r = await (await s.$('gamblium-macro-bar')).boundingBox(); spots['m-stop' + k] = { x: r.x + r.width - 62, y: r.y, w: 60, h: r.height }; await s.mouse.click(r.x + r.width - 32, r.y + r.height / 2); await sleep(1800);
+      const l = await tab(X + 'ui/macros.html?raw', w, h); await l.$eval('#draftName', (e) => { e.value = 'Atlas to basket'; e.dispatchEvent(new Event('input')); }); await l.click('#draftSave'); await sleep(900);
+      const play = (await l.evaluateHandle(() => [...document.querySelectorAll('button')].find((e) => e.checkVisibility() && e.textContent.trim() === 'Replay'))).asElement(); await spot(l, 'm-replay' + k, play); await shot(l, 'macro-6' + k); await play.click(); await sleep(500); await shot(l, 'macro-7' + k); await sleep(6000); await shot(l, 'macro-8' + k);
+      const say = await l.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'macro-list' })).macros[0].lastResult); if (!say?.ok) throw new Error('the replay did not work: ' + JSON.stringify(say));
+      await l.goto(X + 'ui/macros.html?raw'); await sleep(900); await l.type('#addUrl', S + '/atlas' + (k ? '?tall' : '')); await l.click('#addBtn'); await sleep(1500); await shot(l, 'watch-0' + k); price = '₹1,899';
+      const now = (await l.evaluateHandle(() => [...document.querySelectorAll('button')].find((e) => e.checkVisibility() && e.textContent.trim() === 'Check now'))).asElement(); if (now) { await spot(l, 'w-now' + k, now); await now.click(); } await sleep(1800); await shot(l, 'watch-1' + k);
+      if (!(await l.$('.wchange'))) throw new Error('the watch saw no change');
+      await l.evaluate(async () => { for (const x of (await chrome.runtime.sendMessage({ type: 'macro-list' })).macros) await chrome.runtime.sendMessage({ type: 'macro-delete', id: x.id }); }); for (const t of await b.pages()) if (/example|macros/.test(t.url())) await t.close().catch(() => {});
+    }
+  },
+};
+try {
+  execFileSync(exe, ['launch', '--user-data-dir', prof, '--debug-port', String(port), '--', '--headless=new', '--mute-audio', `--host-resolver-rules=MAP *.example:80 127.0.0.1:${site.address().port}`, 'about:blank'], { env, stdio: 'pipe' });
+  for (let i = 0; i < 60 && !b; i++) { await sleep(400); b = await pp.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: null }).catch(() => null); }
+  await b.waitForTarget((t) => t.type() === 'service_worker' && t.url() === X + 'background.js', { timeout: 60000 }); await sleep(3000);
+  for (const n of want.length ? want : Object.keys(SECTIONS)) await SECTIONS[n]().catch(async (e) => { failed.push(`${n}: ${e.message}`); console.log('FAILED', n, e.message); const p = (await b.pages()).pop(); await p?.screenshot({ path: path.join(OUT, `fault-${n}.png`) }).catch(() => {}); });
+} finally {
+  fs.writeFileSync(SPOTS, JSON.stringify(spots, null, 1));
+  await b?.disconnect(); try { execFileSync(exe, ['close', '--user-data-dir', prof], { env, stdio: 'ignore', timeout: 20000 }); } catch {}
+  site.closeAllConnections(); site.close(); await sleep(2500);
+  for (const f of mine()) if (!had.has(f)) fs.rmSync(path.join(DL, f), { force: true });
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 500 }); } catch { console.log('left behind', root); }
+}
+process.exit(failed.length ? 1 : 0);

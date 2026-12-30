@@ -89,7 +89,9 @@ try {
     facts.dashText = (await ev(`document.body.innerText`)).slice(0, 1500);
   });
   await send('Target.activateTarget', { targetId: ids.fieldnotes }); await sleep(1500);
-  await on(ids.fieldnotes, async (c, ev) => { for (const [w, h, k] of [[1440, 810, ''], [600, 960, '-v']]) { await size(c, w, h); await sleep(300); await ev(`scrollTo(0,document.getElementById('c').getBoundingClientRect().top+scrollY-innerHeight*.58);0`); await sleep(300); await shot(c, 'article' + k); } });
+  await on(ids.fieldnotes, async (c, ev) => { for (const [w, h, k] of [[1440, 810, ''], [600, 960, '-v']]) { await size(c, w, h); await sleep(300); await ev(`scrollTo(0,document.getElementById('c').getBoundingClientRect().top+scrollY-innerHeight*.58);0`); await sleep(300); await shot(c, 'article' + k);
+    for (const [n, s] of [' it', ' it was', ' it was worth', ' it was worth every', ' it was worth every wave.'].entries()) { await ev(`document.getElementById('c').value=${JSON.stringify('Thank you for this. We took the early boat last year and' + s)};0`); await sleep(120); await shot(c, `article-${n + 1}${k}`); }
+    await ev(`document.getElementById('c').value='Thank you for this. We took the early boat last year and';0`); } });
   // The radio page's own right-click menu.
   await send('Target.activateTarget', { targetId: ids.nightradio }); await sleep(1500);
   await on(ids.nightradio, async (c) => {

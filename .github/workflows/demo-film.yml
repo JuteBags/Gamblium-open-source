@@ -58,8 +58,9 @@ jobs:
           node core/render/readcheck.mjs "$FILM" || fail=1
           node core/render/readcheck.mjs "$FILM" --q fmt=v --size 1080x1920 || fail=1
           for f in h v; do
-            [ $f = v ] && a="--q fmt=v --size 1080x1920" || a=""
-            node core/render/still.mjs "$FILM" --range 0:59:1 $a --out "$FILM/out/contact-$f" > /dev/null
+            [ $f = v ] && a="--q fmt=v --size 1080x1920" || a=""; [ $f = v ] && n=gamblium-demo-vertical || n=gamblium-demo
+            end=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$FILM/out/$n.mp4" | awk '{print int($1) - 1}')
+            node core/render/still.mjs "$FILM" --range 0:$end:1 $a --out "$FILM/out/contact-$f" > /dev/null
             .venv/bin/python core/render/sheet.py "$FILM/out/contact-$f.jpg" $(ls "$FILM/out/contact-$f"/*.jpg | sort -V) --cols 10 --w 320
           done
           exit $fail

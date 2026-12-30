@@ -1,348 +1,316 @@
-// "Runs only what you use": the picture, as a function of time. 1920x1080, or 1080x1920 with ?fmt=v.
-// The library's page contract: DUR, render(t), READY, EV (sound events), TEXTS(t) (reading-time check).
-import { clamp, lerp, seg, ss, eio, eo, ei, back, mulberry, hash } from '/core/lib.js';
-
-const V = new URLSearchParams(location.search).get('fmt') === 'v';
-const W = innerWidth, H = innerHeight, C = document.getElementById('c'), X = C.getContext('2d');
-C.width = W; C.height = H;
-const DUR = 60;
-const COL = { black: '#030304', ember: '#F2A65A', red: '#FF6B5E', frost: '#8FA3C4', deep: '#3F5A85', fog: '#EEF0F3', ink: '#121316', white: '#F2F4F8' };
-const THEME = {
-  dark: { card: '#1C1E22', head: '#26292E', line: '#3E424B', ink: '#E4E6EB', mid: '#8B909A', soft: '#454953' },
-  light: { card: '#FFFFFF', head: '#F3F4F7', line: '#CDD1D9', ink: '#1B1C1F', mid: '#8B909A', soft: '#DDE0E6' },
-};
+// "One click, one result": the Gamblium demo film as a list of short shots. 1920x1080, or 1080x1920 with ?fmt=v.
+// Every shot has its own clock (u, seconds from its start) and its own length, so the wide and the tall film are two
+// edits of the same shots. The library's page contract: DUR, render(t), READY, EV (sound events), TEXTS(t).
+import * as K from './kit.js';
+const { V, W, H, X, COL, rr, font, mix, alpha, stage, N, COLS, ROWS, TW, TH, pos, MID, order, born, USED, used, CLICK, tile, wall, home, cursor, diamond, logo, browser, clamp, lerp, seg, ss, eio, eo, ei, back, hash } = K;
 
 /* ---------- pictures ---------- */
-const IMG = {};
+const IMG = {}, v = V ? '-v' : '';
 const load = (k, f) => new Promise((r, j) => { const i = new Image(); i.onload = () => { IMG[k] = i; r(); }; i.onerror = () => j(new Error('missing ' + f)); i.src = 'shots/' + f; });
-const v = V ? '-v' : '';
-
-/* ---------- small helpers ---------- */
-const rr = (x, y, w, h, r) => { X.beginPath(); X.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2))); };
-const font = (px, wt = 600, fam = 'InterTight') => { X.font = `${wt} ${px}px ${fam}`; X.letterSpacing = fam === 'InterTight' ? `${-px * .022}px` : '0px'; };
-const mix = (a, b, t) => { const p = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)), A = p(a), B = p(b); return `rgb(${A.map((n, i) => Math.round(lerp(n, B[i], t))).join()})`; };
-const alpha = (a, f) => { X.save(); X.globalAlpha *= clamp(a); f(); X.restore(); };
-
-function stage(light, glow = 1) {
-  if (!light) {
-    X.fillStyle = COL.black; X.fillRect(0, 0, W, H);
-    const g = X.createRadialGradient(W * .5, H * .1, 0, W * .5, H * .1, Math.max(W, H) * .75); g.addColorStop(0, `rgba(120,128,146,${.17 * glow})`); g.addColorStop(1, 'rgba(120,128,146,0)'); X.fillStyle = g; X.fillRect(0, 0, W, H);
-  } else {
-    X.fillStyle = COL.fog; X.fillRect(0, 0, W, H);
-    const g = X.createRadialGradient(W * .5, H * .3, 0, W * .5, H * .3, Math.max(W, H) * .7); g.addColorStop(0, 'rgba(255,255,255,.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); X.fillStyle = g; X.fillRect(0, 0, W, H);
-  }
-  X.lineWidth = 1;
-  for (let i = 0; i * 48 < Math.max(W, H); i++) {
-    X.strokeStyle = light ? `rgba(18,19,22,${i % 4 ? .022 : .045})` : `rgba(255,255,255,${i % 4 ? .022 : .045})`;
-    X.beginPath(); X.moveTo(i * 48 + .5, 0); X.lineTo(i * 48 + .5, H); X.moveTo(0, i * 48 + .5); X.lineTo(W, i * 48 + .5); X.stroke();
-  }
-}
-
-/* ---------- the wall: 45 tabs ---------- */
-const N = 45, COLS = V ? 5 : 9, ROWS = V ? 9 : 5;
-const TW = V ? 176 : 176, TH = V ? 128 : 132, GAP = V ? 20 : 20;
-const WALL = { w: COLS * TW + (COLS - 1) * GAP, h: ROWS * TH + (ROWS - 1) * GAP };
-WALL.x = (W - WALL.w) / 2; WALL.y = V ? 210 : 88;
-const pos = (i) => ({ x: WALL.x + (i % COLS) * (TW + GAP), y: WALL.y + Math.floor(i / COLS) * (TH + GAP) });
-const MID = 22;
-const order = [...Array(N).keys()].sort((a, b) => { const d = (i) => Math.hypot((i % COLS) - (MID % COLS), Math.floor(i / COLS) - Math.floor(MID / COLS)) + hash(i) * .3; return d(a) - d(b); });
-const BURST = [0, .5, .75, 1, 1.25, 1.5, 1.7], COUNT = [1, 2, 4, 8, 16, 32, 45];
-const born = Array(N); order.forEach((i, k) => { const b = COUNT.findIndex((c) => k < c), from = b ? COUNT[b - 1] : 0; born[i] = BURST[b] + (b > 2 ? .18 * (k - from) / (COUNT[b] - from) : 0); });
-const USED = V ? [6, 13, 21, 27, 33, 38] : [3, 11, 16, 24, 32, 37], used = new Set(USED);   // six in use
-const CLICK = MID;                                                                             // the frozen tab that is opened
-const RADIO = 19;                                                                             // the tab kept awake at 46 s
-const KIND = (i) => (i === CLICK ? 0 : i === RADIO ? 2 : Math.floor(hash(i + 40) * 6));
-
-// One tab as a small living page. `clock` is its own time: stop the clock and the page stops.
-function tile(i, x, y, w, h, o) {
-  const th = THEME[o.light ? 'light' : 'dark'], s = w / TW, r = 12 * s, c = o.clock + hash(i) * 9;
-  const sleep = o.sleep || 0, frost = o.frost || 0;
-  X.save();
-  alpha(1 - sleep, () => {
-    if (o.light) { X.shadowColor = 'rgba(30,36,50,.16)'; X.shadowBlur = 18 * s; X.shadowOffsetY = 6 * s; }
-    X.fillStyle = o.white ? (o.light ? '#121316' : '#F2F4F8') : th.card; rr(x, y, w, h, r); X.fill();
-  });
-  const T = o.white ? THEME[o.light ? 'dark' : 'light'] : th;
-  X.save(); rr(x, y, w, h, r); X.clip();
-  alpha(1 - sleep, () => {
-    X.fillStyle = T.head; X.fillRect(x, y, w, 26 * s);
-    const bx = x + 12 * s, by = y + 38 * s, bw = w - 24 * s, bh = h - 50 * s, k = KIND(i);
-    const bar = (px, py, pw, ph, col) => { X.fillStyle = col; rr(px, py, pw, ph, 3 * s); X.fill(); };
-    if (k === 0) { X.save(); X.beginPath(); X.rect(bx, by - 4 * s, bw, bh + 8 * s); X.clip(); const off = (c * 14) % 15; for (let n = 0; n < 8; n++) bar(bx, by + (n * 15 - off) * s, bw * (.62 + .38 * hash(n + Math.floor(c * 14 / 15) + i)), 6 * s, n % 5 ? T.soft : T.mid); X.restore(); }
-    if (k === 1) for (let n = 0; n < 7; n++) { const hh = bh * (.3 + .6 * (.5 + .5 * Math.sin(c * (2 + hash(n + i) * 2) + n * 1.7))); bar(bx + n * bw / 7 + 2 * s, by + bh - hh, bw / 7 - 5 * s, hh, n === Math.floor(c) % 7 ? T.ink : T.soft); }
-    if (k === 2) { for (let n = 0; n < 15; n++) { const hh = bh * (.15 + .75 * Math.abs(Math.sin(c * 5 + n * .9) * Math.sin(c * 2.3 + n))); bar(bx + n * bw / 15 + 1 * s, by + bh / 2 - hh / 2, bw / 15 - 3 * s, hh, T.mid); } }
-    if (k === 3) { bar(bx, by, bw, bh - 12 * s, T.soft); X.fillStyle = T.mid; X.beginPath(); X.arc(bx + bw * (.5 + .32 * Math.sin(c * 1.4)), by + bh * (.42 + .16 * Math.cos(c * 2.1)), 9 * s, 0, 7); X.fill(); bar(bx, by + bh - 6 * s, bw, 4 * s, T.soft); bar(bx, by + bh - 6 * s, bw * ((c * .06) % 1), 4 * s, T.ink); }
-    if (k === 4) for (let n = 0; n < 3; n++) { const p = clamp(((c * .7 + n * .33) % 1.6)), side = n % 2; alpha(p, () => bar(side ? bx + bw * .4 : bx, by + n * bh / 3, bw * (.45 + .15 * hash(n + i)), bh / 3 - 7 * s, side ? T.mid : T.soft)); }
-    if (k === 5) { bar(bx, by, bw * .42, bh, T.soft); for (let n = 0; n < 4; n++) bar(bx + bw * .5, by + n * bh / 4 + 2 * s, bw * .5 * (.6 + .4 * hash(n + i)), 6 * s, T.soft); X.strokeStyle = T.ink; X.lineWidth = 3 * s; X.beginPath(); X.arc(bx + bw * .21, by + bh / 2, 11 * s, c * 6, c * 6 + 4); X.stroke(); }
-    bar(x + 28 * s, y + 10 * s, w * (.3 + .25 * hash(i + 7)), 6 * s, T.mid);
-  });
-  // Frost: what "frozen" looks like in this film. A real frozen tab has no mark in the tab strip.
-  if (frost > 0 && sleep < 1) alpha((1 - sleep) * ss(frost * 1.4), () => {
-    X.fillStyle = o.light ? 'rgba(176,190,212,.62)' : 'rgba(143,163,196,.42)'; X.fillRect(x, y, w, h);
-    const rnd = mulberry(i * 17 + 3); X.strokeStyle = o.light ? 'rgba(255,255,255,.95)' : 'rgba(220,230,246,.7)'; X.lineWidth = 1.5 * s;
-    for (const [cx, cy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) for (let n = 0; n < 4; n++) {
-      let a = Math.atan2(y + h / 2 - cy, x + w / 2 - cx) + (rnd() - .5) * 1.5, L = (20 + rnd() * 34) * s * frost, px = cx, py = cy; X.beginPath(); X.moveTo(px, py);
-      for (let q = 0; q < 3; q++) { const nx = px + Math.cos(a) * L / 3, ny = py + Math.sin(a) * L / 3; X.lineTo(nx, ny); X.moveTo(nx, ny); X.lineTo(nx + Math.cos(a + .9) * L * .16, ny + Math.sin(a + .9) * L * .16); X.moveTo(nx, ny); X.lineTo(nx + Math.cos(a - .9) * L * .16, ny + Math.sin(a - .9) * L * .16); X.moveTo(nx, ny); px = nx; py = ny; a += (rnd() - .5) * .5; } X.stroke();
-    }
-  });
-  if (o.crack) {
-    const rnd = mulberry(i + 99), cx = x + w * .5, cy = y + h * .55; X.strokeStyle = '#fff'; X.lineWidth = 3 * s;
-    for (let n = 0; n < 9; n++) { let a = n / 9 * 6.283 + rnd() * .5, px = cx, py = cy; X.beginPath(); X.moveTo(px, py); for (let q = 0; q < 3; q++) { a += (rnd() - .5) * .8; px += Math.cos(a) * w * .22 * o.crack; py += Math.sin(a) * w * .22 * o.crack; X.lineTo(px, py); } X.stroke(); }
-  }
-  X.restore();
-  X.lineWidth = Math.max(1, 1.5 * s); X.strokeStyle = sleep > .5 ? (o.light ? '#B3B9C4' : '#4A4E58') : frost > .5 ? (o.light ? '#8FA3C4' : '#7F92B2') : T.line;
-  if (sleep > .5) X.setLineDash([7 * s, 6 * s]); rr(x, y, w, h, r); X.stroke(); X.setLineDash([]);
-  // The dot: this tab is running.
-  const dx = x + 15 * s, dy = y + 13 * s, run = (1 - clamp(frost * 2)) * (1 - sleep);
-  X.fillStyle = sleep > .5 ? (o.light ? '#C6CBD4' : '#3A3D45') : frost > .5 ? COL.deep : T.mid; X.beginPath(); X.arc(dx, dy, 5 * s, 0, 7); X.fill();
-  if (run > 0) alpha(run, () => {
-    const hot = o.white ? (o.light ? '#fff' : '#121316') : o.light ? '#3A3F4A' : mix(COL.ember, COL.red, o.heat || 0), p = .5 + .5 * Math.sin(c * (5 + hash(i) * 4));
-    if (!o.light && !o.white) { X.fillStyle = hot; alpha(.28 * p, () => { X.beginPath(); X.arc(dx, dy, (8 + 7 * p) * s, 0, 7); X.fill(); }); }
-    X.fillStyle = hot; X.beginPath(); X.arc(dx, dy, 5 * s, 0, 7); X.fill();
-  });
-  X.restore();
-}
-function wall(cam, each) {
-  X.save(); X.translate(W / 2 + (cam.dx || 0), H / 2 + (cam.dy || 0)); X.scale(cam.z, cam.z); X.translate(-cam.x, -cam.y);
-  for (let i = 0; i < N; i++) { const o = each(i); if (!o || o.s <= 0) continue; const p = pos(i), s = o.s ?? 1; tile(i, p.x + TW * (1 - s) / 2 + (o.jx || 0), p.y + TH * (1 - s) / 2 + (o.jy || 0), TW * s, TH * s, o); }
-  X.restore();
-}
-const home = { x: W / 2, y: H / 2, z: 1 };
-
-/* ---------- words ---------- */
-let texts = [];
-const CAPY = V ? H - 296 : H - 108;
-// One line at a time, always in the same place; it slides out from behind a hard edge.
-const LINES = [
-  [2.1, 4.85, '45 tabs open.', 0], [4.95, 7.0, 'You use 6.', 0],
-  [17.0, 19.95, 'Hidden tabs freeze.', 1], [22.0, 25.3, 'Back as you left it.', 2],
-  [26.2, 30.0, 'Memory low? Unused tabs go to sleep.', 1],
-  [39.5, 45.7, 'See what every tab costs.', 2], [48.2, 52.2, 'What you need stays awake.', 3],
+const T = (...n) => n.map((k) => [k, `tour/${k}${v}.png`]), TW1 = (...n) => n.map((k) => [k + '!', `tour/${k}.png`]);
+const FILES = [
+  ['a0', `article${v}.png`], ...[1, 2, 3, 4, 5].map((n) => ['a' + n, `article-${n}${v}.png`]), ['light', 'lockup-light.svg'], ['dark', 'lockup-dark.svg'], ['qr', 'qr.png'], ['save', 'tour/save.png'], ['ask', 'tour/ask-login.png'],
+  ...T('video', 'video-menu', 'pdf-type-0', 'pdf-type-1', 'pdf-type-2', 'pdf-type-3', 'pdf-type-4', 'pdf-type-5', 'pdf-type-6', 'pdf-edited', 'macro-1', 'macro-2', 'macro-3', 'macro-4', 'macro-5'), ...TW1('macro-8', 'video'),
+  ...['a01', 'a02', 'a03', 'a04', 'a05', 'a06', 'a07', 'b01', 'b02', 'b04'].map((n) => ['pt-' + n, `pentest/${n}.png`]),
+  ...(V ? [] : T('pdf-sign', 'pdf-signed', 'welcome-dark', 'welcome-light', 'newtab', 'newtab-light')),
+  ...TW1('downloads', 'sessions', 'commandbar', 'security', 't-look', 'imagetext'), ['tabs!', 'tabs.png'], ...(V ? [] : [...TW1('t-shortcuts', 'pdf-signed', 't-history', 't-popup'), ['awake!', 'menu-on.png']]),
 ];
-function lines(t) {
-  for (const [a, b, s, how] of LINES) {
-    if (t < a || t > b) continue;
-    const pill = how === 2 || (how === 3 && t < 49.7), px = V ? (s.length > 30 ? 54 : 74) : 66, i = eo(seg(t, a, a + .22)), o = ei(seg(t, b - .14, b));
-    font(px, 600); const w = X.measureText(s).width, y = CAPY;
-    X.save();
-    if (pill) { alpha(i * (1 - o), () => { X.fillStyle = 'rgba(8,9,11,.92)'; X.shadowColor = 'rgba(0,0,0,.35)'; X.shadowBlur = 40; X.shadowOffsetY = 12; rr(W / 2 - w / 2 - 44, y - px * .82, w + 88, px * 1.64, px * .82); X.fill(); }); }
-    X.beginPath(); X.rect(0, y - px * .7, W, px * 1.4); X.clip();
-    X.fillStyle = pill ? COL.white : how ? COL.ink : COL.white; X.textAlign = 'center'; X.textBaseline = 'middle';
-    X.fillText(s, W / 2, y + (1 - i) * px * 1.5 - o * px * 1.5); X.restore();
-    texts.push({ id: 'line', text: s, x0: W / 2 - w / 2, x1: W / 2 + w / 2, y0: y - px / 2, y1: y + px / 2 });
-  }
-}
+const SPOT = await (await fetch('shots/tour/spots.json')).json(), spot = (n, fx = .5, fy = .5) => { const s = SPOT[n + v]; return [s.x + s.w * fx, s.y + s.h * fy]; };
+
+/* ---------- where things go: pictures and captions never share space ---------- */
+const PIC = V ? { x: 60, y: 420, w: 960, h: 1080, r: 34 } : { x: 160, y: 46, w: 1600, h: 800, r: 24 };
+const CX = W / 2, CY = PIC.y + PIC.h / 2, CAPY = V ? 300 : 952, CAPX = V ? 88 : 72;
+let texts = [];
 const say = (id, s, x, y, px, col, o = {}) => {
   font(px, o.wt || 600, o.fam); X.textAlign = o.align || 'center'; X.textBaseline = 'middle'; X.fillStyle = col; X.fillText(s, x, y);
-  const w = X.measureText(s).width, x0 = X.textAlign === 'center' ? x - w / 2 : x; if (id) texts.push({ id, text: o.full || s, x0, x1: x0 + w, y0: y - px / 2, y1: y + px / 2 });
+  const w = X.measureText(s).width, x0 = X.textAlign === 'center' ? x - w / 2 : x; if (id) texts.push({ id, text: o.full || s, pass: o.pass, x0, x1: x0 + w, y0: y - px / 2, y1: y + px / 2 }); return w;
 };
-function cursor(x, y, down = 0, s = V ? 2.5 : 2.1) {
-  if (down) { X.strokeStyle = `rgba(120,130,150,${1 - down})`; X.lineWidth = 4; X.beginPath(); X.arc(x, y, 14 + 44 * eo(down), 0, 7); X.stroke(); }
-  X.save(); X.translate(x, y); X.scale(s, s); X.shadowColor = 'rgba(0,0,0,.4)'; X.shadowBlur = 8; X.shadowOffsetY = 3;
-  X.beginPath(); X.moveTo(0, 0); X.lineTo(0, 20); X.lineTo(5.2, 15.4); X.lineTo(8.6, 23); X.lineTo(12.2, 21.4); X.lineTo(8.9, 14); X.lineTo(15.6, 14); X.closePath();
-  X.fillStyle = '#111214'; X.fill(); X.shadowColor = 'transparent'; X.strokeStyle = '#fff'; X.lineWidth = 1.7; X.stroke(); X.restore();
+// One frosted pill, one place: up from a hard edge in four frames, gone on a cut.
+function caption(u, a, b, s, id) {
+  if (u < a || u >= b) return; const i = eo(seg(u, a, a + .134)), px = (font(CAPX, 600), Math.min(CAPX, CAPX * (W - 230) / X.measureText(s).width)); font(px, 600); const w = X.measureText(s).width, y = CAPY, h = px * 1.7;
+  X.save(); X.beginPath(); X.rect(0, y - h / 2 - 40, W, h + 80); X.clip(); X.translate(0, (1 - i) * h * 1.3);
+  X.save(); X.fillStyle = 'rgba(30,33,39,.96)'; X.shadowColor = 'rgba(0,0,0,.35)'; X.shadowBlur = 30; X.shadowOffsetY = 10; rr(CX - w / 2 - px * .7, y - h / 2, w + px * 1.4, h, h / 2); X.fill(); X.restore();
+  X.strokeStyle = 'rgba(255,255,255,.2)'; X.lineWidth = 1.5; rr(CX - w / 2 - px * .7, y - h / 2, w + px * 1.4, h, h / 2); X.stroke();
+  X.fillStyle = COL.white; X.textAlign = 'center'; X.textBaseline = 'middle'; font(px, 600); X.fillText(s, CX, y + 2); X.restore();
+  texts.push({ id: 'cap' + id, text: s, x0: CX - w / 2, x1: CX + w / 2, y0: y - px / 2, y1: y + px / 2 });
 }
-
-/* ---------- the mark ---------- */
-const DIAMOND = [[128, 9], [220, 108], [128, 247], [36, 108]];
-const diamond = (cx, cy, k) => { X.beginPath(); DIAMOND.forEach(([x, y], n) => X[n ? 'lineTo' : 'moveTo'](cx + (x - 128) * k, cy + (y - 118) * k)); X.closePath(); };
-const logo = (img, cx, cy, w) => { const h = w * img.height / img.width; X.drawImage(img, cx - w / 2, cy - h / 2, w, h); };
+const note = (s, light) => say('note', s, CX, V ? 1534 : 1044, V ? 26 : 22, light ? '#6A707C' : '#8B909A', { wt: 500, fam: 'Inter', pass: true });
 
 /* ---------- a real page in a window ---------- */
-const PAGE = V ? { w: 600, h: 960 } : { w: 1440, h: 810 };
-// view: the part of the page shown, in page pixels {x, y (its centre), z}; r: where on screen.
-function page(img, r, view, light = true, blend) {
-  const base = Math.max(r.w / PAGE.w, r.h / PAGE.h) * view.z, vw = r.w / base, vh = r.h / base, sx = clamp(view.x - vw / 2, 0, PAGE.w - vw), sy = clamp(view.y - vh / 2, 0, PAGE.h - vh), d = img.width / PAGE.w;
-  X.save(); X.shadowColor = light ? 'rgba(30,36,50,.28)' : 'rgba(0,0,0,.6)'; X.shadowBlur = 70; X.shadowOffsetY = 26; X.fillStyle = '#fff'; rr(r.x, r.y, r.w, r.h, r.r); X.fill(); X.restore();
-  X.save(); rr(r.x, r.y, r.w, r.h, r.r); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(img, sx * d, sy * d, vw * d, vh * d, r.x, r.y, r.w, r.h);
-  if (blend) alpha(blend[1], () => X.drawImage(blend[0], sx * d, sy * d, vw * d, vh * d, r.x, r.y, r.w, r.h));
-  X.restore(); X.strokeStyle = 'rgba(18,19,22,.14)'; X.lineWidth = 1.5; rr(r.x, r.y, r.w, r.h, r.r); X.stroke();
-  return (px, py) => [r.x + (px - sx) * base, r.y + (py - sy) * base];
-}
 const lerpR = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), w: lerp(a.w, b.w, t), h: lerp(a.h, b.h, t), r: lerp(a.r, b.r, t) });
-const WIN = V ? { x: 90, y: 84, w: 900, h: 1440, r: 34 } : { x: 220, y: 40, w: 1480, h: 832, r: 24 };
+const lerpV = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: Math.exp(lerp(Math.log(a.z), Math.log(b.z), t)) });
 const tileR = (i) => ({ ...pos(i), w: TW, h: TH, r: 12 });
-
-// A plain browser window in Gamblium's dark look: a tab, a "+", an address, a page. `k` fades its bars as it shrinks to a tile.
-function browser(r, k) {
-  const s = r.w / (V ? 960 : 1300), f = V ? 1.25 : 1, th = 64 * f * s, ah = 58 * f * s;
-  X.save(); X.shadowColor = 'rgba(190,200,222,.28)'; X.shadowBlur = 90 * k; X.fillStyle = '#101114'; rr(r.x, r.y, r.w, r.h, r.r); X.fill(); X.restore();
-  X.save(); rr(r.x, r.y, r.w, r.h, r.r); X.clip();
-  const tw = 330 * f * s, tx = r.x + 16 * s, ty = r.y + 11 * f * s; X.fillStyle = '#2B2E34'; rr(tx, ty, tw, th, 14 * s); X.fill(); X.fillRect(r.x, r.y + th, r.w, ah);
-  X.fillStyle = '#F2F4F8'; X.textAlign = 'left'; X.textBaseline = 'middle'; font(20 * f * s, 500, 'Inter'); X.fillText('A week on the Konkan coast', tx + 40 * f * s, r.y + 38 * f * s);
-  X.fillStyle = '#C9CED8'; rr(tx + 14 * f * s, r.y + 30 * f * s, 16 * f * s, 16 * f * s, 4 * s); X.fill();
-  const px = tx + tw + 34 * f * s, py = r.y + 37 * f * s; X.fillStyle = '#26292E'; X.beginPath(); X.arc(px, py, 20 * f * s, 0, 7); X.fill(); X.strokeStyle = '#F2F4F8'; X.lineWidth = 3 * f * s; X.beginPath(); X.moveTo(px - 9 * f * s, py); X.lineTo(px + 9 * f * s, py); X.moveTo(px, py - 9 * f * s); X.lineTo(px, py + 9 * f * s); X.stroke();
-  X.fillStyle = '#15171A'; rr(r.x + 22 * s, r.y + th + 9 * f * s, r.w - 44 * s, ah - 18 * f * s, 20 * f * s); X.fill(); X.fillStyle = '#B9BEC9'; font(19 * f * s, 500, 'Inter'); X.fillText('fieldnotes.example', r.x + 50 * s, r.y + th + ah / 2 + s);
-  const y = r.y + th + ah, h = r.h - th - ah, d = IMG.article.width / PAGE.w, b = r.w / PAGE.w, vh = Math.min(PAGE.h, h / b); X.drawImage(IMG.article, 0, (PAGE.h - vh) * .8 * d, PAGE.w * d, vh * d, r.x, y, r.w, h); X.restore();
-  X.strokeStyle = 'rgba(255,255,255,.22)'; X.lineWidth = 1.5; rr(r.x, r.y, r.w, r.h, r.r); X.stroke();
-  return [px, py];
+// view {x, y: the centre, in page pixels; z: screen pixels per page pixel}. Never shows past the page's edge.
+function frame(img, r, view, dpr = 2) {
+  const pw = img.width / dpr, ph = img.height / dpr, z = Math.max(view.z, r.w / pw, r.h / ph), vw = r.w / z, vh = r.h / z, sx = clamp(view.x - vw / 2, 0, pw - vw), sy = clamp(view.y - vh / 2, 0, ph - vh);
+  return { sx, sy, vw, vh, z, at: (p) => [r.x + (p[0] - sx) * z, r.y + (p[1] - sy) * z] };
 }
-
-/* ---------- states over time ---------- */
-const FREEZE = 10, frostAt = (i) => 16.5 + ((i % COLS) + Math.floor(i / COLS) * .35 + hash(i) * .6) / (COLS + ROWS * .35) * 2;
-const sleepers = order.filter((i) => !used.has(i) && i !== CLICK && i !== RADIO).sort((a, b) => hash(a + 5) - hash(b + 5)).slice(0, 28), sleepAt = {}; sleepers.forEach((i, n) => { sleepAt[i] = 26.75 + n * .0625; });
-const heat = (t) => ss(seg(t, 6.5, 10));
-
-/* ---------- the film ---------- */
-function act1(t) { // 0-10 and frozen until the iris has covered it
-  const T = Math.min(t, FREEZE); stage(false, 1 + heat(T) * .4);
-  const p = pos(MID), z0 = V ? 4.4 : 5.2, k = eio(seg(T, .45, 2.1)), push = ss(seg(T, 7, 10)), z = Math.exp(lerp(Math.log(z0), 0, k)) * lerp(1, 1.1, push);
-  const cx = lerp(p.x + TW / 2, W / 2, k), cy = lerp(p.y + TH / 2, H / 2, k), shake = heat(T) * 3.2;
-  wall({ x: cx, y: cy, z }, (i) => {
-    const s = i === MID ? 1 : back(seg(T, born[i], born[i] + .24), 1.3); if (T < born[i] || (i === MID && T < .85)) return null;
-    const j = Math.floor(T * 30), white = used.has(i) ? ss(seg(T, 4.95 + USED.indexOf(i) * .125, 5.1 + USED.indexOf(i) * .125)) : 0;
-    return { s: s * (used.has(i) ? 1 + .08 * Math.sin(Math.PI * seg(T, 4.95 + USED.indexOf(i) * .125, 5.35 + USED.indexOf(i) * .125)) : 1), clock: T * (1 + heat(T) * .25), heat: heat(T), white: white > .5, jx: (hash(i + j * 3) - .5) * shake, jy: (hash(i * 3 + j) - .5) * shake };
-  });
-  if (T < .9) { // the film opens on a browser with one tab: the page that comes back at 21 s
-    const u = eio(seg(T, .42, .88)), zz = z, tr = { x: W / 2 + (p.x - cx) * zz, y: H / 2 + (p.y - cy) * zz, w: TW * zz, h: TH * zz, r: 12 * zz }, r0 = V ? { x: 60, y: 330, w: 960, h: 1180, r: 30 } : { x: 310, y: 120, w: 1300, h: 840, r: 22 };
-    const q = lerpR(r0, tr, u), plus = browser(q, 1 - u), e = eio(seg(T, .02, .32));
-    alpha(1 - seg(T, .6, .75), () => cursor(lerp(plus[0] + (V ? 170 : 260), plus[0] + 4, e), lerp(plus[1] + (V ? 240 : 230), plus[1] + 4, e), seg(T, .36, .7)));
-  }
-  if (T > 7) { // the cost
-    const a = eo(seg(T, 7, 7.3)), bw = V ? 860 : 1240, bh = V ? 96 : 84, x = (W - bw) / 2, y = V ? H * .43 : H * .5 - bh / 2, f = .16 + .8 * eo(seg(T, 7.1, 9.9)) + (T > 9 ? Math.sin(T * 40) * .004 : 0), col = mix(COL.ember, COL.red, heat(T));
-    X.fillStyle = `rgba(3,3,4,${.72 * a})`; X.fillRect(0, 0, W, H);
-    X.save(); X.translate(0, (1 - a) * 40); X.globalAlpha = a;
-    X.save(); X.shadowColor = col; X.shadowBlur = 90 * heat(T); X.fillStyle = '#1B1C20'; rr(x, y, bw, bh, 26); X.fill(); X.restore();
-    X.save(); rr(x, y, bw, bh, 26); X.clip(); X.fillStyle = col; rr(x, y, bw * f, bh, 26); X.fill(); X.restore();
-    say('memory', 'Memory', x + 4, y - 58, V ? 74 : 66, COL.white, { align: 'left' }); X.restore();
-  }
+function page(img, r, view, dpr = 2, dark = false) {
+  const f = frame(img, r, view, dpr);
+  X.save(); X.shadowColor = dark ? 'rgba(0,0,0,.7)' : 'rgba(30,36,50,.28)'; X.shadowBlur = 60; X.shadowOffsetY = 22; X.fillStyle = dark ? '#000' : '#fff'; rr(r.x, r.y, r.w, r.h, r.r); X.fill(); X.restore();
+  X.save(); rr(r.x, r.y, r.w, r.h, r.r); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(img, f.sx * dpr, f.sy * dpr, f.vw * dpr, f.vh * dpr, r.x, r.y, r.w, r.h); X.restore();
+  X.strokeStyle = dark ? 'rgba(255,255,255,.2)' : 'rgba(18,19,22,.14)'; X.lineWidth = 1.5; rr(r.x, r.y, r.w, r.h, r.r); X.stroke(); return f.at;
 }
-const lightTile = (i, t, more = {}) => {
-  const f = used.has(i) ? 0 : ss(seg(t, frostAt(i), frostAt(i) + .35)), sl = sleepAt[i] ? ss(seg(t, sleepAt[i], sleepAt[i] + .3)) : 0;
-  return { light: true, white: used.has(i), clock: f > .2 ? frostAt(i) : t, frost: f, sleep: sl, s: 1 - .05 * Math.sin(Math.PI * seg(t, frostAt(i), frostAt(i) + .3)) * (used.has(i) ? 0 : 1), ...more };
+const card = (x, y, w, h, r, fill, shadow = 'rgba(30,36,50,.24)') => { X.save(); X.shadowColor = shadow; X.shadowBlur = 50; X.shadowOffsetY = 18; X.fillStyle = fill; rr(x, y, w, h, r); X.fill(); X.restore(); };
+const ring = (x, y, w, h, k) => { if (k <= 0 || k >= 1) return; const g = 10 + 26 * eo(k); X.strokeStyle = `rgba(63,90,133,${1 - k})`; X.lineWidth = 6; rr(x - g, y - g, w + 2 * g, h + 2 * g, 18 + g); X.stroke(); };
+const kick = (r, u, d = .2) => { const a = 1 - eo(seg(u, 0, d)); return { ...r, y: r.y + a * 90 }; };   // a shot arrives with a short push, never a fade
+
+/* ---------- the shots ---------- */
+const S = {};
+const clock0 = 3.5;                                                  // the wall's clock carries on from the opening
+S.burst = { // one tab becomes 45
+  cap: [[1.3, 9, '45 tabs open']],
+  ptr: (d) => [[0, () => { const p = PLUS; return [p[0] + (V ? 170 : 260), p[1] + (V ? 240 : 230)]; }], [.36, () => PLUS, 1], [.62, null]],
+  draw(u) {
+    stage(false); const p = pos(MID), z0 = V ? 4.4 : 5.2, k = eio(seg(u, .45, 2.1)), z = Math.exp(lerp(Math.log(z0), 0, k)), cx = lerp(p.x + TW / 2, CX, k), cy = lerp(p.y + TH / 2, H / 2, k);
+    wall({ x: cx, y: cy, z }, (i) => (u < born[i] || (i === MID && u < .85) ? null : { s: i === MID ? 1 : back(seg(u, born[i], born[i] + .24), 1.3), clock: u }));
+    if (u < .9) { const e = eio(seg(u, .42, .88)), tr = { x: CX + (p.x - cx) * z, y: H / 2 + (p.y - cy) * z, w: TW * z, h: TH * z, r: 12 * z }; PLUS = browser(lerpR(WIN0, tr, e), 1 - e, IMG.a0); }
+  },
+  ev: () => [...born.map((t, i) => ({ t, type: 'spawn', i }))],
+};
+const WIN0 = V ? { x: 60, y: 430, w: 960, h: 1060, r: 30 } : { x: 310, y: 90, w: 1300, h: 780, r: 22 };
+let PLUS = (() => { const s = WIN0.w / (V ? 960 : 1300), f = V ? 1.25 : 1; return [WIN0.x + 16 * s + 364 * f * s, WIN0.y + 37 * f * s]; })();
+
+S.heat = { // six are used; the rest cost memory all the same
+  cap: [[0, 9, 'You use 6']],
+  draw(u) {
+    const h = ss(seg(u, .3, 1.7)), t = clock0 + u; stage(false, 1 + h * .5);
+    wall({ ...home, z: 1 + .05 * ss(seg(u, 0, 2)) }, (i) => { const j = Math.floor(u * 30), n = USED.indexOf(i), w = n >= 0 && u >= n * .05, shake = h * 4; return { s: n >= 0 ? 1 + .12 * Math.sin(Math.PI * seg(u, n * .05, n * .05 + .25)) : 1, clock: t * (1 + h * .3), heat: h, white: w, jx: (hash(i + j * 3) - .5) * shake, jy: (hash(i * 3 + j) - .5) * shake }; });
+    if (u > .5) { const a = eo(seg(u, .5, .65)), bw = V ? 900 : 1240, bh = V ? 116 : 100, x = (W - bw) / 2, y = CY - bh / 2, f = .14 + .84 * eo(seg(u, .55, 1.95)), col = mix(COL.ember, COL.red, h);
+      X.fillStyle = `rgba(3,3,4,${.5 * a})`; X.fillRect(0, 0, W, H); X.save(); X.translate(0, (1 - a) * 60);
+      X.save(); X.shadowColor = col; X.shadowBlur = 100 * h; X.fillStyle = '#1B1C20'; rr(x, y, bw, bh, 28); X.fill(); X.restore(); X.save(); rr(x, y, bw, bh, 28); X.clip(); X.fillStyle = col; rr(x, y, bw * f, bh, 28); X.fill(); X.restore();
+      font(V ? 54 : 48, 700); X.textAlign = 'left'; X.textBaseline = 'middle'; X.fillStyle = '#14100C'; X.fillText('Memory', x + 34, y + bh / 2 + 2); X.restore(); }
+  },
+  ev: () => [...USED.map((i, n) => ({ t: n * .05, type: 'use', n })), { t: .5, type: 'bar' }],
+};
+S.mark = { // hard stop; the diamond opens and is Gamblium; it goes into the pointer
+  ptr: (d) => [[d * .97, () => [CX, CY]]], late: .9,
+  draw(u, d) {
+    const q = u / d, cy = CY, open = ei(seg(q, .14, .3)), k = .72 * Math.exp(open * 3.8); X.fillStyle = COL.black; X.fillRect(0, 0, W, H);
+    if (q > .14) { X.save(); if (q < .3) { diamond(CX, cy, k); X.clip(); } stage(true); X.restore(); }
+    if (q < .3) { const L = 640 * k; X.save(); X.lineWidth = 6; X.strokeStyle = COL.white; X.shadowColor = COL.white; X.shadowBlur = 24; X.setLineDash([L * ss(seg(q, 0, .13)), L * 2]); diamond(CX, cy, k); if (q > 0) X.stroke(); X.restore(); }
+    if (q > .28) { const a = back(seg(q, .28, .42), 1.4), o = ei(seg(q, .86, .97)); alpha(1 - seg(q, .95, .97), () => logo(IMG.light, CX, cy, (V ? 860 : 1080) * lerp(.7, 1, a) * (1 - o * .96))); }
+  },
+  ev: (d) => [{ t: 0, type: 'tap' }, { t: d * .14, type: 'iris' }, { t: d * .3, type: 'logo' }],
+};
+const frostAt = (i) => .2 + ((i % COLS) + Math.floor(i / COLS) * .35 + hash(i) * .6) / (COLS + ROWS * .35) * 1.3;
+const sleepers = order.filter((i) => !used.has(i) && i !== CLICK).sort((a, b) => hash(a + 5) - hash(b + 5)).slice(0, 28), sleepAt = {}; sleepers.forEach((i, n) => { sleepAt[i] = 1.9 + n * .035; });
+const calm = (i, u) => { const f = used.has(i) ? 0 : ss(seg(u, frostAt(i), frostAt(i) + .25)); return { light: true, white: used.has(i), clock: f > .2 ? 6 + frostAt(i) : 6 + u, frost: f, sleep: sleepAt[i] ? ss(seg(u, sleepAt[i], sleepAt[i] + .2)) : 0 }; };
+const inTile = () => { const p = pos(CLICK); return [p.x + TW * .55, p.y + TH * .6]; };
+S.frost = { // the rest pause; the ones left longest go to sleep
+  cap: [[.5, 9, 'The rest pause, then sleep']], note: 'Illustration', light: true,
+  ptr: (d) => [[d - .7, inTile], [d - .1, inTile, 1]],
+  draw(u, d) { stage(true); wall({ ...home, z: 1 }, (i) => ({ ...calm(i, u), s: back(seg(u, hash(i) * .1 - .12, .1 + hash(i) * .1), 1.2) * (1 - .06 * Math.sin(Math.PI * seg(u, frostAt(i), frostAt(i) + .25)) * !used.has(i)), crack: i === CLICK ? eo(seg(u, d - .1, d)) : 0 })); },
+  ev: (d) => [{ t: 0, type: 'wall' }, ...[...Array(N).keys()].filter((i) => !used.has(i)).map((i) => ({ t: frostAt(i), type: 'frost', i, pan: (i % COLS) / (COLS - 1) * 2 - 1 })), ...sleepers.map((i, n) => ({ t: sleepAt[i], type: 'sleep', n })), { t: d - .1, type: 'crack' }],
+};
+const BOX = V ? { x: 300, y: 600, z: 1.61 } : { x: 718, y: 500, z: 2 }, END = V ? [252, 583] : [812, 498];
+const BLK = V ? 40 : 40, BGAP = 11, blkX = (cx) => cx - (15 * BLK + 14 * BGAP) / 2;
+const HALF = (n) => (V ? { x: 0, y: n * 700, w: W, h: n ? 1220 : 700 } : { x: n * W / 2, y: 0, w: W / 2, h: 830 }), BY = V ? 440 : 480;
+const block = (n, i) => { const b = HALF(n); return { x: blkX(b.x + b.w / 2) + (i % 15) * (BLK + BGAP), y: b.y + BY + Math.floor(i / 15) * (BLK + BGAP), w: BLK, h: BLK, r: 9 }; };
+S.comment = { // the paused tab, exactly as it was left: finish the sentence
+  cap: [[.35, 9, 'Back as you left it']], light: true,
+  ptr: (d) => [[.55, (u) => frame(IMG.a0, PIC, viewC(u)).at(END), 1], [.85, null]],
+  draw(u, d) {
+    stage(true); const a = eio(seg(u, 0, .24)), o = ei(seg(u, d - .22, d)); if (u < .24) wall(home, (i) => (i === CLICK ? null : calm(i, 9)));
+    const n = u < .8 ? 0 : Math.min(5, 1 + Math.floor((u - .8) / .19)); let r = lerpR(tileR(CLICK), PIC, a); if (o) r = lerpR(r, block(1, 0), o); page(IMG['a' + n], r, a < 1 ? { ...BOX, z: 1 } : o ? { ...BOX, z: 1 } : viewC(u));
+    if (u < .5) for (let k = 0; k < 16; k++) { const q = seg(u, 0, .5), an = k / 16 * 6.283 + hash(k), p = pos(CLICK), l = eo(q) * (260 + 300 * hash(k + 3)); alpha(1 - q, () => { X.save(); X.translate(p.x + TW / 2 + Math.cos(an) * l, p.y + TH / 2 + Math.sin(an) * l + q * q * 160); X.rotate(an + q * 4); X.fillStyle = k % 2 ? '#fff' : '#B4C2D8'; X.beginPath(); X.moveTo(0, -13); X.lineTo(11, 9); X.lineTo(-9, 11); X.fill(); X.restore(); }); }
+  },
+  ev: (d) => [{ t: 0, type: 'open' }, ...[...Array(12).keys()].map((n) => ({ t: .8 + n * .08, type: 'key', n })), { t: d - .22, type: 'close' }],
+};
+const viewC = (u) => lerpV({ ...BOX, z: V ? 1.6 : 1.12 }, BOX, eio(seg(u, .2, .5)));
+// 45 blocks a side, from the median of three measured runs: 4 running, 13 paused, 28 asleep (docs/features-diff.md).
+const BAR = V ? { x: 90, y: 900, w: 900, h: 60, r: 30 } : { x: 330, y: 520, w: 1260, h: 56, r: 28 };
+S.numbers = {
+  draw(u, d) {
+    const o = ei(seg(u, d - .4, d - .05)), up = -H * o; stage(true);
+    X.save(); X.translate(0, up); const A = HALF(0), B = HALF(1); X.fillStyle = COL.black; X.fillRect(A.x, A.y, A.w, A.h); X.fillStyle = '#fff'; X.fillRect(B.x, B.y, B.w, B.h); if (!V) { X.fillStyle = COL.fog; X.fillRect(0, 830, W, H); }
+    [['Brave', 4.4], ['Gamblium', 1.8]].forEach(([name, val], ours) => {
+      const b = HALF(ours), cx = b.x + b.w / 2, c0 = -.05 + ours * .3, land = c0 + .7;
+      say(null, name, cx, b.y + (V ? 150 : 120), V ? 56 : 52, ours ? '#555B66' : '#9DA1AA', { wt: 500 });
+      const pop = 1 + .09 * Math.sin(Math.PI * seg(u, land, land + .22)); X.save(); X.globalAlpha *= 1; X.translate(cx, b.y + (V ? 300 : 300)); X.scale(pop, pop); say(null, (val * eo(seg(u, c0, land))).toFixed(1) + ' GB', 0, 0, V ? 210 : 230, ours ? COL.ink : mix(COL.ember, COL.red, .35)); X.restore();
+      texts.push({ id: 'n' + name, text: `${name} ${val} GB`, x0: b.x + 40, x1: b.x + b.w - 40, y0: b.y + 60, y1: b.y + 400 });
+      for (let i = 0; i < N; i++) { const t0 = i * .012 - .1; if (u < t0 && !(ours && !i)) continue; if (ours && o) continue; const r = block(ours, i), e = ours && !i ? 1 : back(seg(u, t0, t0 + .18), 1.3), st = !ours || i < 4 ? 0 : i < 17 ? 1 : 2, m = BLK * (1 - e) / 2, w = BLK * e;
+        X.fillStyle = !ours ? mix(COL.ember, COL.red, .5 + .5 * Math.sin(u * (5 + hash(i) * 5) + i)) : st === 0 ? COL.ink : st === 1 ? '#A9B7CE' : '#fff'; rr(r.x + m, r.y + m + (ours ? 0 : 4 * Math.sin(u * (7 + hash(i) * 5) + i)), w, w, 9); X.fill(); if (st === 2) { X.strokeStyle = '#B3B9C4'; X.lineWidth = 2; X.setLineDash([6, 5]); rr(r.x + m + 1, r.y + m + 1, w - 2, w - 2, 8); X.stroke(); X.setLineDash([]); } }
+      if (u > .7) say('leg' + ours, ours ? '13 paused, 28 asleep' : '45 tabs', cx, b.y + BY + 3 * BLK + 2 * BGAP + 54, V ? 38 : 34, ours ? '#555B66' : '#9DA1AA', { wt: 500, fam: 'Inter' });
+    });
+    { const px = V ? 46 : 42, y = V ? 700 : 120; font(px, 600); const w = X.measureText('Memory in use').width; X.fillStyle = COL.fog; rr(CX - w / 2 - 36, y - px * .85, w + 72, px * 1.7, px); X.fill(); X.strokeStyle = 'rgba(18,19,22,.16)'; X.lineWidth = 1.5; X.stroke(); say('what', 'Memory in use', CX, y + 1, px, COL.ink); }
+    if (u > .7) (V ? ['Same 45 tabs, 6 in use, after 8 min.', 'RAM, as installed, median of 3.', 'Sleeping tabs load again when opened'] : ['Same 45 tabs, 6 in use, after 8 min. RAM, as installed, median of 3', 'Sleeping tabs load again when opened']).forEach((s, n, all) => say('cond' + n, s, CX, (V ? 1416 : 912) + n * 62, V ? 40 : 38, n === all.length - 1 ? COL.ink : '#555B66', { wt: 500, fam: 'Inter' }));
+    X.restore();
+    if (o) for (let i = 0; i < N; i++) { const b = block(1, i), t = { x: BAR.x + (i / N) * BAR.w * .1, y: BAR.y, w: Math.max(BAR.h, BAR.w * .1 / N), h: BAR.h, r: BAR.r }, q = lerpR(b, t, o); X.fillStyle = mix(i < 4 ? '#121316' : i < 17 ? '#A9B7CE' : '#FFFFFF', '#3F5A85', o); rr(q.x, q.y, q.w, q.h, q.r); X.fill(); }
+  },
+  ev: (d) => [{ t: 0, type: 'whip' }, { t: .65, type: 'digit', n: 0 }, { t: .95, type: 'digit', n: 1 }, { t: d - .4, type: 'close' }],
+};
+const DROP = 1.2, BACK = 1.7, LANES = [[0, 1], [.3, 2], [.6, 4], [.9, 8]];
+S.download = { // one file, more connections; the line drops and it carries on from there
+  cap: [[1.6, 9, 'Resumes where it stopped']], note: 'Illustration', light: true,
+  draw(u, d) {
+    stage(true); const off = u >= DROP && u < BACK, n = LANES.filter(([a]) => u >= a).pop()[1], p = u < DROP ? .06 + .36 * (u / DROP) ** 1.4 : u < BACK ? .42 : .42 + .58 * eio(seg(u, BACK, 3.5)), done = u >= 3.5, x = BAR.x, y = BAR.y;
+    const out = eio(seg(u, d - .3, d));
+    card(x - 90, 130, BAR.w + 180, 590, 34, '#fff'); say(null, 'coast-survey.zip', x, 214, 58, COL.ink, { align: 'left' });
+    const st = done ? 'Done' : off ? 'No connection' : n + (n > 1 ? ' connections' : ' connection'); font(40, 600, 'Inter'); const sw = X.measureText(st).width + 56; X.fillStyle = done ? '#DCEFE3' : off ? '#FBE3E0' : '#EDF0F5'; rr(x + BAR.w - sw, 180, sw, 68, 34); X.fill(); say(null, st, x + BAR.w - sw / 2, 215, 40, done ? '#23603C' : off ? '#A3322A' : '#3A3F4A', { fam: 'Inter' });
+    for (let i = 0; i < 8; i++) { const on = i < n, ly = 300 + i * 24, a = on ? eo(seg(u, LANES.find(([, c]) => i < c)[0], LANES.find(([, c]) => i < c)[0] + .15)) : 0; X.fillStyle = '#EDF0F5'; rr(x, ly, BAR.w, 10, 5); X.fill(); if (!a) continue; X.save(); X.beginPath(); X.rect(x, ly - 2, BAR.w * a, 14); X.clip(); X.fillStyle = off ? '#D9A7A1' : done ? '#8FB9A0' : '#3F5A85'; if (done) { rr(x, ly, BAR.w, 10, 5); X.fill(); } else for (let k = -1; k < 9; k++) { const q = (k + ((off ? DROP : u) * (1.9 + .3 * hash(i)) + hash(i + 3)) % 1) * BAR.w / 8; if (off && q > BAR.w * .5 && q < BAR.w * .62) continue; rr(x + q, ly, BAR.w / 13, 10, 5); X.fill(); } X.restore(); }
+    X.fillStyle = '#E3E7EE'; rr(x, y, BAR.w, BAR.h, BAR.r); X.fill(); X.fillStyle = off ? '#A9B2C2' : done ? '#3C8A5B' : '#3F5A85'; rr(x, y, Math.max(BAR.h, BAR.w * p), BAR.h, BAR.r); X.fill();
+    say(null, Math.round(48 * p) + ' of 48 MB', x, y + 118, 44, '#555B66', { align: 'left', fam: 'Inter', wt: 500 }); if (u >= BACK && u < 2.6) { X.fillStyle = COL.ink; X.fillRect(x + BAR.w * .42 - 2, y - 14, 4, BAR.h + 28); }
+    if (out) { X.save(); X.globalAlpha = 1; const f = frame(IMG.video, PIC, V0), a = f.at([SPOT.video.x, SPOT.video.y + SPOT.video.h]), r = lerpR(BAR, { x: a[0], y: a[1] - 8, w: SPOT.video.w * f.z, h: 8, r: 4 }, out); X.fillStyle = `rgba(238,240,243,${out})`; X.fillRect(0, 0, W, H); X.fillStyle = '#3C8A5B'; rr(r.x, r.y, r.w, r.h, r.r); X.fill(); X.restore(); }
+  },
+  ev: () => [...LANES.map(([t], n) => ({ t, type: 'lane', n })), { t: DROP, type: 'drop' }, { t: BACK, type: 'keep' }, { t: 3.5, type: 'done' }],
+};
+const V0 = V ? { x: 300, y: 400, z: 1.6 } : { x: 720, y: 400, z: 1 }, V1 = V ? { x: 390, y: 420, z: 2.15 } : { x: 880, y: 330, z: 1.95 };
+const RC = [V ? 311 : 741, V ? 278 : 154], ITEM = { save: V ? [400, 435] : [800, 311], text: V ? [410, 467] : [810, 343] };
+S.video = { // right-click a video, keep it
+  cap: [[.5, 9, 'Right-click, save video']], note: 'Sample page. Sequence shortened', light: true,
+  ptr: (d) => [[.45, (u) => frame(IMG.video, PIC, vv(u)).at(RC), 1], [1.1, (u) => frame(IMG.video, PIC, vv(u)).at(ITEM.save), 1], [1.95, () => sheet().at([413, 352]), 1], [2.7, null]],
+  draw(u, d) {
+    stage(true); const g = u < 2 ? 1 - eo(seg(u, 0, .16)) : 0; page(u >= .45 && u < 1.15 ? IMG['video-menu'] : IMG.video, { ...PIC, y: PIC.y + g * 70 }, vv(u));
+    if (u >= 1.15 && u < 2.0) { const r = sheet(), a = back(seg(u, 1.15, 1.3), 1.2); X.save(); rr(PIC.x, PIC.y, PIC.w, PIC.h, PIC.r); X.clip(); X.fillStyle = 'rgba(20,24,30,.45)'; X.fillRect(0, 0, W, H); X.restore(); X.save(); X.translate(CX, CY); X.scale(lerp(.8, 1, a), lerp(.8, 1, a)); X.translate(-CX, -CY); card(r.x, r.y, r.w, r.h, 30, '#fff'); rr(r.x, r.y, r.w, r.h, 30); X.save(); X.clip(); X.drawImage(IMG.save, 0, 0, 920, 768, r.x, r.y, r.w, r.h); X.restore(); X.restore(); }
+    if (u >= 2.0) { const a = back(seg(u, 2, 2.2), 1.5), q = ei(seg(u, d - .45, d - .05)), w = V ? 800 : 860, h = 150, y = CY - h / 2 + q * H; X.save(); X.translate(CX, y + h / 2); X.scale(a, a); card(-w / 2, -h / 2, w, h, 36, COL.ink, 'rgba(0,0,0,.5)'); X.fillStyle = '#3C8A5B'; X.beginPath(); X.arc(-w / 2 + 82, 0, 38, 0, 7); X.fill(); X.strokeStyle = '#fff'; X.lineWidth = 8; X.lineCap = 'round'; X.lineJoin = 'round'; X.beginPath(); X.moveTo(-w / 2 + 65, 1); X.lineTo(-w / 2 + 78, 15); X.lineTo(-w / 2 + 100, -13); X.stroke(); say(null, 'Lecture 4.mp4', -w / 2 + 146, -24, 46, '#fff', { align: 'left' }); say(null, '1080p, saved to Downloads', -w / 2 + 146, 30, V ? 38 : 36, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); X.restore(); }
+  },
+  ev: (d) => [{ t: 0, type: 'open' }, { t: 1.15, type: 'pop' }, { t: 2, type: 'done' }, { t: d - .45, type: 'close' }],
+};
+const vv = (u) => lerpV(V0, V1, u < 2 ? eio(seg(u, .3, .6)) : 1 - eio(seg(u, 2, 2.25)));
+const sheet = () => { const k = V ? 2 : 1.9, w = 460 * k, h = 384 * k, x = CX - w / 2, y = CY - h / 2; return { x, y, w, h, at: (p) => [x + p[0] * k, y + p[1] * k] }; };
+// The sign in the sample video, in page pixels: its words are read off the frame.
+const SIGN = [['Ferry times', 385, 104, 500], ['First boat', 562, 68, 740], ['Every hour', 666, 68, 740], ['Last boat', 770, 68, 740]], WORDS = ['Ferry times', 'First boat 06:40', 'Every hour until 18:40', 'Last boat 19:15'];
+S.frame = {
+  cap: [[.8, 9, 'Copy text from video']], note: 'Sample page. Words drawn over the real frame', light: true,
+  ptr: (d) => [[.25, () => frame(IMG.video, PIC, V1).at(RC), 1], [.75, () => frame(IMG.video, PIC, V1).at(ITEM.text), 1], [1.05, null]],
+  draw(u, d) {
+    stage(true); const vw = lerpV(V1, { x: 729, y: 360, z: 1.75 }, eio(seg(u, .78, 1.0))), at = page(u >= .25 && u < .78 ? IMG['video-menu'] : IMG.video, PIC, vw), z = vw.z, sc = 1080 / 2560;
+    if (u < .85) return; const cx = 1130, cy = 210, a = back(seg(u, 1.25, 1.42), 1.2);
+    if (a > 0) { X.save(); X.translate(cx + 290, cy + 230); X.scale(a, a); X.translate(-cx - 290, -cy - 230); card(cx, cy, 560, 450, 28, '#fff', 'rgba(0,0,0,.4)'); X.restore(); }
+    SIGN.forEach(([s, y, h, w], i) => { const p = at([180 + 372 * sc, 94 + (y + h * .1) * sc]), bw = w * sc * z, bh = h * 1.25 * sc * z, k = eo(seg(u, .85 + i * .06, .98 + i * .06)); if (u < 2.1) { X.fillStyle = 'rgba(143,163,196,.55)'; rr(p[0], p[1], bw * k, bh, 8); X.fill(); }
+      const f = eio(seg(u, 1.3 + i * .08, 1.62 + i * .08)); if (f > 0) { const tx = lerp(p[0], cx + 44, f), ty = lerp(p[1] + bh / 2, cy + 86 + i * 92 + (i ? 16 : 0), f) - Math.sin(Math.PI * f) * 90; say(null, WORDS[i], tx, ty, i ? 40 : 54, f > .75 ? COL.ink : '#fff', { align: 'left', wt: i ? 500 : 700, fam: i ? 'Inter' : 'InterTight' }); } });
+  },
+  ev: () => [...[0, 1, 2, 3].map((n) => ({ t: .85 + n * .06, type: 'lane', n })), { t: 1.62, type: 'done' }],
+};
+const P0 = V ? { x: 326, y: 340, z: 2.4 } : { x: 800, y: 345, z: 1.9 }, P1 = { x: 800, y: 690, z: 1.9 };
+S.pdf = { // type over a word in a PDF; then sign it
+  cap: [[.6, V ? 9 : 3.3, 'Edit the actual text'], ...(V ? [] : [[4, 9, 'Sign it']])], light: true,
+  ptr: (d) => [[.4, () => frame(IMG['pdf-type-0'], PIC, P0).at(spot('pdf-word')), 1], [.8, null], ...(V ? [] : [[4, () => frame(IMG['pdf-sign'], PIC, { x: 720, y: 405, z: 1.7 }).at(spot('pdf-ok')), 1], [4.9, null]])],
+  draw(u, d) {
+    stage(true); const out = ei(seg(u, d - .16, d)); X.save(); if (out) { X.translate(CX, 0); X.scale(1 - out, 1); X.translate(-CX, 0); }
+    const r = kick(PIC, u);
+    if (u < 3.35 || V) { const n = Math.floor((u - .65) / .15); page(IMG[u < 1.7 ? 'pdf-type-' + clamp(n, 0, 6) : 'pdf-edited'], r, lerpV(P0, { ...P0, z: P0.z * 1.06 }, seg(u, 0, 3.3))); } else if (u < 4.08) page(IMG['pdf-sign'], PIC, { x: 720, y: 405, z: 1.7 }); else page(IMG['pdf-signed'], PIC, lerpV({ ...P1, z: 1.5 }, P1, eo(seg(u, 4.08, 4.4)))); X.restore();
+  },
+  ev: (d) => [{ t: 0, type: 'whip' }, ...[0, 1, 2, 3, 4, 5].map((n) => ({ t: .8 + n * .15, type: 'key', n })), ...(V ? [] : [{ t: 3.35, type: 'pop' }, { t: 4.08, type: 'done' }]), { t: d - .16, type: 'whip' }],
+};
+const M = V ? { x: 300, y: 260, z: 1.75 } : { x: 487, y: 235, z: 1.75 }, MST = ['m-q', 'm-go', 'm-link', 'm-add'], MT = [.4, .9, 1.4, 1.9], STOP = 2.4, RT = [2.9, 3.15, 3.4, 3.65], DONE = 4;
+const mbar = () => { const k = V ? 2.6 : 2.2, s = SPOT['m-stop' + v], w = 236 * k, h = 48 * k; return { k, s, w, h, x: CX - w / 2, y: PIC.y + PIC.h - h - 34 }; };
+S.macro = { // show it once; it does the rest
+  cap: [[.3, 2.6, 'Show it once'], [2.95, 9, 'It does the rest']], note: 'Sample shop. Sequence shortened', light: true,
+  ptr: () => [...MST.map((s, i) => [MT[i], () => frame(IMG['macro-1'], PIC, M).at(spot(s, i ? .5 : .3)), 1]), [STOP, () => { const b = mbar(); return [b.x + b.w - 32 * b.k, b.y + b.h / 2]; }, 1], [2.75, null]],
+  draw(u, d) {
+    stage(true); if (u >= DONE) { page(IMG['macro-8!'], kick(PIC, u - DONE, .16), V ? { x: 490, y: 700, z: 2.1 } : { x: 625, y: 672, z: 2.2 }); return; }
+    const again = u >= 2.65, T0 = again ? RT : MT, n = T0.filter((t) => u >= t).length; page(IMG['macro-' + (n + 1)], kick(PIC, u), M); const f = frame(IMG['macro-1'], PIC, M);
+    { const b = mbar(), img = IMG['macro-' + (n + 1)]; // the page's own recording bar sits below this close view; bring it into it
+      if (!again) { X.save(); rr(b.x, b.y, b.w, b.h, b.h / 2); X.clip(); X.drawImage(img, (b.s.x - 164) * 2, (b.s.y - 1) * 2, 472, 92, b.x, b.y, b.w, b.h); X.restore(); } }
+    if (again) MST.forEach((s, i) => { const q = SPOT[s + v], p = f.at([q.x, q.y]); ring(p[0], p[1], q.w * f.z, q.h * f.z, seg(u, T0[i] - .12, T0[i] + .2)); });
+  },
+  ev: () => [{ t: 0, type: 'whip' }, ...RT.map((t, n) => ({ t, type: 'step', n })), { t: DONE, type: 'done' }],
+};
+S.watch = { // a price falls while you do something else
+  cap: [[.9, 9, 'It watches for you']], note: 'Illustration', light: true,
+  draw(u, d) {
+    stage(true); const f = eio(seg(u, .55, .8)), o = ei(seg(u, d - .18, d)), y = 470; X.save(); X.translate(CX, y); X.scale((1 - o) * back(seg(u, -.1, .12), 1.2), 1); X.translate(-CX, -y); card(CX - 620, 190, 1240, 560, 44, '#fff'); font(56, 600, 'Georgia'); say(null, 'The Monsoon Atlas', CX - 540, 290, 60, COL.ink, { align: 'left', fam: 'Georgia' }); say(null, 'Paper Lane Books', CX - 540, 362, 36, '#6A707C', { align: 'left', wt: 500, fam: 'Inter' });
+    X.save(); X.beginPath(); X.rect(CX - 560, 420, 1120, 280); X.clip(); say(null, '₹2,499', CX - 540, 565 - f * 290, 230, COL.ink, { align: 'left' }); say(null, '₹1,899', CX - 540, 565 + (1 - f) * 290, 230, '#23603C', { align: 'left' }); X.restore();
+    X.restore(); const a = back(seg(u, .8, 1), 1.1) * (1 - o); if (a > 0) { const w = 700, h = 150, x = W - 70 - w * a, yy = 60; card(x, yy, w, h, 26, COL.ink, 'rgba(0,0,0,.4)'); X.save(); X.fillStyle = '#C9D3E6'; diamond(x + 78, yy + 75, .3); X.fill(); X.restore(); say(null, 'Changed: The Monsoon Atlas', x + 140, yy + 52, 40, '#fff', { align: 'left' }); say(null, 'Now: ₹1,899', x + 140, yy + 102, 34, '#B9BEC9', { align: 'left', wt: 500, fam: 'Inter' }); }
+  },
+  ev: () => [{ t: 0, type: 'whip' }, { t: .6, type: 'drop2' }, { t: .8, type: 'ping' }],
+};
+function phoneBody(x, y, w, h) { card(x, y, w, h, 56, '#101114', 'rgba(20,24,34,.4)'); X.fillStyle = '#F7F8FA'; rr(x + 16, y + 16, w - 32, h - 32, 42); X.fill(); X.fillStyle = '#101114'; rr(x + w / 2 - 50, y + 32, 100, 22, 11); X.fill(); }
+const photo = (x, y, w, r = 16) => { const h = w * 9 / 16; X.save(); X.shadowColor = 'rgba(20,24,34,.35)'; X.shadowBlur = 34; X.shadowOffsetY = 12; X.fillStyle = '#fff'; rr(x, y, w, h, r); X.fill(); X.restore(); X.save(); rr(x, y, w, h, r); X.clip(); const s = SPOT.video; X.drawImage(IMG['video!'], s.x * 2, s.y * 2, s.w * 2, s.h * 2, x, y, w, h); X.restore(); };
+S.phone = { // scan, and photos and links go both ways
+  cap: [[V ? .9 : 1.1, 9, 'No app, no account']], note: 'Illustration', light: true,
+  draw(u, d) {
+    stage(true); const o = ei(seg(u, d - .25, d)), L = V ? { x: 90, y: 440, w: 900, h: 500 } : { x: 170, y: 90, w: 980, h: 720 }, F = V ? { x: 350, y: 1000, w: 380, h: 500 } : { x: 1310, y: 60, w: 400, h: 770 }, a = .5 * (1 - eo(seg(u, 0, .22))), on = u >= .85;
+    X.save(); X.globalAlpha = 1; card(L.x, L.y, L.w, L.h, 30, '#fff'); X.fillStyle = '#EDF0F5'; X.beginPath(); X.roundRect(L.x, L.y, L.w, 60, [30, 30, 0, 0]); X.fill(); X.fillStyle = '#B9BEC9'; for (let i = 0; i < 3; i++) { X.beginPath(); X.arc(L.x + 40 + i * 30, L.y + 30, 9, 0, 7); X.fill(); }
+    const q = V ? 330 : 440, qx = L.x + L.w / 2 - q / 2, qy = L.y + 60 + (L.h - 60 - q) / 2; if (!on) { X.imageSmoothingEnabled = false; X.drawImage(IMG.qr, qx, qy, q, q); X.imageSmoothingEnabled = true; }
+    X.save(); X.translate(a * 500 * (V ? 0 : 1), a * 600 * (V ? 1 : 0)); phoneBody(F.x, F.y, F.w, F.h); const sy = F.y + (V ? 90 : 130);
+    if (!on) { const m = seg(u, .3, .8), z = F.w - 130, bx = F.x + 65, by = F.y + F.h / 2 - z / 2; X.imageSmoothingEnabled = false; X.drawImage(IMG.qr, bx + 30, by + 30, z - 60, z - 60); X.imageSmoothingEnabled = true; X.strokeStyle = COL.deep; X.lineWidth = 8; for (const [px, py, sx, ssy] of [[bx, by, 1, 1], [bx + z, by, -1, 1], [bx, by + z, 1, -1], [bx + z, by + z, -1, -1]]) { X.beginPath(); X.moveTo(px + sx * 44, py); X.lineTo(px, py); X.lineTo(px, py + ssy * 44); X.stroke(); } X.fillStyle = COL.deep; X.fillRect(bx, by + z * m, z, 5); }
+    else { say(null, 'Connected', F.x + F.w / 2, sy, 40, '#23603C', { fam: 'Inter' }); const g = eio(seg(u, 1.9, 2.25)); if (g >= 1) { X.fillStyle = '#EDF0F5'; rr(F.x + 40, sy + (V ? 210 : 330), F.w - 80, 84, 20); X.fill(); say(null, 'fieldnotes.example', F.x + F.w / 2, sy + (V ? 252 : 372), 30, COL.deep, { fam: 'Inter' }); } } X.restore();
+    if (on) { const w0 = F.w - 90, x0 = F.x + 45, y0 = sy + (V ? 40 : 70), w1 = V ? 560 : 820, x1 = L.x + (L.w - w1) / 2, y1 = L.y + (V ? 110 : 130), g = eio(seg(u, 1.1, 1.5)); photo(x0, y0, w0); if (g > 0) { const w = lerp(w0, w1, g), yy = lerp(y0, y1, g) - Math.sin(Math.PI * g) * 60; photo(lerp(x0, x1, g), yy, w); } const k = eio(seg(u, 1.85, 2.25)); if (k > 0 && k < 1) { const lw = 420, px = lerp(L.x + L.w / 2, F.x + F.w / 2, k), py = lerp(L.y + L.h * .8, sy + (V ? 252 : 372), k) - Math.sin(Math.PI * k) * 80; card(px - lw / 2, py - 42, lw, 84, 42, '#fff'); say(null, 'fieldnotes.example', px, py, 34, COL.deep, { fam: 'Inter' }); } }
+    X.restore(); if (o) { X.fillStyle = `rgba(3,3,4,${o})`; X.fillRect(0, 0, W, H); }
+  },
+  ev: () => [{ t: .05, type: 'whip' }, { t: .85, type: 'keep' }, { t: 1.1, type: 'send' }, { t: 1.5, type: 'done' }, { t: 1.85, type: 'send' }],
+};
+const CMDS = ['gamblium-cli research open books.example', 'gamblium-cli research login'], ASKT = V ? 0 : 4;
+const askR = () => { const k = V ? 1.72 : 1.95, w = 560 * k, h = 420 * k; return { k, w, h, x: CX - w / 2, y: CY - h / 2 }; };
+function askCard(u, d) {
+  const r = askR(), a = back(seg(u, 0, .18), 1.1), f = ei(seg(u, d - .3, d)); X.save(); X.translate(CX, CY); X.scale(lerp(.86, 1, a), lerp(.86, 1, a)); X.translate(-CX, -CY); X.save(); X.shadowColor = 'rgba(190,200,222,.3)'; X.shadowBlur = 90; X.fillStyle = '#EEF0F3'; rr(r.x, r.y, r.w, r.h, 36); X.fill(); X.restore(); X.save(); rr(r.x, r.y, r.w, r.h, 36); X.clip(); X.imageSmoothingQuality = 'high'; X.drawImage(IMG.ask, r.x, r.y, r.w, r.h); X.restore(); X.restore();
+  const b = SPOT['ask-1h']; if (u > d * .55) { X.fillStyle = '#121316'; const g = f, x = r.x + b.x * r.k, y = r.y + b.y * r.k, q = lerpR({ x, y, w: b.w * r.k, h: b.h * r.k, r: 18 }, { x: -80, y: -80, w: W + 160, h: H + 160, r: 0 }, g); rr(q.x, q.y, q.w, q.h, q.r); X.fill(); if (!f) say(null, '1 hour', x + b.w * r.k / 2, y + b.h * r.k / 2 + 1, 15 * r.k, '#fff', { fam: 'Inter' }); }
+}
+const ask1 = (u) => { const r = askR(), b = SPOT['ask-1h']; return [r.x + (b.x + b.w / 2) * r.k, r.y + (b.y + b.h / 2) * r.k]; };
+S.agent = { // an agent drives a browser with no window; the person is asked
+  cap: V ? [[.3, 9, 'It asks first']] : [[.9, 3.95, 'Your AI’s own browser'], [4.4, 9, 'It asks first']], note: V ? '' : 'Dashed: a browser with no window. Illustration',
+  ptr: (d) => (V ? [[d * .55, ask1, 1]] : [[4 + (d - 4) * .55, ask1, 1]]),
+  draw(u, d) {
+    stage(false); if (u >= ASKT) return askCard(u - ASKT, d - ASKT);
+    card(160, 70, 1600, 260, 30, '#101114', 'rgba(0,0,0,.6)'); X.strokeStyle = 'rgba(255,255,255,.2)'; X.lineWidth = 1.5; rr(160, 70, 1600, 260, 30); X.stroke();
+    [[.1, 1.0], [2, 2.75]].forEach(([a, b], n) => { if (u < a) return; const s = CMDS[n], c = Math.floor(s.length * seg(u, a, b)); say(null, '>', 210, 150 + n * 94, 46, '#8FA3C4', { align: 'left', fam: 'monospace' }); const w = say(null, s.slice(0, c), 252, 150 + n * 94, 46, '#F2F4F8', { align: 'left', fam: 'monospace', wt: 500 }); if (u < b + .2) { X.fillStyle = '#F2F4F8'; X.fillRect(258 + w, 126 + n * 94, 22, 48); } });
+    if (u > 1.05) { const a = eo(seg(u, 1.05, 1.25)), r = { x: 420, y: 372, w: 1080, h: 474, r: 26 }; X.save(); X.globalAlpha = .62 * a; rr(r.x, r.y, r.w, r.h, r.r); X.clip(); const f = frame(IMG['macro-1'], r, { x: 530, y: 190, z: 1.45 }); X.drawImage(IMG['macro-1'], f.sx * 2, f.sy * 2, f.vw * 2, f.vh * 2, r.x, r.y, r.w, r.h); X.restore(); X.save(); X.setLineDash([22, 16]); X.lineDashOffset = -u * 60; X.strokeStyle = '#C9D3E6'; X.lineWidth = 4; rr(r.x, r.y, r.w, r.h, r.r); X.stroke(); X.restore(); }
+  },
+  ev: (d) => [...(V ? [] : [...[...Array(14).keys()].map((n) => ({ t: .1 + n * .065, type: 'key', n })), { t: 1.05, type: 'pop' }, ...[...Array(11).keys()].map((n) => ({ t: 2 + n * .068, type: 'key', n }))]), { t: ASKT, type: 'ping' }, { t: d - .3, type: 'close' }],
+};
+const PT = [[0, 'a01'], [.2, 'a02'], [.38, 'a03'], [.56, 'a04'], [.74, 'a05'], [.92, 'a06'], [1.4, 'a07']];
+S.pentest = { // recorded earlier on our own practice server; nothing is tested for this film
+  cap: [[V ? .4 : .8, 9, 'Test your own sites']], note: 'Recorded on our own practice server',
+  ptr: () => [[1.35, () => frame(IMG['pt-a06'], PIC, Q0, 1).at([176, 47]), 1], [2, null]],
+  draw(u, d) {
+    stage(false); const late = !V && u >= 3.1; let n = PT.filter(([t]) => u >= t).pop()[1]; if (late) n = u < 3.45 ? 'b01' : u < 4.1 ? 'b02' : 'b04';
+    page(IMG['pt-' + n], u < 1.4 ? kick(PIC, u) : PIC, late ? { x: 760, y: 320, z: 2.2 } : u < 1.4 ? Q0 : lerpV(Q0, V ? { x: 235, y: 260, z: 2.05 } : { x: 380, y: 230, z: 2.15 }, eo(seg(u, 1.4, 1.65))), 1, true);
+  },
+  ev: () => [{ t: 0, type: 'whip' }, ...PT.slice(1, 6).map(([t], n) => ({ t, type: 'step', n })), { t: 1.4, type: 'pop' }, ...(V ? [] : [{ t: 3.1, type: 'whip' }, { t: 3.45, type: 'pop' }])],
+};
+const Q0 = V ? { x: 235, y: 160, z: 2.05 } : { x: 370, y: 140, z: 2.15 };
+const LK = { x: 975, y: 402, z: 1.9 };
+S.look = { // light or dark: our own pages change at once
+  cap: [[1.1, 9, 'Make it yours']],
+  ptr: () => [[.6, () => frame(IMG['welcome-dark'], PIC, LK).at(spot('w-light')), 1], [1.4, () => frame(IMG['welcome-dark'], PIC, LK).at(spot('w-dark')), 1], [2, null]],
+  draw(u, d) { const lit = (u >= .6 && u < 1.4) || u >= 2.7; stage(lit); const nt = u >= 2.1; page(IMG[nt ? (lit ? 'newtab-light' : 'newtab') : lit ? 'welcome-light' : 'welcome-dark'], u < .2 ? kick(PIC, u) : PIC, nt ? lerpV({ x: 720, y: 300, z: 1.5 }, { x: 720, y: 300, z: 1.62 }, seg(u, 2.1, 4)) : LK, 2, !lit); },
+  ev: () => [{ t: 0, type: 'whip' }, { t: 2.1, type: 'open' }, { t: 2.7, type: 'step', n: 3 }],
+};
+const GRID = [['downloads!', 'Torrents', 520, 640, 1.05], ['tabs!', 'Memory by tab', 700, 480, 1], ['sessions!', 'Sessions', 700, 300, .8], ['commandbar!', 'Search everything', 300, 170, .75], ['t-look!', 'Four themes', 830, 440, .8], ['imagetext!', 'Text from pictures', 480, 330, .5], ['security!', 'Security check-up', 560, 200, .8], ['t-shortcuts!', 'Your own shortcuts', 640, 420, .8], ['t-popup!', 'One menu', 190, 190, 1.1], ['t-history!', 'History', 700, 190, .8], ['awake!', 'Keep a tab awake', 690, 400, 1], ['pdf-signed!', 'PDF tools', 420, 420, .6]];
+S.grid = {
+  draw(u, d) {
+    const n = V ? 6 : 12, c = V ? 2 : 4, gw = V ? 470 : 420, gh = V ? 400 : 296, gx = 24, rows = n / c, x0 = CX - (c * gw + (c - 1) * gx) / 2, y0 = (V ? CY : H / 2) - (rows * gh + (rows - 1) * gx) / 2, step = V ? .09 : .1, f0 = d - .5; stage(false);
+    GRID.slice(0, n).forEach(([k, s, px, py, z], i) => { const t0 = i * step - .1, a = back(seg(u, t0, t0 + .18), 1.3), f = ei(seg(u, f0 + (n - 1 - i) * .012, d - .1)); if (u < t0 || f >= 1) return; const x = x0 + (i % c) * (gw + gx), y = y0 + Math.floor(i / c) * (gh + gx), cx = lerp(x + gw / 2, CX, f), cy = lerp(y + gh / 2, CYE, f), sc = a * (1 - f * .92);
+      X.save(); X.translate(cx, cy); X.scale(sc, sc); X.fillStyle = '#17191D'; rr(-gw / 2, -gh / 2, gw, gh, 24); X.fill(); X.save(); rr(-gw / 2, -gh / 2, gw, gh, 24); X.clip(); const R = { x: -gw / 2, y: -gh / 2, w: gw, h: gh - 76 }, fr = frame(IMG[k], R, { x: px, y: py, z }); X.drawImage(IMG[k], fr.sx * 2, fr.sy * 2, fr.vw * 2, fr.vh * 2, R.x, R.y, R.w, R.h); X.restore(); X.strokeStyle = 'rgba(255,255,255,.22)'; X.lineWidth = 1.5; rr(-gw / 2, -gh / 2, gw, gh, 24); X.stroke(); say(null, s, 0, gh / 2 - 37, V ? 42 : 36, COL.white); X.restore(); texts.push({ id: 'g' + i, text: s, pass: true, x0: x, x1: x + gw, y0: y, y1: y + gh }); });
+    const g = eo(seg(u, d - .22, d)); if (g > 0) { X.save(); X.fillStyle = COL.white; X.shadowColor = COL.white; X.shadowBlur = 40; diamond(CX, CYE, .75 * g); X.fill(); X.restore(); }
+  },
+  ev: (d) => [...Array((V ? 6 : 12)).keys()].map((n) => ({ t: n * (V ? .09 : .1), type: 'step', n })).concat([{ t: d - .5, type: 'fold', n: 0 }]),
+};
+const CYE = H * .4;
+S.end = {
+  draw(u) {
+    stage(false); const a = back(seg(u, -.06, .24), 1.2); alpha(1, () => logo(IMG.dark, CX, CYE, (V ? 820 : 940) * lerp(.7, 1, a)));
+    const row = (id, s, y, px, at, col, o) => { if (u < at) return; const i = eo(seg(u, at, at + .16)); X.save(); X.beginPath(); X.rect(0, y - px * .75, W, px * 1.5); X.clip(); X.translate(0, (1 - i) * px * 1.5); say(null, s, CX, y, px, col, o); X.restore(); font(px, o?.wt || 600, o?.fam); const w = X.measureText(s).width; texts.push({ id, text: s, x0: CX - w / 2, x1: CX + w / 2, y0: y - px / 2, y1: y + px / 2 }); };
+    row('end1', 'A Windows browser built on Brave', CYE + 178, 60, .25, COL.white); row('end2', 'Free and open source', CYE + 268, 46, .4, '#9DA1AA', { wt: 500 }); row('end3', 'github.com/JuteBags/Gamblium-open-source', CYE + (V ? 420 : 390), V ? 46 : 44, .55, COL.white, { wt: 500, fam: 'Inter' });
+  },
+  ev: () => [{ t: 0, type: 'end' }],
 };
 
-function scene(t) {
-  if (t < 12.3) act1(t);
-  if (t >= 11 && t < 16) { // the mark draws itself, opens like an iris, and is Gamblium
-    const cx = W / 2, cy = V ? H * .42 : H * .44, k0 = V ? .62 : .72, open = ei(seg(t, 11.55, 12.25)), k = k0 * Math.exp(open * 3.6);
-    X.save(); if (t >= 11.5) { diamond(cx, cy, k); X.clip(); if (t > 12.25) { X.restore(); X.save(); } stage(true); }
-    X.restore();
-    if (t < 12.25) { const L = 640 * k, d = ss(seg(t, 11, 11.5)); X.save(); X.lineWidth = 5; X.strokeStyle = COL.white; X.shadowColor = COL.white; X.shadowBlur = 24; X.setLineDash([L * d, L * 2]); diamond(cx, cy, k); if (d > 0) X.stroke(); X.restore(); }
-    if (t >= 12.2) {
-      const a = back(seg(t, 12.2, 12.55), 1.3), out = ei(seg(t, 15.55, 15.95)), w = (V ? 820 : 980) * lerp(.8, 1, a) * (1 - out * .55);
-      alpha(seg(t, 12.2, 12.3) * (1 - out), () => logo(IMG.light, cx, cy, w));
-      if (t > 12.5) { const i = eo(seg(t, 12.5, 12.75)), px = V ? 70 : 66, y = cy + (V ? 210 : 200); X.save(); X.globalAlpha = 1 - out; X.beginPath(); X.rect(0, y - px * .7, W, px * 1.4); X.clip(); X.translate(0, (1 - i) * px * 1.5); say(null, 'Runs only what you use.', cx, y, px, COL.ink); X.restore(); if (t < 15.6) texts.push({ id: 'promise', text: 'Runs only what you use.', x0: cx - 400, x1: cx + 400, y0: y - 33, y1: y + 33 }); }
-    }
-  }
-  if (t >= 15.55 && t < 30.5) act2(t);
-  if (t >= 30 && t < 38.6) numbers(t);
-  if (t >= 38 && t < 46.6) tabsPage(t);
-  if (t >= 46 && t < 54.4) awake(t);
-  if (t >= 54) endCard(t);
-  lines(t);
+/* ---------- the two edits ---------- */
+const EDIT = V
+  ? [['burst', 3.5], ['heat', 2], ['mark', 1], ['frost', 3.5], ['comment', 3], ['numbers', 6], ['video', 3.5], ['pdf', 3.5], ['macro', 6], ['phone', 3.5], ['agent', 3], ['pentest', 3.5], ['grid', 1.5], ['end', 5.5]]
+  : [['burst', 3.5], ['heat', 2], ['mark', 1.5], ['frost', 3.5], ['comment', 3.5], ['numbers', 6.5], ['download', 4.5], ['video', 3.5], ['frame', 3.5], ['pdf', 6.5], ['macro', 6.5], ['watch', 3.5], ['phone', 4], ['agent', 7.5], ['pentest', 5], ['look', 4], ['grid', 3], ['end', 6]];
+const CUT = []; { let t = 0; for (const [k, d] of EDIT) { CUT.push({ k, d, t0: t, s: S[k] }); t += d; } }
+const DUR = CUT.reduce((a, c) => a + c.d, 0);
+// One pointer for the whole film: it always leaves from where it last was and takes 8 frames to arrive.
+const KEYS = CUT.flatMap((c) => (c.s.ptr?.(c.d) || []).map(([u, p, click]) => ({ t: c.t0 + u, u, p, click, c })));
+function pointer(t, c) {
+  let k = -1; while (k + 1 < KEYS.length && KEYS[k + 1].t - .27 <= t) k++; if (k < 0) return; const key = KEYS[k]; if (!key.p || key.c !== c || (c.s.late && t - c.t0 < c.d * c.s.late)) return;
+  const at = (q) => q.p(clamp(t - q.c.t0, 0, q.c.d)), to = at(key); let from = to; for (let j = k - 1; j >= 0; j--) if (KEYS[j].p) { from = KEYS[j].c === c ? at(KEYS[j]) : KEYS[j].p(KEYS[j].c.d); break; }
+  const e = eio(seg(t, key.t - .27, key.t)), last = KEYS.slice(0, k + 1).filter((q) => q.click && q.t <= t).pop();
+  cursor(lerp(from[0], to[0], e), lerp(from[1], to[1], e), last ? seg(t, last.t, last.t + .35) : 0);
 }
-
-function act2(t) {
-  if (t >= 16) stage(true);
-  const drift = ss(seg(t, 16, 20)) * (1 - ss(seg(t, 20, 21))), opened = t >= 21.12 && t < 26.1;
-  const cam = { ...home, z: 1 + .035 * drift, x: W / 2 + lerp(-26, 26, seg(t, 16, 20)) * drift };
-  const outX = ei(seg(t, 30, 30.4)); X.save(); X.translate(V ? 0 : -W * outX, V ? -H * outX : 0);
-  if (outX) stage(true);
-  wall(cam, (i) => {
-    const enter = back(seg(t, 15.6 + hash(i) * .25, 15.85 + hash(i) * .25), 1.2), o = lightTile(i, t); o.s *= enter;
-    if (i === CLICK && t >= 21) { o.crack = eo(seg(t, 21, 21.12)); if (t > 21.12) { o.crack = 0; o.frost = 0; o.clock = frostAt(i); } }
-    return o;
-  });
-  X.restore();
-  if (opened) { // the real page, exactly as it was left
-    const a = eio(seg(t, 21.12, 21.65)) * (1 - eio(seg(t, 25.55, 26.05))), r = lerpR(tileR(CLICK), WIN, a), g = ss(seg(t, 21.9, 24.8));
-    alpha(.0 + a * .55, () => { X.fillStyle = '#C9CED8'; X.fillRect(0, 0, W, H); });
-    page(IMG.article, r, { x: V ? 300 : 712, y: V ? lerp(480, 570, g) : lerp(405, 520, g), z: lerp(1, V ? 1 : 1.42, g) });
-    if (t < 21.9) for (let n = 0; n < 16; n++) { const u = seg(t, 21, 21.7), an = n / 16 * 6.283 + hash(n), p = pos(CLICK), d = eo(u) * (260 + 300 * hash(n + 3)); alpha(1 - u, () => { X.save(); X.translate(p.x + TW / 2 + Math.cos(an) * d, p.y + TH / 2 + Math.sin(an) * d + u * u * 160); X.rotate(an + u * 4); X.fillStyle = n % 2 ? '#fff' : '#B4C2D8'; X.beginPath(); X.moveTo(0, -13); X.lineTo(11, 9); X.lineTo(-9, 11); X.fill(); X.restore(); }); }
-  }
-  if (t > 19.9 && t < 21.5) { const p = pos(CLICK), e = eio(seg(t, 19.95, 20.85)); alpha(1 - seg(t, 21.3, 21.5), () => cursor(lerp(W * .8, p.x + TW * .55, e), lerp(H * .86, p.y + TH * .6, e), seg(t, 21, 21.35))); }
+function render(t) {
+  const c = CUT.find((q) => t < q.t0 + q.d) || CUT[CUT.length - 1], u = t - c.t0; c.s.draw(u, c.d); if (c.s.note) note(c.s.note, c.s.light);
+  for (const [n, [a, b, s]] of (c.s.cap || []).entries()) caption(u, a, Math.min(b, c.d), s, c.k + n); pointer(t, c);
 }
-
-// 45 blocks a side. Gamblium's come from the median run: 4 running, 13 frozen, 28 asleep (docs/features-diff.md).
-function numbers(t) {
-  const inn = eo(seg(t, 30, 30.4)), out = ei(seg(t, 38, 38.4));
-  X.save(); X.translate(V ? 0 : W * (1 - inn), V ? H * (1 - inn) : 0);
-  const half = (n) => (V ? { x: 0, y: n * 760, w: W, h: 760 } : { x: n * W / 2, y: 0, w: W / 2, h: 806 });
-  X.fillStyle = COL.fog; X.fillRect(0, 0, W, H); const A = half(0), B = half(1); X.fillStyle = COL.black; X.fillRect(A.x, A.y, A.w, A.h); X.fillStyle = '#fff'; X.fillRect(B.x, B.y, B.w, B.h);
-  [[A, 'Brave', 4.4, false], [B, 'Gamblium', 1.8, true]].forEach(([b, name, val, ours]) => {
-    const cx = b.x + b.w / 2, c0 = 30.5 + (ours ? .5 : 0), u = seg(t, c0, c0 + 1), ink = ours ? COL.ink : COL.white;
-    const shown = (val * eo(u)).toFixed(1);
-    say(null, name, cx, b.y + (V ? 92 : 104), V ? 58 : 52, ours ? '#555B66' : '#9DA1AA', { wt: 500 });
-    const pop = 1 + .06 * Math.sin(Math.PI * seg(t, c0 + 1, c0 + 1.25));
-    X.save(); X.globalAlpha *= seg(t, c0, c0 + .1); X.translate(cx, b.y + (V ? 270 : 290)); X.scale(pop, pop); say(null, shown + ' GB', 0, 0, V ? 220 : 226, ours ? COL.ink : mix(COL.ember, COL.red, .35)); X.restore();
-    texts.push({ id: 'n' + name, text: `${name} ${val} GB`, x0: b.x + 40, x1: b.x + b.w - 40, y0: b.y + 60, y1: b.y + 400 });
-    const s = V ? 40 : 38, g = 11, bw = 15 * s + 14 * g, x0 = cx - bw / 2, y0 = b.y + (V ? 440 : 470);
-    for (let i = 0; i < N; i++) {
-      const x = x0 + (i % 15) * (s + g), y = y0 + Math.floor(i / 15) * (s + g), a = back(seg(t, 30.5 + i * .02, 30.7 + i * .02), 1.3), st = !ours || i < 4 ? 0 : i < 17 ? 1 : 2, k = 1;
-      if (t <= 30.5 + i * .02) continue; const e = s * a, ex = x + (s - e) / 2, ey = y + (s - e) / 2;
-      X.fillStyle = !ours ? mix(COL.ember, COL.red, .5 + .5 * Math.sin(t * (4 + hash(i) * 4) + i)) : st === 0 ? COL.ink : mix('#121316', st === 1 ? '#A9B7CE' : '#FFFFFF', k); rr(ex, ey, e, e, 9); X.fill();
-      if (st === 2 && k > .4) { X.strokeStyle = '#B3B9C4'; X.lineWidth = 2; X.setLineDash([6, 5]); rr(ex + 1, ey + 1, e - 2, e - 2, 8); X.stroke(); X.setLineDash([]); }
-    }
-    const ly = y0 + 3 * s + 2 * g + (V ? 62 : 58), px = V ? 36 : 32;
-    if (!ours) alpha(seg(t, 31.4, 31.6), () => say('legA', '45 tabs', cx, ly, px, '#9DA1AA', { wt: 500, fam: 'Inter' }));
-    else alpha(seg(t, 31.9, 32.1), () => say(t > 31.9 ? 'legB' : null, '13 frozen, 28 asleep', cx, ly, px, '#555B66', { wt: 500, fam: 'Inter' }));
-  });
-  { const px = V ? 46 : 42, y = V ? 760 : 104; font(px, 600); const w = X.measureText('Memory in use').width; X.fillStyle = COL.fog; rr(W / 2 - w / 2 - 36, y - px * .85, w + 72, px * 1.7, px); X.fill(); X.strokeStyle = 'rgba(18,19,22,.16)'; X.lineWidth = 1.5; X.stroke(); say('what', 'Memory in use', W / 2, y + 1, px, COL.ink); }
-  if (t > 30.8) alpha(seg(t, 30.8, 31.05), () => {
-    const rows = V ? ['The same 45 tabs, 6 in use, after 8 minutes.', 'RAM, both as installed, median of 3 runs.', 'Sleeping tabs load again when opened.'] : ['The same 45 tabs, 6 in use, after 8 minutes. RAM, both as installed, median of 3 runs.', 'Sleeping tabs load again when opened.'];
-    rows.forEach((s, n) => say('cond' + n, s, W / 2, (V ? 1590 : 892) + n * (V ? 62 : 62), V ? 40 : 37, n === rows.length - 1 ? COL.ink : '#555B66', { wt: 500, fam: 'Inter' }));
-  });
-  X.restore();
-  if (out > 0) alpha(out, () => stage(true));
-}
-
-const BTN = V ? { x: 421 + 37, y: 27 + 14 } : { x: 755 + 37, y: 341 + 14 };
-function tabsPage(t) {
-  if (t >= 38.4) stage(true);
-  const inn = eo(seg(t, 38.3, 38.75)), out = eio(seg(t, 46, 46.5)), g = ss(seg(t, 39.2, 40.8)), g2 = ss(seg(t, 41.3, 45.8));
-  if (inn <= 0) return;
-  const r = lerpR({ x: W / 2 - 60, y: H / 2 - 40, w: 120, h: 80, r: 20 }, WIN, inn); r.x -= V ? 0 : out * W; r.y -= V ? out * H : 0;
-  const view = V ? { x: 300, y: lerp(480, 640, g + g2 * 0), z: 1 } : { x: lerp(655, 640, g), y: 556, z: lerp(1.72, 1.8, g2) };
-  const at = page(IMG.tabs, r, view, true, [IMG.frozen, seg(t, 41.53, 41.62)]);
-  const e = eio(seg(t, 39.5, 41.3)), [bx, by] = at(BTN.x, BTN.y); if (t > 39.2 && t < 45.9) cursor(lerp(W * .86, bx, e), lerp(H * .9, by, e), seg(t, 41.5, 41.9));
-}
-
-const MENU = V ? { x: 150, y: 300 } : { x: 560, y: 300 };
-function awake(t) {
-  const inn = eio(seg(t, 46, 46.5)), back1 = eio(seg(t, 49.3, 49.8));
-  if (t >= 46.5) stage(true);
-  if (t >= 49.3) { // the wall again: frost goes round the tab kept awake; then it folds away
-    const fold = (i) => 52.5 + (ROWS - 1 - Math.abs(Math.floor(i / COLS) - (ROWS - 1) / 2) * 2 + 1) / ROWS * .9, dark = ss(seg(t, 53.3, 54));
-    const z = 1 - .04 * ss(seg(t, 50, 52.5));
-    wall({ ...home, z }, (i) => {
-      const o = lightTile(i, 40), again = 50.1 + ((i % COLS) / COLS) * 1.0; // a last sweep
-      if (i === RADIO) { o.frost = 0; o.sleep = 0; o.clock = t; o.s = 1 + .1 * Math.sin(Math.PI * seg(t, 50.3, 50.8)); o.white = true; }
-      else if (!used.has(i) && !o.sleep) o.frost = .55 + .45 * ss(seg(t, again, again + .3));
-      if (used.has(i)) o.clock = t;
-      const f = ei(seg(t, fold(i), fold(i) + .3)), p = pos(i); o.s *= 1 - f; o.jx = (W / 2 - p.x - TW / 2) * f; o.jy = ((V ? H * .4 : H * .42) - p.y - TH / 2) * f; return o;
-    });
-    if (t > 50 && t < 52.4) { const p = pos(RADIO), cx = p.x + TW / 2, cy = p.y + TH / 2; for (let n = 0; n < 4; n++) { const u = ((t - 50) * 1 - n * .5); if (u < 0 || u > 1.2) continue; X.strokeStyle = `rgba(18,19,22,${.5 * (1 - u / 1.2)})`; X.lineWidth = 3; const g = 60 * eo(u / 1.2); rr(cx - TW / 2 - 6 - g, cy - TH / 2 - 6 - g, TW + 12 + 2 * g, TH + 12 + 2 * g, 18 + g * .5); X.stroke(); } }
-    if (dark > 0) alpha(dark, () => stage(false));
-  }
-  if (t < 49.85) {
-    const r = lerpR(WIN, tileR(RADIO), back1); r.x += V ? 0 : (1 - inn) * W; r.y += V ? (1 - inn) * H : 0;
-    const g = ss(seg(t, 46.8, 47.9)) * (1 - back1), view = { x: V ? 300 : lerp(720, 690, g), y: V ? lerp(480, 420, g) : lerp(405, 415, g), z: lerp(1, V ? 1.1 : 2.1, g) };
-    const at = page(t < 47 ? IMG.radio : IMG.off, r, view, true, [IMG.on, seg(t, 48, 48.06)]);
-    const [ax, ay] = at(MENU.x, MENU.y), [bx, by] = at(MENU.x + 128, MENU.y + 74), e = eio(seg(t, 47.25, 47.9)), e0 = eio(seg(t, 46.3, 46.9));
-    if (t > 46.3 && t < 49.35) cursor(lerp(lerp(W * .8, ax, e0), bx, e), lerp(lerp(H * .88, ay, e0), by, e), t < 47.6 ? seg(t, 47, 47.35) : seg(t, 48, 48.35));
-  }
-}
-
-function endCard(t) {
-  stage(false); const cy = V ? H * .4 : H * .4, a = back(seg(t, 54, 54.4), 1.2);
-  alpha(seg(t, 54, 54.12), () => logo(IMG.dark, W / 2, cy, (V ? 800 : 900) * lerp(.82, 1, a)));
-  const row = (id, s, y, px, at, col, o) => { if (t < at) return; const i = eo(seg(t, at, at + .25)); X.save(); X.beginPath(); X.rect(0, y - px * .75, W, px * 1.5); X.clip(); X.translate(0, (1 - i) * px * 1.5); say(null, s, W / 2, y, px, col, o); X.restore(); font(px, o?.wt || 600, o?.fam); const w = X.measureText(s).width; texts.push({ id, text: s, x0: W / 2 - w / 2, x1: W / 2 + w / 2, y0: y - px / 2, y1: y + px / 2 }); };
-  row('end1', 'A Windows browser built on Brave', cy + 178, V ? 60 : 60, 54.3, COL.white);
-  row('end2', 'Free and open source', cy + 268, V ? 46 : 44, 54.5, '#9DA1AA', { wt: 500 });
-  row('end3', 'github.com/JuteBags/Gamblium-open-source', cy + (V ? 420 : 390), V ? 44 : 42, 54.7, COL.white, { wt: 500, fam: 'Inter' });
-}
-
 window.DUR = DUR;
-window.render = (t) => { texts = []; X.setTransform(1, 0, 0, 1, 0, 0); X.globalAlpha = 1; X.shadowColor = 'transparent'; X.setLineDash([]); scene(clamp(t, 0, DUR)); };
+window.render = (t) => { texts = []; X.setTransform(1, 0, 0, 1, 0, 0); X.globalAlpha = 1; X.shadowColor = 'transparent'; X.setLineDash([]); X.lineCap = 'butt'; X.lineJoin = 'miter'; X.imageSmoothingEnabled = true; render(clamp(t, 0, DUR - 1e-4)); };
 window.TEXTS = () => texts;
-window.EV = [
-  { t: .36, type: 'click' }, ...born.map((t, i) => ({ t, type: 'spawn', i })), ...USED.map((i, n) => ({ t: 4.95 + n * .125, type: 'use', n })),
-  { t: 7, type: 'bar' }, { t: 10, type: 'freeze' }, { t: 11, type: 'tap' }, { t: 11.55, type: 'iris' }, { t: 12.2, type: 'logo' }, { t: 15.6, type: 'wall' },
-  ...[...Array(N).keys()].filter((i) => !used.has(i)).map((i) => ({ t: frostAt(i), type: 'frost', i, pan: (i % COLS) / (COLS - 1) * 2 - 1 })),
-  { t: 21, type: 'crack' }, { t: 21.12, type: 'open' }, { t: 25.55, type: 'close' }, ...sleepers.map((i, n) => ({ t: sleepAt[i], type: 'sleep', n })),
-  { t: 30, type: 'whip' }, { t: 31.5, type: 'digit', n: 0 }, { t: 32, type: 'digit', n: 1 }, { t: 38.3, type: 'open' }, { t: 41.5, type: 'click' }, { t: 46, type: 'whip' }, { t: 47, type: 'click' }, { t: 48, type: 'click' }, { t: 48.02, type: 'keep' },
-  { t: 49.3, type: 'close' }, ...[...Array(COLS).keys()].map((n) => ({ t: 50.1 + n / COLS, type: 'frost', i: n * 4, pan: n / (COLS - 1) * 2 - 1 })), ...[0, 1, 2, 3, 4].map((n) => ({ t: 52.7 + n * .18, type: 'fold', n })), { t: 54, type: 'end' },
-].sort((a, b) => a.t - b.t);
-await Promise.all([load('article', `article${v}.png`), load('tabs', `tabs${v}.png`), load('frozen', `tabs-frozen${v}.png`), load('radio', `radio${v}.png`), load('off', `menu-off${v}.png`), load('on', `menu-on${v}.png`), load('light', 'lockup-light.svg'), load('dark', 'lockup-dark.svg'), document.fonts.load('600 40px InterTight'), document.fonts.load('500 40px Inter')]);
+window.EV = [...CUT.map((c) => ({ t: c.t0, type: 'shot', k: c.k, d: c.d })), ...CUT.flatMap((c) => (c.s.ev?.(c.d) || []).map((e) => ({ ...e, t: c.t0 + e.t }))), ...KEYS.filter((k) => k.click).map((k) => ({ t: k.t, type: 'click' })),
+  ...CUT.flatMap((c) => (c.s.cap || []).map(([a, b, s]) => ({ t: c.t0 + a, type: 'cap', to: c.t0 + Math.min(b, c.d), s })))].sort((a, b) => a.t - b.t);
+await Promise.all([...FILES.map(([k, f]) => load(k, f)), document.fonts.load('600 40px InterTight'), document.fonts.load('500 40px Inter')]);
 window.render(0); window.READY = true;

@@ -1,63 +1,50 @@
-# "Runs only what you use": Gamblium demo film
+# "One click, one result": Gamblium demo film
 
-**Style:** Dark Tech Keynote (`styles/dark-keynote/STYLE.md` in the Lemo-Opuscar library), with two deliberate changes for
-this product: the real Gamblium pages are the proof (not invented UI), and after the turn the stage goes white.
-Dark, then light, is Gamblium's own black and white look. No blue fields.
+Two edits of the same shots: **wide 78 s** (1920x1080, 18 shots) and **vertical 49 s** (1080x1920, `?fmt=v`, 14 shots).
+30 fps, music and sound, no voice, readable with the sound off. Style: Dark Tech Keynote, in Gamblium's black and white.
 
-**Why this style.** Its native move is *Freeze*: everything on screen stops. That is what Gamblium does to hidden tabs.
-Runners-up: *Mascot Screencast* (real UI, friendly; a pixel mascot reads as a toy here, and Tag Team Ludo already uses
-it) and *Tabletop App Flythrough* (lovely, but paper cards hide the real interface).
+The first cut (60 s) spent all its time on memory and its middle was slow. The owner asked for many features, faster,
+driven by clicks and cuts. So: one pointer runs through the film; every click has a result within a few frames; and most
+shots end on something the next one starts with. Only the numbers hold still.
 
-**Formats:** 1920x1080 and 1080x1920 (`?fmt=v`), 30 fps, 60 s. **Music and sound, no voice:** few words, big pictures,
-readable with the sound off.
+## How it is built
+- `film.js`: every shot is one entry in `S` with its own clock (`draw`), captions, pointer keys, and sound events.
+  `EDIT` lists each film's shots and their lengths in half-second beats. To recut, change that list; score and subtitles follow.
+- `kit.js`: the stage, the wall of 45 tabs, a window, the pointer, the mark. `score.py`: written from the shot list (120 BPM).
+- `capture.mjs`, `capture-tour.mjs`: photograph the installed browser, headless, on a throwaway profile. Run by hand.
+- `build.sh`: rendered by `.github/workflows/demo-film.yml`, started by hand. `SOUND_ONLY=1` makes only the mixes.
 
-## Structures considered
-1. *A tour*: every feature for five seconds. Rejected: a list is not a story.
-2. *A race* against another browser. Rejected: the film becomes about the other browser.
-3. **Chosen: noise, stop, calm.** 45 tabs burn, everything freezes, the calm is Gamblium. One problem, one turn.
+## Shots
+| Shot | Wide | Tall | Caption | Real or drawn |
+|---|---|---|---|---|
+| burst | 3.5 | 3.5 | 45 tabs open | drawn, around a real page |
+| heat | 2 | 2 | You use 6 | drawn; the memory bar has no figure on purpose |
+| mark | 1.5 | 1 | | drawn |
+| frost | 3.5 | 3.5 | The rest pause, then sleep | drawn; a real paused tab has no mark |
+| comment | 3.5 | 3 | Back as you left it | real page, typed into |
+| numbers | 6.5 | 6 | labels only | drawn from measured figures |
+| download | 4.5 | | Resumes where it stopped | drawn |
+| video | 3.5 | 3.5 | Right-click, save video | real menu and sheet, sample page |
+| frame | 3.5 | | Copy text from video | real page and menu; the lifted words are drawn |
+| pdf | 6.5 | 3.5 | Edit the actual text / Sign it | real, step by step |
+| macro | 6.5 | 6 | Show it once / It does the rest | real recording and real replay result |
+| watch | 3.5 | | It watches for you | drawn, with the notification's own words |
+| phone | 4 | 3.5 | No app, no account | drawn; the code leads to the repository |
+| agent | 7.5 | 3 | Your AI's own browser / It asks first | real commands and permission card; the dashed page is drawn |
+| pentest | 5 | 3.5 | Test your own sites | saved recordings from our own practice server |
+| look | 4 | | Make it yours | real |
+| grid | 3 | 1.5 | tile names | real pages |
+| end | 6 | 5.5 | address | drawn |
 
-**Logline:** you have 45 tabs open and use 6; this browser runs only what you use.
-
-## Benchmark
-Learn from kinetic software launch films: one story, one line per screen, each shot growing out of the last, light
-against dark. Do not take: their layouts, type, melodies or logos.
-
-## Shots (120 BPM; a bar is 2 s)
-| s | Picture | Camera | Words |
-|---|---|---|---|
-| 0-7 | A browser with one page, a comment half typed. The cursor clicks "+": 2, 4, 8 ... 45 tabs by 1.8 s, each with an ember dot: it is running. Six turn white. | log pull-back | 45 tabs open. / You use 6. |
-| 7-10 | A memory bar fills and reddens; the wall trembles. | push in | Memory |
-| 10-14 | Freeze: silence. The mark draws itself and opens like an iris onto white. | locked, then iris | Gamblium / Runs only what you use. |
-| 14-19 | Frost crosses the wall; dots go out; the 6 stay. | slow track | Hidden tabs freeze. |
-| 19-25 | The first tab, frosted, is clicked, cracks, and opens: the article half scrolled, the comment half typed. | dive | Back as you left it. |
-| 25-30 | Memory runs short; the tabs used longest ago fall asleep (hollow). | pull out | Memory low? Unused tabs go to sleep. |
-| 30-38 | "Memory in use". Two numbers count: Brave 4.4 GB, Gamblium 1.8 GB. 45 blocks under each. | whip, hold | conditions, in readable size |
-| 38-46 | The real Tabs and memory page; the cursor clicks "Frozen". | drift, push to the list | See what every tab costs. |
-| 46-52.4 | The real right-click menu: "Keep this tab awake". The frost flows round that tab. | push in, pull out | What you need stays awake. |
-| 52.4-54 | The opening wall again, still and white; it folds away row by row. | return to shot 1 | |
-| 54-60 | End card. | locked | Gamblium / A Windows browser built on Brave / Free and open source / address |
-
-**Signature shot:** the freeze and the diamond iris, black to white in one move.
-
-## What is real and what is drawn
-- Real, photographed by `capture.mjs` from the installed build: Tabs and memory, the article before and after freezing
-  (the script checks same scroll, same text, no reload), the right-click menu.
-- Drawn: the wall of tabs, the ember dots (running), the frost (frozen), hollow tabs (asleep), the memory bar in shot 2,
-  which has no figure on purpose. Real frozen tabs carry no mark in the tab strip.
-- Every site, name and text on screen is made up.
+## Rules kept
+- Captions: one pill, one place (under the picture in wide, above it in tall), five words at most, long enough to read
+  (`readcheck.mjs`). None on the logo, the numbers or the grid.
+- Drawn or shortened shots say so in small type at the bottom.
+- No claim of faster downloads (we tie on a fast server), no "any video", no phone alerts, and the window frame is never
+  shown changing colour (it changes at the next start).
+- Every site, name, price and file is made up.
 
 ## Numbers
 `docs/features-diff.md`, Dec 29 2026: 45 real sites, 6 in use, after 8 minutes, medians of 3 runs, new profiles with
-default settings, nothing else open, 16 GB laptop. RAM 1.8 GB against 4.4 GB. The block states are those of the median
-run: 4 running, 13 frozen, 28 asleep. The film says that sleeping tabs load again when opened. No speed claim (Brave
-shows a hidden tab sooner), no processor claim (about equal).
-
-## Sound
-| Section | Bed | Foley | Music |
-|---|---|---|---|
-| 0-10 | room, fan rising | detuned ticks, scattered | low pulse, divides faster |
-| 10-11 | digital silence | one glass tap | none |
-| 11-29.5 | clean room | ice ticks in one key, crack, sleep notes falling | marimba and vibraphone, additive |
-| 29.5-38 | none | digit grains | thins to one chord on the number |
-| 38-54 | none | clicks, felt ticks | full pattern, then notes taken away |
-| 54-60 | room | last glass tap | one held chord |
+default settings, nothing else open, 16 GB laptop. RAM 1.8 GB against 4.4 GB. The blocks are the median run: 4 running,
+13 paused, 28 asleep. The film says that sleeping tabs load again when opened. No speed or processor claim.

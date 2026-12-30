@@ -1,7 +1,9 @@
-"Runs only what you use", the Gamblium demo film (JuteBags). 16:9 and 9:16, no voice.
+"One click, one result", the Gamblium demo film (JuteBags). 16:9 and 9:16, no voice.
 
 Picture
-- Gamblium's own pages, photographed from the installed browser by capture.mjs. Every site, name and text in them is made up.
+- Gamblium's own pages, photographed from the installed browser by capture.mjs and capture-tour.mjs. Every site, name and text in them is made up.
+- Pen-test shots: earlier recordings of Gamblium's own workbench on our own practice server (shots/pentest).
+- The jetty video and the QR code (it leads to the public repository) were made for this film.
 - Fonts: Inter and Inter Tight, by The Inter Project Authors, SIL Open Font License 1.1 (fonts/OFL.txt).
 - "Brave" is a trademark of Brave Software, Inc. Gamblium is built on Brave and is not affiliated with it.
 
