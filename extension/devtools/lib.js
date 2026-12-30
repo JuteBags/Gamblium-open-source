@@ -1035,3 +1035,25 @@ export function protoPollutionFinding(res) {
   const flag = /lab-flag\{[^}]*proto/i.test(body);
   return { hit: merged || flag, merged, flag, dangerous: merged || flag };
 }
+
+// ---- Insecure deserialization (owner, Dec 30 2026) --------------------------
+// Sends base64 blobs carrying a KNOWN gadget marker (a Java/PHP/Python serialized object header) and
+// flags a server that instantiates them. The markers are benign objects (a HashMap, a stdClass, an
+// OrderedDict ref) — no gadget chain, no command — so this detects a vulnerable deserializer without
+// running anything on the target.
+export function deserPayloads() {
+  return [
+    { note: "Java (rO0AB…)", body: "rO0ABXNyABFqYXZhLnV0aWwuSGFzaE1hcA==" }, // base64 Java serialized HashMap header
+    { note: "PHP object", body: btoa('O:8:"stdClass":0:{}') },
+    { note: "Python object", body: btoa("!!python/object:collections.OrderedDict {}") },
+  ];
+}
+
+/** The server deserialized our blob into an object (insecure deserialization): an explicit tell, a
+ *  __wakeup/gadget mention, or the lab flag. */
+export function deserFinding(res) {
+  const body = String(res?.body || "");
+  const instantiated = /object_instantiated"?\s*:\s*true|"deserialized"\s*:\s*true|__wakeup|ObjectInputStream|gadget/i.test(body);
+  const flag = /lab-flag\{[^}]*deser/i.test(body);
+  return { hit: instantiated || flag, instantiated, flag, dangerous: instantiated || flag };
+}
