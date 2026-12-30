@@ -1,10 +1,16 @@
 # Renders the demo film (marketing/demo-film) on a runner, not a laptop. By hand only:
-#   gh workflow run demo-film.yml --ref <branch>
+#   gh workflow run demo-film.yml --ref <branch> [-f form=v]
 # The films, posters, subtitles and contact sheets come out as an artifact.
 name: Demo film
 
 on:
   workflow_dispatch:
+    inputs:
+      form:
+        description: The wide film (h) or the vertical rough (v)
+        type: choice
+        options: [h, v]
+        default: h
 
 permissions:
   contents: read
@@ -43,8 +49,9 @@ jobs:
           cd "$LIB" && sudo env PATH="$PATH" node node_modules/playwright-core/cli.js install-deps chromium-headless-shell
           sh tools/fetch.sh instruments karoryfer && sh tools/fetch.sh instruments vcsl
       - name: Render
-        run: LEMO_FETCH=0 WORKERS=4 sh marketing/demo-film/build.sh
+        run: LEMO_FETCH=0 WORKERS=4 FORMS=${{ inputs.form }} sh marketing/demo-film/build.sh
       - name: Checks
+        if: inputs.form == 'h'
         run: |
           fail=0
           for n in gamblium-demo; do
@@ -70,3 +77,4 @@ jobs:
           path: |
             marketing/demo-film/out/gamblium-demo*
             marketing/demo-film/out/contact-*.jpg
+            marketing/demo-film/out/clicks-v.wav
