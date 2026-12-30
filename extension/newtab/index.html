@@ -36,14 +36,15 @@
     <ul id="suggest" class="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
   </div>
 
-  <!-- Right now, in one line: how many tabs, what they are doing, the memory free. The line opens Tabs and memory. -->
+  <!-- Right now, in one line: how many tabs, what they are doing, the memory free. Tabs and memory opens from here:
+       the count shows every tab, a state shows just those. -->
   <section class="now" data-widget="status" aria-label="Right now">
     <button type="button" id="openDash" class="nowfacts" title="Tabs and memory">
       <b id="sTabs"></b>
       <span class="split" id="sSplit" aria-hidden="true"><i class="awake"></i><i class="frozen"></i><i class="asleep"></i></span>
-      <span id="sLine" role="status"></span>
-      <span id="sFree" class="free"></span>
     </button>
+    <span id="sLine" class="nowstates" role="status"></span>
+    <span id="sFree" class="free"></span>
     <button type="button" id="sleepAll" class="quiet" disabled>Sleep hidden tabs</button>
   </section>
 

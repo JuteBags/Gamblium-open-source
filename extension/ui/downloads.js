@@ -147,11 +147,23 @@ function detail(j) {
   return el('div', { className: 'jdetail' }, parts);
 }
 
+/** "1 needs you" goes to that download and to the button that fixes it. */
+function jumpTo(need) {
+  const b = el('button', { type: 'button', className: 'bad jump', textContent: need, title: 'Go to it' });
+  b.addEventListener('click', () => {
+    const job = $('jobs').querySelector('.pill.bad')?.closest('.job');
+    if (!job) return;
+    job.scrollIntoView({ block: 'center' });
+    job.querySelector('.jacts button')?.focus({ preventScroll: true, focusVisible: true });
+  });
+  return b;
+}
+
 /** The line under the title counts both lists: the browser's downloads and Gamblium's downloader's. */
 function paintLine() {
   // Nothing at all: the card says so once; the line under the title stays empty.
   const { need, rest } = downloadsFound(list, jobs);
-  $('line').replaceChildren(...(need ? [el('b', { className: 'bad', textContent: need }), rest && ` · ${rest}`].filter(Boolean) : [rest]));
+  $('line').replaceChildren(...(need ? [jumpTo(need), rest && ` · ${rest}`].filter(Boolean) : [rest]));
 }
 
 function renderJobs(available) {

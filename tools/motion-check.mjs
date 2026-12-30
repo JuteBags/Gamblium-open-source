@@ -24,7 +24,7 @@ try {
   const shot = (n) => out && p.screenshot({ path: path.join(out, `${n}.png`) });
   const running = (f = p) => f.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName || a.transitionProperty || a.constructor.name));
   // Each page, left open: nothing runs.
-  for (const u of ['ui/dashboard.html', 'ui/sessions.html?demo', 'ui/downloads.html?demo', 'ui/history.html', 'ui/phone.html?demo', 'ui/macros.html?demo', 'ui/watching.html', 'ui/security.html', 'ui/settings.html', 'popup.html']) {
+  for (const u of ['ui/dashboard.html', 'ui/sessions.html?demo', 'ui/downloads.html?demo', 'ui/history.html', 'ui/phone.html?demo', 'ui/macros.html?demo', 'ui/security.html', 'ui/settings.html', 'popup.html']) {
     await p.goto(X + u + (u.includes('?') ? '&raw' : '?raw'));
     await sleep(1500);
     const r = await running();
@@ -44,7 +44,7 @@ try {
   // Every page in turn by its link, and one opened by its plain address: nothing is reported as an error.
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  for (const h of ['dashboard', 'sessions', 'downloads', 'history', 'phone', 'watching', 'security', 'settings']) {
+  for (const h of ['dashboard', 'sessions', 'downloads', 'history', 'phone', 'macros', 'security', 'settings']) {
     await frame().click(`.bar nav a[href="${h}.html"]`);
     await sleep(700);
   }
@@ -76,7 +76,7 @@ try {
   const menu = await p.evaluate(async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     [...document.querySelectorAll('[role=tab]')].find((x) => x.textContent.trim() === 'Menu').click(); await wait(300);
-    [...document.querySelectorAll('#menuRows .mrow')].find((x) => x.textContent.startsWith('Macros')).click(); await wait(40);
+    [...document.querySelectorAll('#menuRows .mrow')].find((x) => x.textContent.startsWith('Repeat')).click(); await wait(40);
     const f = document.getElementById('flyout'); const a = getComputedStyle(f).animationName; await wait(400);
     document.querySelector('.subback').click(); await wait(40); const c = getComputedStyle(document.getElementById('menuRows')).animationName; await wait(400);
     return [a, c, document.getAnimations().length];

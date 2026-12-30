@@ -1,11 +1,17 @@
-// Macros: a draft to name after recording; saved macros with Replay, a live step list while one
+// The macros on Repeat (repeat.js): a draft to name after recording; saved macros with Replay, a live step list while one
 // runs, and (under More) Rename, Edit steps, Schedule, Copy for gamblium-cli and Delete.
 // Worker messages: macro-list, macro-save, macro-delete, macro-run, macro-run-state, macro-schedule,
 // macro-export (background.js, macros backend #26).
 import { $, send, el, button, say } from './page.js';
 import { faultLine } from './fault.js';
 import { stepLabel, missedLine } from '../macro.js';
-import { demoVideo } from './demo.js';
+
+let tellCount = () => {};
+let tellRecording = () => {};
+/** Calls back with how many macros are saved, each time they are read. */
+export const onMacros = (fn) => { tellCount = fn; };
+/** Calls back while a recording is under way. */
+export const onRecording = (fn) => { tellRecording = fn; };
 
 const q = new URLSearchParams(location.search);
 const demo = q.has('demo');
@@ -62,6 +68,7 @@ async function readRec() {
   $('recNow').hidden = !on;
   recTab = r?.tabId ?? null;
   if (!on) return;
+  tellRecording();
   $('recSteps').textContent = plural(r.steps, 'step');
   if (!document.hidden) recTimer = setTimeout(readRec, 1000);
 }
@@ -80,7 +87,6 @@ $('recStop').addEventListener('click', async () => {
   await readRec();
   readDraft();
 });
-demoVideo();
 
 // ---- The draft ------------------------------------------------------------------------------
 function stepsEditor(list, onChange) {
@@ -122,7 +128,8 @@ $('draftDrop').addEventListener('click', async () => {
 // ---- The list -------------------------------------------------------------------------------
 function render() {
   $('count').textContent = macros.length ? String(macros.length) : '';
-  $('none').hidden = macros.length > 0 || !$('down').hidden;
+  $('macroPanel').hidden = !macros.length && $('down').hidden;
+  tellCount(macros.length);
   if (document.activeElement?.closest?.('.medit')) return; // someone is typing a name or a time
   $('list').replaceChildren(...macros.map(item));
 }
@@ -135,7 +142,7 @@ function item(m) {
   const meta = [plural((m.steps || []).length, 'step'), site, m.lastRun ? `Last run ${ago(m.lastRun)}${last ? `, ${last}` : ''}` : 'Never run'];
   const sched = scheduleWords(m.schedule);
   const running = run && run.id === m.id;
-  const replay = button(running && run.state === 'running' ? 'Running…' : 'Replay', () => replayIt(m), 'primary');
+  const replay = button(running && run.state === 'running' ? 'Running…' : 'Replay', () => replayIt(m)); // one filled button on the page: the one that starts something
   replay.disabled = !!(run && run.state === 'running');
   const more = button(open === m.id ? 'Less' : 'More', () => { open = open === m.id ? null : m.id; editing = null; asking = null; render(); }, 'quiet');
   more.setAttribute('aria-expanded', String(open === m.id));

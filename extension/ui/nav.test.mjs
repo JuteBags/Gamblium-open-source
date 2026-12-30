@@ -25,7 +25,7 @@ test('no page hard-codes the navigation', () => {
 
 test('every page in the navigation exists and draws the navigation', () => {
   const list = pages();
-  assert.ok(list.length >= 9);
+  assert.ok(list.length >= 8);
   for (const [href, label] of list) {
     assert.ok(label.trim(), href);
     const s = fs.readFileSync(path.join(dir, href), 'utf8');

@@ -72,13 +72,13 @@ function film(name) {
 }
 const pageAt = async (re) => { for (let i = 0; i < 50; i++) { for (const p of await b.pages()) if (re.test(p.url())) return p; await sleep(100); } throw new Error(`no page ${re}`); };
 const button = (p, text, within = 'body') => p.evaluateHandle((t, w) => [...document.querySelectorAll(`${w} button`)].find((e) => e.checkVisibility() && e.textContent.trim() === t), text, within).then((h) => h.asElement());
-const ours = async (file) => { const p = await b.newPage(); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]); await p.setViewport({ width: W, height: H }); await p.goto(`${X}ui/${file}?raw`); await p.addStyleTag({ content: 'body{padding-top:46px} .howto{display:none!important}' }); await sleep(500); return p; };
+const ours = async (file) => { const p = await b.newPage(); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]); await p.setViewport({ width: W, height: H }); const [page, at = ''] = file.split('#'); await p.goto(`${X}ui/${page}?raw${at && '#' + at}`); await p.addStyleTag({ content: 'body{padding-top:46px} .howto{display:none!important}' }); await sleep(500); return p; };
 
 try {
   await sleep(3000);
   if (only !== 'watch') {
     const f = film('macro');
-    await f.view(await ours('macros.html'));
+    await f.view(await ours('macros.html#steps'));
     f.say('Type the page to start from and press Record');
     await f.hold(1);
     await f.type('#recUrl', 'http://books.example');
@@ -123,7 +123,7 @@ try {
   }
   if (only !== 'macro') {
     const f = film('watch');
-    const p = await ours('watching.html');
+    const p = await ours('macros.html');
     await f.view(p);
     f.say('Type the page to watch, and how often to check it');
     await f.hold(1);

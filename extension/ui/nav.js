@@ -8,8 +8,7 @@
     ['downloads.html', 'Downloads'],
     ['history.html', 'History'],
     ['phone.html', 'Phone'],
-    ['macros.html', 'Macros'],
-    ['watching.html', 'Watching'],
+    ['macros.html', 'Repeat'],
     ['security.html', 'Security'],
     ['settings.html', 'Settings'],
   ];

@@ -46,7 +46,7 @@ try {
   await tab.evaluate(() => scrollTo(0, 700));
   const rect = await tab.evaluate(() => { const b = p.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
   const ui = await browser.newPage();
-  await ui.goto(`chrome-extension://${EXT}/ui/watching.html`);
+  await ui.goto(`chrome-extension://${EXT}/ui/macros.html?raw`);
   const tabId = await ui.evaluate(async () => (await chrome.tabs.query({ url: 'http://127.0.0.1/*' }))[0]?.id ?? (await chrome.tabs.query({})).find((t) => t.url.startsWith('http://127.0.0.1'))?.id);
   await tab.bringToFront().catch(() => {}); // headless: no window comes forward
   const r = await ui.evaluate((tabId, rect) => chrome.runtime.sendMessage({ type: 'ocr-region', tabId, rect }), tabId, rect);

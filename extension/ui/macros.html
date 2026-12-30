@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark light">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Macros · Gamblium</title>
+<title>Repeat · Gamblium</title>
 <link rel="icon" href="icons/icon-32.png">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="app.css">
@@ -23,25 +23,44 @@
 <main class="page mx">
   <div class="title">
     <div class="titlerow">
-      <h1>Macros</h1>
-      <p class="lead" id="howto">Do something once on a page, and Gamblium repeats it when you ask or on a schedule.</p>
+      <h1>Repeat</h1>
+      <p id="line" class="found"></p>
     </div>
   </div>
 
   <div id="said" class="notice" role="status" hidden></div>
 
   <!-- Record starts here (owner, Dec 23 2026: "a lot of hurdles"); the menu's way stays too. -->
-  <section class="panel" aria-labelledby="recTitle">
-    <h2 id="recTitle">Record a macro</h2>
+  <section class="panel starter" aria-label="Start something">
+    <div class="seg" role="group" aria-label="What should Gamblium do?">
+      <button type="button" data-start="watch" aria-pressed="true">Tell me when a page changes</button>
+      <button type="button" data-start="steps" aria-pressed="false">Do my steps for me</button>
+    </div>
+    <div data-for="watch">
+    <form id="addForm" class="startform" autocomplete="off">
+      <label class="sr" for="addUrl">Page to watch</label>
+      <input type="text" id="addUrl" inputmode="url" spellcheck="false" placeholder="Page to watch, such as example.com/news">
+      <span class="every"><label for="addEvery">Every</label><input type="number" id="addEvery" class="num" min="1" max="10080" value="60"> minutes</span>
+      <button type="submit" class="primary" id="addBtn">Watch</button>
+    </form>
+    <p class="hint">You get a notification when it changes. For just one part, such as a price, right-click it on its page: More &rsaquo; Watch this part. If the page needs a click or a sign-in first, use <button type="button" class="aslink" data-start="steps">your steps</button>.</p>
+    <div class="howto">
+      <button type="button" class="quiet" id="watchDemoBtn" aria-expanded="false" aria-controls="watchDemo">See how it works</button>
+      <video id="watchDemo" src="demo/watch.webm" width="960" height="600" muted playsinline controls preload="none" hidden aria-label="Demo without sound: a page is watched every 5 minutes and its price changes"></video>
+    </div>
+    </div>
+    <div data-for="steps" hidden>
     <form id="recForm" class="startform" autocomplete="off">
       <label class="sr" for="recUrl">Page to start from</label>
       <input type="text" id="recUrl" inputmode="url" spellcheck="false" placeholder="Page to start from, such as example.com">
       <button type="submit" class="primary" id="recBtn">Record</button>
     </form>
     <div id="recNow" class="startform" role="status" hidden><p><i class="recdot" aria-hidden="true"></i>Recording <span class="num" id="recSteps"></span></p><button type="button" id="recShow">Show the tab</button><button type="button" class="primary" id="recStop">Stop</button></div>
+    <p class="hint">Do something once on a page. Gamblium repeats it when you ask or on a schedule.</p>
     <div class="howto">
       <button type="button" class="quiet" id="demoBtn" aria-expanded="false" aria-controls="demo">See how it works</button>
       <video id="demo" src="demo/macro.webm" width="960" height="600" muted playsinline controls preload="none" hidden aria-label="Demo without sound: a macro is recorded on a shop page, saved, replayed and scheduled"></video>
+    </div>
     </div>
   </section>
 
@@ -62,13 +81,18 @@
     </form>
   </section>
 
-  <section class="panel mlist" aria-labelledby="listTitle">
-    <h2 id="listTitle">Saved <span class="n num" id="count"></span></h2>
+  <!-- What changed comes first, then the macros. A list with nothing in it is not shown. -->
+  <section class="panel" id="watchPanel" aria-labelledby="watchTitle" hidden>
+    <h2 id="watchTitle">Watched pages</h2>
+    <ul id="watches" class="watches"></ul>
+  </section>
+
+  <section class="panel mlist" id="macroPanel" aria-labelledby="listTitle" hidden>
+    <h2 id="listTitle">Macros <span class="n num" id="count"></span></h2>
     <ul class="macros" id="list"></ul>
-    <p class="empty" id="none" hidden>No macros yet.</p>
     <div class="blockerr" id="down" role="alert" hidden><span id="downText"></span> <button type="button" class="quiet" id="retry">Try again</button></div>
   </section>
 </main>
-<script type="module" src="macros.js"></script>
+<script type="module" src="repeat.js"></script>
 </body>
 </html>

@@ -116,6 +116,20 @@ export function tabsFound(rows) {
   const worst = held.length > 1 && weightOf(top.memoryMb) === 'heavy' ? `, ${fmtMb(top.memoryMb)} of it in ${siteLabel(top.url)}` : '';
   return `${who} ${held.length === 1 ? 'holds' : 'hold'} ${fmtMb(mb)}${worst}.`;
 }
+/** What another page asked Tabs and memory to show: ?state=frozen, ?q=github, ?tab=12. */
+export function tabsAsked(search) {
+  const q = new URLSearchParams(search);
+  const state = q.get('state');
+  const tab = Number(q.get('tab'));
+  return { state: ['awake', 'frozen', 'asleep'].includes(state) ? state : 'all', query: (q.get('q') ?? '').slice(0, 200), tab: Number.isInteger(tab) && tab > 0 ? tab : null };
+}
+/** Repeat's line: what there is, what changed first. */
+export function repeatLine({ macros, watches, changed }) {
+  if (!macros && !watches) return 'Nothing repeats yet.';
+  return [changed && `${changed} changed since you last looked`, watches && `${plural(watches, 'page')} watched`, macros && plural(macros, 'macro')].filter(Boolean).join(' · ');
+}
+/** Which of Repeat's two starts an address asks for: a draft or #steps means the steps, anything else (a watch's id too) the watcher. */
+export const repeatStart = (hash) => (/^#(steps|draft)$/.test(String(hash ?? '')) ? 'steps' : 'watch');
 /** What Downloads found: first what needs the person, then what is running and how fast. */
 export function downloadsFound(list, jobs) {
   const need = jobs.filter((j) => /bad/.test(dlView(j).cls)).length;

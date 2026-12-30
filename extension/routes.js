@@ -23,7 +23,7 @@ export const PAGES = {
 };
 
 /** Other words for our pages. */
-const ALIASES = { dashboard: 'tabs', memory: 'tabs', library: 'history', keys: 'shortcuts', onboarding: 'welcome' };
+const ALIASES = { dashboard: 'tabs', memory: 'tabs', library: 'history', repeat: 'macros', watching: 'macros', keys: 'shortcuts', onboarding: 'welcome' };
 
 /** The browser's own pages that have a name of ours. Anything else passes through: gamblium://x -> chrome://x. */
 export const BROWSER = {
@@ -45,7 +45,7 @@ export const BROWSER = {
 
 /** What each name is, for lists that offer them. */
 export const TITLES = {
-  tabs: 'Tabs and memory', history: 'History', downloads: 'Downloads', sessions: 'Sessions', phone: 'Send to phone', macros: 'Macros', security: 'Security check-up', settings: 'Settings',
+  tabs: 'Tabs and memory', history: 'History', downloads: 'Downloads', sessions: 'Sessions', phone: 'Send to phone', macros: 'Repeat', security: 'Security check-up', settings: 'Settings',
   shortcuts: 'Keyboard shortcuts', welcome: 'Welcome', gpu: 'Graphics details', flags: 'Experiments', version: 'Version', extensions: 'Extensions',
   bookmarks: 'Bookmarks', passwords: 'Passwords', browser: 'Browser settings', search: 'Search engine', privacy: 'Privacy and security',
   import: 'Import from another browser', about: 'About', system: 'System details', net: 'Network internals', newtab: 'New tab',

@@ -97,21 +97,25 @@ function noteFault(f) {
   ).catch(() => {});
 }
 
-/** Opens one of our pages. A tab already showing that page is brought forward instead. */
-export async function openPage(file, query = '') {
+/** Opens one of our pages. A tab already showing that page is brought forward instead; with a query
+ *  that happens only when `reuse` is set, since it takes that tab to what was asked. */
+export async function openPage(file, query = '', { reuse = false } = {}) {
   const url = chrome.runtime.getURL(file);
   const { plainAddresses } = await chrome.storage.local.get({ plainAddresses: false });
-  if (!query) {
+  const to = (!plainAddresses && cleanUrl(file + query)) || url + query;
+  if (!query || reuse) {
     const name = routeOf(file);
     const open = (await chrome.tabs.query({})).find((t) => pageOfTab(t.url) === name || (t.url || '').split(/[?#]/)[0] === url);
     if (open) {
-      await chrome.tabs.update(open.id, { active: true });
+      const same = open.url === to; // the filter may have been changed since: read it again
+      await chrome.tabs.update(open.id, { active: true, ...(query && !same ? { url: to } : {}) });
+      if (query && same) await chrome.tabs.reload(open.id);
       await chrome.windows.update(open.windowId, { focused: true });
       return;
     }
   }
   // Under the new tab document the address bar stays clean; see ui/address.js.
-  await chrome.tabs.create({ url: (!plainAddresses && cleanUrl(file + query)) || url + query });
+  await chrome.tabs.create({ url: to });
 }
 
 /** Which of our pages a tab shows ("settings", "tabs", ...), whether by itself or inside the new tab document. */

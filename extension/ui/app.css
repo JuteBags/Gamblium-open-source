@@ -65,6 +65,8 @@ h1 { margin: 0; font: 600 24px/30px var(--font-display); letter-spacing: -0.015e
 .title .found:empty { display: none; }
 .title .found b { font-weight: 650; }
 .title .found .bad { color: var(--ink-red); }
+.title .found .jump { height: auto; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; font-weight: 650; }
+.title .found .jump:hover { text-decoration: underline; text-underline-offset: 3px; }
 .title .found ~ p { margin-top: 2px; font-size: 13px; }
 .title p { margin: 4px 0 0; color: var(--text-muted); overflow-wrap: anywhere; }
 .grid { display: grid; gap: 16px; }
@@ -1630,10 +1632,10 @@ html { scrollbar-color: color-mix(in srgb, var(--text) 26%, transparent) transpa
 .startform p { flex: 1; margin: 0; }
 .startform .every { display: inline-flex; align-items: center; gap: 8px; }
 .recdot { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #e5484d; }
-.watching .panel h2 { margin: 0 0 10px; font-size: 16px; }
-.watching .panel > .hint { margin: 10px 0 0; font-size: 13px; color: var(--text-muted); }
-.watching .panel > .notice { margin: 10px 0 0; }
-.mx > :is(.panel, .notice) + .panel, .mx > .panel ~ .panel, .watching > .panel ~ .panel { margin-top: 16px; }
+.starter > .seg { margin: 0 0 14px; }
+.starter .hint { margin: 10px 0 0; font-size: 13px; color: var(--text-muted); max-width: 86ch; }
+.aslink { display: inline; height: auto; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.mx > :is(.panel, .notice) + .panel, .mx > .panel ~ .panel { margin-top: 16px; }
 .howto { margin-top: 10px; }
 .howto video { display: block; width: 100%; max-width: 760px; height: auto; margin-top: 10px; border-radius: 12px; }
 .howto video[hidden] { display: none; }

@@ -34,7 +34,8 @@ let browser;
 for (let i = 0; i < 40 && !browser; i++) { browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: { width: 1000, height: 700 } }).catch(() => null); if (!browser) await sleep(250); }
 try {
   const ui = await browser.newPage();
-  await ui.goto(`chrome-extension://${EXT}/ui/watching.html`);
+  // The extension may still be loading right after the start: try until its page opens.
+  for (let i = 0; ; i++) { try { await ui.goto(`chrome-extension://${EXT}/ui/macros.html?raw`); break; } catch (e) { if (i >= 20) throw e; await sleep(250); } }
   const page = await browser.newPage();
   const ours = () => page.evaluate(() => document.querySelectorAll('gamblium-menu').length);
   const theirs = () => page.evaluate(() => window.theirs || 0);
