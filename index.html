@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>Gamblium: a Windows browser that pauses unused tabs</title>
+    <meta name="description" content="A Windows browser that pauses the tabs you aren't using. Built on Brave. Free and open source." />
+    <meta property="og:title" content="Gamblium: a Windows browser that pauses unused tabs" />
+    <meta
+      property="og:description"
+      content="A Windows browser that pauses the tabs you aren't using. Built on Brave. Free and open source."
+    />
+    <meta property="og:image" content="https://jutebags.github.io/Gamblium-open-source/media/share.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="media/gamblium-mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header class="strip">
+      <a class="home" href="#" aria-label="Gamblium, top of the page"
+        ><img src="media/gamblium-mark.svg" alt="" /><picture
+          ><source media="(prefers-color-scheme:light)" srcset="media/gamblium-lockup-light.svg" />
+          <img src="media/gamblium-lockup-dark.svg" alt="" width="138" height="25" /></picture
+      ></a>
+      <nav class="tabs" aria-label="Sections">
+        <a href="#film" data-t="film" aria-current="true">Film</a><a href="#memory" data-t="memory">Memory</a
+        ><a href="#features" data-t="features">Features</a><a href="#install" data-t="install">Install</a
+        ><a href="docs/" data-t="docs">Guide</a><a href="https://github.com/JuteBags/Gamblium-open-source" data-t="gh">GitHub</a>
+      </nav>
+    </header>
+    <main id="main">
+      <div class="wrap hero" id="film" data-s>
+        <div class="top">
+          <div>
+            <picture
+              ><source media="(prefers-color-scheme:light)" srcset="media/gamblium-lockup-light.svg" />
+              <img class="lock" src="media/gamblium-lockup-dark.svg" alt="Gamblium" width="172" height="32"
+            /></picture>
+            <h1>A Windows browser that pauses the tabs you aren't using</h1>
+            <p>Built on Brave. Free and open source.</p>
+          </div>
+          <div class="get">
+            <a class="btn" href="https://github.com/JuteBags/Gamblium-open-source/releases/latest"
+              ><svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v12M7 10.5l5 5 5-5M4 21h16" /></svg
+              >Download for Windows</a
+            >
+            <p>Windows 11, 64-bit. About 210 MB.</p>
+          </div>
+        </div>
+        <div class="film">
+          <video src="media/film.mp4" poster="media/film.webp" preload="none" playsinline></video
+          ><button type="button" aria-label="Play the film, 1 minute 46 seconds, with sound">
+            <span
+              ><i
+                ><svg width="22" height="22" viewBox="0 0 34 34"><path d="M10 4v26l21-13z" fill="#030304" /></svg></i
+              >Play the film <small>1:46</small></span
+            >
+          </button>
+        </div>
+      </div>
+      <section class="wrap" id="memory" data-s>
+        <h2>RAM in use</h2>
+        <div class="ram">
+          <div>
+            <h3>Brave</h3>
+            <strong>4.4 GB</strong><u><b></b></u>
+          </div>
+          <div>
+            <h3>Gamblium</h3>
+            <strong>1.8 GB</strong><u><b></b></u>
+          </div>
+        </div>
+        <p class="cond">
+          <b>Same 45 tabs, 6 in use, after 8 minutes.</b> 16 GB laptop, 1 to 3 GB free once loaded. Both as installed, median of 3. 22 to 28
+          of Gamblium's tabs were asleep. They reload when opened.
+          <a href="https://github.com/JuteBags/Gamblium-open-source/blob/main/docs/measurements.md">All the numbers</a>
+        </p>
+        <ol class="life">
+          <li>
+            <div class="tile"><s style="--w: 44%"></s><s style="--w: 86%"></s><s style="--w: 68%"></s></div>
+            <time>Now</time>
+            <h3>In use</h3>
+            <p>The tab you're looking at always runs.</p>
+          </li>
+          <li>
+            <div class="tile t2">
+              <s style="--w: 44%"></s><s style="--w: 86%"></s><s style="--w: 68%"></s
+              ><svg
+                viewBox="0 0 200 92"
+                preserveAspectRatio="xMinYMin slice"
+                fill="none"
+                stroke="#fff"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path
+                  d="M0 0l44 34M12 9l2 12M12 9l13-1M24 18l2 12M24 18l13-1M200 92l-46-32M188 84l-13 1M188 84l-3-12M175 75l-13 1M175 75l-3-12M200 0l-26 20M190 8l-11-1M190 8l1 11"
+                />
+              </svg>
+            </div>
+            <time>30 seconds hidden</time>
+            <h3>Paused</h3>
+            <p>No CPU. Back as you left it, half-typed text included.</p>
+          </li>
+          <li>
+            <div class="tile t3"><s style="--w: 44%"></s></div>
+            <time>5 minutes</time>
+            <h3>Trimmed</h3>
+            <p>Its memory moves out of RAM.</p>
+          </li>
+          <li>
+            <div class="tile t4"></div>
+            <time>30 minutes</time>
+            <h3>Asleep</h3>
+            <p>Memory freed. It reloads when you open it.</p>
+          </li>
+        </ol>
+        <p>
+          When memory runs short, tabs go to sleep sooner. Never paused: anything playing sound, and any site you keep awake.
+          <a href="https://github.com/JuteBags/Gamblium-open-source/blob/main/docs/guide/tabs.md">How it works</a>
+        </p>
+      </section>
+      <section class="wrap" id="features" data-s>
+        <h2>What else it does</h2>
+        <ul class="feat">
+          <li data-f="video" class="awake">
+            <button type="button" aria-pressed="true">
+              <h3>Save a video</h3>
+              <p class="txt">Right-click it and pick the quality, or save only the sound.</p>
+            </button>
+            <div class="clip">
+              <video
+                src="media/video.mp4"
+                poster="media/video.webp"
+                muted
+                loop
+                playsinline
+                preload="none"
+                aria-label="Right-click a video, choose Download video, pick a quality, saved"
+              ></video
+              ><em>Paused</em>
+            </div>
+          </li>
+          <li data-f="phone">
+            <button type="button" aria-pressed="false">
+              <h3>Send to your phone</h3>
+              <p class="txt">Scan a code and pass files, links and text. No app, no account.</p>
+            </button>
+            <div class="clip">
+              <video
+                src="media/phone.mp4"
+                poster="media/phone.webp"
+                muted
+                loop
+                playsinline
+                preload="none"
+                aria-label="A code is scanned and a picture moves from the computer to the phone"
+              ></video
+              ><em>Paused</em>
+            </div>
+          </li>
+          <li data-f="pdf">
+            <button type="button" aria-pressed="false">
+              <h3>Edit a PDF</h3>
+              <p class="txt">Change the text itself, sign, redact, merge. Nothing leaves your computer.</p>
+            </button>
+            <div class="clip">
+              <video
+                src="media/pdf.mp4"
+                poster="media/pdf.webp"
+                muted
+                loop
+                playsinline
+                preload="none"
+                aria-label="Friday becomes Monday, a phone number is redacted, a signature is added"
+              ></video
+              ><em>Paused</em>
+            </div>
+          </li>
+          <li data-f="watch">
+            <button type="button" aria-pressed="false">
+              <h3>Watch a page</h3>
+              <p class="txt">Get told when a price, a date or one part of a page changes.</p>
+            </button>
+            <div class="clip">
+              <video
+                src="media/watch.mp4"
+                poster="media/watch.webp"
+                muted
+                loop
+                playsinline
+                preload="none"
+                aria-label="A price drops and a notification appears"
+              ></video
+              ><em>Paused</em>
+            </div>
+          </li>
+          <li data-f="dark">
+            <button type="button" aria-pressed="false">
+              <h3>Dark, even on light-only sites</h3>
+              <p class="txt">Switch it on once. Any site can stay light.</p>
+            </button>
+            <div class="clip">
+              <video
+                src="media/dark.mp4"
+                poster="media/dark.webp"
+                muted
+                loop
+                playsinline
+                preload="none"
+                aria-label="A white page turns dark"
+              ></video
+              ><em>Paused</em>
+            </div>
+          </li>
+          <li data-f="agents">
+            <button type="button" aria-pressed="false">
+              <h3>Built for AI agents</h3>
+              <p class="txt">114 commands from any terminal. Gamblium asks you before one uses a saved login, unless you always allow it.</p>
+            </button>
+            <div class="clip">
+              <video
+                src="media/agents.mp4"
+                poster="media/agents.webp"
+                muted
+                loop
+                playsinline
+                preload="none"
+                aria-label="An agent opens a page, then Gamblium asks whether it may use a saved login"
+              ></video
+              ><em>Paused</em>
+            </div>
+          </li>
+        </ul>
+        <p class="note">Clips are from the film: sample pages, some of them illustrated or shortened.</p>
+        <p class="also">
+          <b>Also built in:</b> downloads that resume, even behind a login; torrents and magnet links; macros; floating lyrics; volume per
+          tab; full-page screenshots; text from a picture; two accounts on one site; Tor in normal windows; security testing; and ad
+          blocking, by Brave. <a href="docs/">See them all</a>
+        </p>
+      </section>
+      <section class="wrap last" id="install" data-s>
+        <div>
+          <h2>Install it</h2>
+          <a class="btn" href="https://github.com/JuteBags/Gamblium-open-source/releases/latest"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3v12M7 10.5l5 5 5-5M4 21h16" /></svg
+            >Download for Windows</a
+          >
+        </div>
+        <dl>
+          <div>
+            <dt>Windows may show a warning</dt>
+            <dd>
+              The installer isn't signed yet. Choose More info, then Run anyway.
+              <a href="https://github.com/JuteBags/Gamblium-open-source/blob/main/docs/guide/install.md#why-windows-shows-a-warning"
+                >Check the file first</a
+              >
+            </dd>
+          </div>
+          <div>
+            <dt>Windows 11, 64-bit</dt>
+            <dd>There is no sync between devices.</dd>
+          </div>
+          <div>
+            <dt>Your extensions work</dt>
+            <dd>It uses the Chrome Web Store, like Brave.</dd>
+          </div>
+          <div>
+            <dt>It updates itself</dt>
+            <dd>Your windows and tabs come back after.</dd>
+          </div>
+        </dl>
+      </section>
+    </main>
+    <footer class="wrap">
+      <nav aria-label="More">
+        <a href="docs/">Guide</a><a href="https://github.com/JuteBags/Gamblium-open-source">Source code</a
+        ><a href="https://github.com/JuteBags/Gamblium-open-source/releases">All releases</a
+        ><a href="https://github.com/JuteBags/Gamblium-open-source/issues">Report a problem</a>
+      </nav>
+      <p>
+        Gamblium is independent: not affiliated with or endorsed by Brave Software. "Brave" is a trademark of Brave Software, Inc. Film
+        music: "Startup" by Alex-Productions, CC BY 3.0, shortened.
+      </p>
+    </footer>
+    <script>
+      const $ = (s, e = document) => [...e.querySelectorAll(s)],
+        calm = matchMedia("(prefers-reduced-motion:reduce)").matches,
+        wide = matchMedia("(min-width:900px)");
+      const f = $(".film")[0],
+        fv = f.querySelector("video");
+      f.querySelector("button").onclick = () => {
+        f.classList.add("on");
+        fv.controls = true;
+        fv.focus();
+        fv.play();
+      };
+      /* the tab of the section you're in is the awake one */
+      const secs = $("[data-s]"),
+        tabs = $(".tabs a"),
+        bar = $(".tabs")[0];
+      let cur = "film";
+      function where() {
+        const end = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+        let s = end ? secs.at(-1) : secs.filter((x) => x.getBoundingClientRect().top < innerHeight * 0.4).at(-1) || secs[0];
+        if (s.id === cur) return;
+        cur = s.id;
+        tabs.forEach((t) => {
+          const on = t.dataset.t === cur;
+          on ? t.setAttribute("aria-current", "true") : t.removeAttribute("aria-current");
+          if (on) bar.scrollTo({ left: t.offsetLeft - bar.clientWidth / 2 + t.offsetWidth / 2, behavior: calm ? "auto" : "smooth" });
+        });
+      }
+      /* one clip awake at a time; the rest are paused */
+      const items = $(".feat li");
+      let held = null;
+      function wake(li, play = !calm) {
+        items.forEach((x) => {
+          const on = x === li,
+            v = x.querySelector("video");
+          x.classList.toggle("awake", on);
+          x.querySelector("button").setAttribute("aria-pressed", on);
+          if (!on) v.pause();
+          else if (play) v.play().catch(() => {});
+        });
+      }
+      items.forEach(
+        (li) =>
+          (li.querySelector("button").onclick = () => {
+            const v = li.querySelector("video");
+            if (li.classList.contains("awake") && !v.paused) {
+              v.pause();
+              if (!wide.matches) {
+                li.classList.remove("awake");
+              }
+              held = li;
+            } else {
+              held = null;
+              wake(li, true);
+            }
+          }),
+      );
+      function near() {
+        const r = items[0].parentElement.getBoundingClientRect(),
+          vis = r.bottom > 80 && r.top < innerHeight * 0.85;
+        if (!vis) {
+          $(".feat video").forEach((v) => v.pause());
+          held = null;
+          return;
+        }
+        if (wide.matches) {
+          const li = items.find((x) => x.classList.contains("awake")) || items[0];
+          if (li !== held && li.querySelector("video").paused) wake(li);
+          return;
+        }
+        const m = innerHeight / 2;
+        let b = null,
+          d = 1e9;
+        items.forEach((li) => {
+          const c = li.querySelector(".clip").getBoundingClientRect(),
+            q = Math.abs((c.top + c.bottom) / 2 - m);
+          if (q < d) {
+            d = q;
+            b = li;
+          }
+        });
+        if (b !== held && (!b.classList.contains("awake") || b.querySelector("video").paused)) {
+          held = null;
+          wake(b);
+        }
+      }
+      let q;
+      addEventListener(
+        "scroll",
+        () => {
+          q ||= requestAnimationFrame(() => {
+            q = 0;
+            where();
+            near();
+          });
+        },
+        { passive: true },
+      );
+      where();
+      near();
+    </script>
+  </body>
+</html>
