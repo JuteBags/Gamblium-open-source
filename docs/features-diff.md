@@ -14,7 +14,7 @@ Read from the code on Dec 29 2026, not from the README.
 
 1. **Hidden tabs stop.** Frozen after 30 seconds, memory pushed out after 5 minutes, asleep after 30. A frozen tab is back in about 0.2 seconds, as you left it.
 2. **A dial per site, 0 K to 273 K.** Frozen solid, always on, or woken now and then so mail and chat still arrive.
-3. **An AI agent can drive it from any terminal, with no window.** 113 commands, named sessions, and your logins used without the agent seeing them.
+3. **An AI agent can drive it from any terminal, with no window.** 114 commands, named sessions, and your logins used without the agent seeing them.
 4. **Agents have to ask.** A Windows prompt before an agent changes settings, uses a saved login or touches your own windows.
 5. **Sessions: whole separate browsers by name.** Own sign-ins, extensions and proxy. Fork one with its sign-ins, or clone it.
 6. **Right-click a video, download it.** The one you clicked, named by who posted it and when.
@@ -45,7 +45,7 @@ Read from the code on Dec 29 2026, not from the README.
 
 | Feature | What it does | Mark | Closest elsewhere |
 |---|---|---|---|
-| `gamblium-cli` | 113 commands: tabs, reading, forms, real mouse and keyboard, uploads, downloads, cookies, console, network, screenshots, PDF | Only us, built into a browser | Separate tools: Playwright CLI, agent-browser, Chrome DevTools for agents |
+| `gamblium-cli` | 114 commands: tabs, reading, forms, real mouse and keyboard, uploads, downloads, cookies, console, network, screenshots, PDF | Only us, built into a browser | Separate tools: Playwright CLI, agent-browser, Chrome DevTools for agents |
 | Works on the browser you use | The same commands drive your own open windows, with your yes | Further | Claude in Chrome does this from a chat |
 | Hidden named sessions | Sign in once, stop it, and it starts again when a command arrives | Further | Playwright CLI and agent-browser have sessions; theirs are automation browsers, not one you also browse in |
 | Show or hide a session | A hidden session opens in a window when a person must sign in, then goes back | Only us † | |

@@ -1,235 +1,113 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="branding/png/lockup-dark.png">
-    <img src="branding/png/lockup-light.png" alt="Gamblium" width="360">
+    <source media="(prefers-color-scheme: dark)" srcset="branding/gamblium-lockup-dark.svg">
+    <img src="branding/gamblium-lockup-light.svg" alt="Gamblium" width="300">
   </picture>
 </p>
 
+<h3 align="center">A Windows browser that pauses the tabs you aren't using</h3>
+<p align="center">Built on Brave. Free and open source.</p>
+
 <p align="center">
-  <b>A browser that stops working when you stop looking.</b><br>
-  Hidden tabs freeze, idle memory goes back to Windows, and the whole thing stays quiet,
-  private and scriptable. Built on Brave, for Windows.
+  <a href="https://jutebags.github.io/Gamblium-open-source/#film">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/film-still.webp">
+      <img src="docs/readme/film.webp" alt="Play the film, 1 minute 46 seconds: 45 tabs open, the unused ones pause, and RAM in use is 4.4 GB in Brave and 1.8 GB in Gamblium" width="838">
+    </picture>
+  </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/JuteBags/Gamblium-open-source/releases/latest"><b>Download for Windows</b></a>
-  ·
-  <a href="#what-makes-it-different">What's different</a>
-  ·
-  <a href="#measured">Numbers</a>
-  ·
+  <a href="https://github.com/JuteBags/Gamblium-open-source/releases/latest">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/readme/download-dark.png">
+      <img src="docs/readme/download-light.png" alt="Download for Windows" height="56">
+    </picture>
+  </a>
+  <br>
+  <a href="https://jutebags.github.io/Gamblium-open-source/">Website</a> ·
+  <a href="docs/guide/README.md">Guide</a> ·
   <a href="docs/agent-cli.md">For AI agents</a>
 </p>
 
----
+<a name="measured"></a>
 
-Most browsers keep every tab you opened this morning running: scripts, timers, animations,
-hundreds of megabytes each, whether you look at them or not. On a 16 GB laptop with three windows
-of fifteen tabs, a few dev servers and an AI agent driving its own browser, that is the whole
-machine.
+## RAM in use
 
-Gamblium is Brave (its ad blocking, fingerprint protection, Shields, Chrome Web Store) with an
-engine on top that decides, tab by tab, what deserves to keep running:
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/readme/ram-phone-dark.png">
+  <source media="(max-width: 600px)" srcset="docs/readme/ram-phone-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/ram-dark.png">
+  <img src="docs/readme/ram-light.png" alt="RAM in use: Brave 4.4 GB, Gamblium 1.8 GB" width="838">
+</picture>
 
-- **30 seconds hidden:** the tab is **frozen**. No CPU at all, and it comes back in about a tenth
-  of a second, exactly as you left it: scroll position, half-typed text, video paused where it was.
-- **5 minutes hidden:** its memory is **trimmed**, pushed out of RAM. Still instant when you
-  return.
-- **30 minutes hidden:** it is put to **sleep** and its memory is freed. It reloads when you open it.
-- **Short on memory?** Tabs that cost the most and were used the longest ago go to sleep within a
-  minute, only as many as needed.
+**Same 45 tabs, 6 in use, after 8 minutes.** 16 GB laptop, 1 to 3 GB free once loaded. Both as installed, median of 3. 22 to 28 of Gamblium's tabs were asleep. They reload when opened. [All the numbers, including where Brave is ahead](docs/measurements.md)
 
-Never touched: the tab you are looking at, anything playing sound, uploads in progress, the
-other half of a split view, and any tab or site you mark **Keep awake** (right-click). Mail and
-chat sites can be woken on a schedule instead, with a per-site slider from 0 K (frozen solid) to
-273 K (never frozen).
+A tab you leave is **paused after 30 seconds** and comes back exactly as you left it. After 30 minutes it goes to **sleep**, sooner if memory is short. The tab you're looking at, anything playing sound and sites you keep awake are left alone. [More on tab pausing](docs/guide/tabs.md)
 
-![Tabs and memory](docs/design/tabs-and-memory.png)
+## What it does
+
+<img align="left" width="410" src="docs/readme/video.webp" alt="Right-click a video, choose Download video, pick a quality, saved">
+
+### Save a video
+Right-click it, choose **Download video**, pick the quality. Or save only the sound. Copy-protected video is refused. [How](docs/guide/video.md)
+
+<br clear="both"><br>
+
+<img align="left" width="410" src="docs/readme/phone.webp" alt="A code is scanned and a picture moves from the computer to the phone">
+
+### Send to your phone
+Scan a code and pass files, links and text both ways. No app, no account. [How](docs/guide/phone.md)
+
+<br clear="both"><br>
+
+<img align="left" width="410" src="docs/readme/pdf.webp" alt="Friday becomes Monday in a PDF, a phone number is redacted, a signature is added">
+
+### Edit a PDF
+Change the text itself, sign, fill in forms, redact, merge and lock. Nothing leaves your computer. [How](docs/guide/pdf.md)
+
+<br clear="both"><br>
+
+<img align="left" width="410" src="docs/readme/watch.webp" alt="A price drops from 2,999 to 2,499 rupees and a notification appears">
+
+### Watch a page
+A price, a date, one part of a page. Gamblium checks it and tells you when it changes. [How](docs/guide/watch.md)
+
+<br clear="both"><br>
+
+<img align="left" width="410" src="docs/readme/dark.webp" alt="A white page turns dark">
+
+### Dark, even on light-only sites
+Switch it on once, and sites without a dark design get one. Any site can stay light. [How](docs/guide/dark.md)
+
+<br clear="both"><br>
+
+<img align="left" width="410" src="docs/readme/agents.webp" alt="An agent opens a page from the command line, then Gamblium asks whether it may use a saved login">
+
+### Built for AI agents
+114 commands from any terminal, with no window. Gamblium asks you before an agent uses a saved login, unless you always allow it. [Commands](docs/agent-cli.md)
+
+<br clear="both">
+
+<sub>Loops are from the film: sample pages, some of them illustrated or shortened.</sub>
+
+**Also built in:** [downloads that resume, even behind a login](docs/guide/downloads.md) · [torrents](docs/guide/downloads.md#torrents) · [macros](docs/guide/macros.md) · [floating lyrics](docs/guide/lyrics.md) · [volume per tab](docs/guide/volume.md) · [screenshots and text from pictures](docs/guide/screenshots.md) · [two accounts on one site](docs/guide/accounts.md) · Tor in normal windows · [security testing](docs/pentest.md) · ad blocking, by Brave
 
 ## Install
 
-1. Download **`Gamblium-Setup-<version>.exe`** from the
-   [latest release](https://github.com/JuteBags/Gamblium-open-source/releases/latest).
-2. Run it. It installs for your Windows user only (no admin rights) and the browser is inside;
-   there is nothing else to install.
-3. The welcome page asks your name and your look, and you are done.
+1. Download **Gamblium-Setup** from the [latest release](https://github.com/JuteBags/Gamblium-open-source/releases/latest) and run it. No admin rights needed.
+2. Windows may show a warning, because the installer isn't signed yet. Choose **More info**, then **Run anyway**. [How to check the file first](docs/guide/install.md#why-windows-shows-a-warning)
+3. Pick your name and your look. Gamblium updates itself from then on.
 
-The installer is not code-signed yet, so Windows SmartScreen may say "unknown publisher":
-**More info → Run anyway**. Each release lists the installer's SHA-256 in `SHA256SUMS.txt`.
-Gamblium **updates itself**: it checks once per start, downloads in the background, verifies the
-checksum, and shows **Restart to update** in its menu; your windows and tabs come back after.
+**Good to know first:** Windows 11, 64-bit. No sync between devices. Your Chrome extensions work. Rewards, wallet, news and usage reports are off.
 
-## What makes it different
+## More
 
-### Your tabs, under control
-- **Freeze → trim → sleep**, per tab, on timers you can change, with the exceptions above.
-  Brave's own freezer cannot make per-tab exceptions; ours is in the extension, so it can.
-- **Tabs and memory**: real memory and CPU **per tab**, per tab group and per browser part,
-  read from Windows by Gamblium's helper (extensions in Brave cannot see processes). Point at a
-  row and that tab lights up in the tab strip.
-- **Tab groups that do more**: sleep or keep a whole group awake in one click, give a group a
-  **memory or CPU limit** it is held to, fold the other groups away, and reopen a **closed group**
-  from New Tab, with its name, colour and tabs.
+- [Guide](docs/guide/README.md): one short page per feature
+- [Measurements](docs/measurements.md): how we measured, and how to run it yourself
+- [How Gamblium works](docs/how-it-works.md): the details, for the curious
+- [Command line](docs/agent-cli.md): for AI agents and scripts
+- [Build it yourself](docs/building.md)
+- [Credits](docs/credits.md): Brave, Chromium and everyone else
 
-### A download manager built in (in Rust)
-- **Adaptive connections**: starts with one, doubles while it pays, backs off when a server
-  objects. Several mirrors of one file at once, each piece from whichever is fastest.
-- **Resume anything**, including **downloads behind a login**: the cookie is kept sealed
-  (XChaCha20-Poly1305, key wrapped by Windows for your account), tied to that download and site,
-  never longer than a day, and deleted the moment the file is whole.
-- **Torrents and magnet links** in the same downloader (librqbit), with web seeds. Magnet links
-  anywhere in Windows open in Gamblium.
-- Every download in the browser goes through it; one Downloads page for all of it.
-- **Save a video or its sound**: right-click a video > *Download video...* (yt-dlp and a small
-  ffmpeg are in the installer). DRM-protected video is refused.
-- Uses the browser's **proxy or VPN**; torrents, which cannot, are refused while one is on.
-
-![Torrent view](docs/design/torrent-view-dark.png)
-
-### Made to be driven by AI agents
-- **`gamblium ctl`** and named sessions (**`gamblium-cli`**): 113 commands for tabs, pages,
-  forms, input, downloads, cookies, network rules and capture, traces, video and screenshots, from any terminal or script.
-  Reference: [docs/agent-cli.md](docs/agent-cli.md).
-- Sessions run **hidden** (no window) and **lean**: a page loads, the agent acts, the page freezes
-  again. An 8-site agent job peaked at ~715 MB and a hidden session
-  with up to 7 pages idles at about 2 % of one core.
-- **An MCP server** (`gamblium-cli mcp`) for agents without a terminal: six tools.
-- **Full-page screenshots of any length** (a 54,000 px article in ~4 s), stitched by the helper.
-- **Honest about bot walls**: a Cloudflare or captcha check is recognised and reported, never
-  evaded. A person opens the session in a window and passes it.
-- **Agents ask before changing settings**, like Windows UAC: always, for 30 min, for a few hours,
-  or never.
-
-### For authorised security testing
-- A separate **pen-test profile** with a proxy switch (Burp, mitmproxy), TLS key export and none
-  of the browser's own background traffic going through your proxy.
-- **Request capture** with one-click `curl` export, a **site security audit**, **known-CVE lookup**
-  for a software version, and a **TCP port scan**, all limited to a scope you write. No "attack
-  anything" defaults.
-
-![Security checkup](docs/design/security-checkup.png)
-
-### Everyday tools
-- **Gamblium PDF**: read, edit text in place, sign, fill forms, redact for good, merge, reorder and
-  lock PDFs. Nothing leaves the computer.
-- **Text from a picture**: right-click an image to read or copy its words, with Windows' own reader.
-- **Macros**: record steps on a page and replay them, also on a schedule ([demo](#macros-and-watching)).
-- **Watch a page**, or one part of it, and be told when it changes.
-- **Phone drop**: scan a code to pass files, links and text between phone and computer, encrypted.
-  No shared Wi-Fi? The laptop can make its own.
-- **Volume and CPU limits per site**, split view, a pop-out player and synced lyrics.
-
-#### Macros and watching
-Type a page, press **Record**, use it once, press **Stop**. Then replay it or put it on a schedule:
-
-![A macro is recorded on a shop page, saved, replayed and scheduled](docs/design/demo-macro.gif)
-
-Type a page and how often to check it. Gamblium tells you what changed:
-
-![A page is watched every 5 minutes and its price drops](docs/design/demo-watch.gif)
-
-### Private and quiet
-- Telemetry, P3A, usage stats and Web Discovery **off**, checked with a 10-minute network log.
-- Brave Rewards, Wallet, VPN, News, AI chat and Playlist **off by policy**; Tor windows kept.
-- The Gamblium extension works in **private and Tor windows** too; right-click any link →
-  *Open in a Tor window*.
-- **Gamblide**, our own panel for the site you are on, in place of Brave's Shields panel.
-
-### Looks like one thing
-- One colour seed themes the whole browser (frame, tabs, menus, settings). **Forced dark** for
-  light-only sites, with a keep-light list for the ones that should stay as they are.
-- Our own **New Tab** with widgets you can move and resize, **Sessions**, **History** and
-  **Downloads** pages, an editable **shortcuts** list, and a **welcome** page.
-- Gamblium's name and mark everywhere, the lion included, in a private copy of Brave; Brave
-  itself is never changed.
-
-<p>
-  <img src="docs/design/newtab-all-widgets.png" alt="New Tab" width="49%">
-  <img src="docs/design/sessions.png" alt="Sessions" width="49%">
-</p>
-
-## Measured
-
-45 real sites in 3 windows, 6 of them in use (one a video), measured on Dec 29 2026 on the author's
-laptop: Windows 11, i5-12450H, 16 GB, mains power, no window shown, nothing else open. Both browsers as
-installed, on new profiles, three runs each; the figures are medians, the ranges are in brackets.
-
-**These figures are for Gamblium 1.4.2.** 1.4.1 and older lack the fix that keeps hidden tabs freezing.
-Gamblium 1.4.2 is on Chromium 158, Brave was on Chromium 159.
-
-| | Gamblium 1.4.2 | Brave |
-|---|---|---|
-| Memory in RAM after 8 minutes | **1.8 GB** (1.75–1.85) | 4.4 GB (3.2–4.6) |
-| Memory reserved, in RAM or on disk | **3.0 GB** | 5.1 GB |
-| CPU with 6 tabs in use, % of one core | 51 | 55 |
-| CPU to load all 45 tabs, core-seconds | 224 | **192** |
-| A hidden tab coming to the front | 0.2 s | **0.04 s** |
-
-- **The laptop's memory was nearly full.** Loading 45 sites left under 2 GB free, and Gamblium puts hidden
-  tabs to sleep when memory is short: 28 of the 45 were asleep in the median run. A sleeping tab reloads when you open
-  it, and that time is not in the 0.2 s. With plenty of free memory, expect a smaller difference.
-- **The sites are live**, so no two runs are the same. On the same day, with other programs open too, the
-  medians were 1.3 against 2.0 GB.
-- Run it yourself: `node tools/memory-45.mjs <new folder> gamblium` (or `brave`).
-
-Downloads: as fast as aria2 with 16 connections on the same line (8.6 against 8.8 MiB/s from
-kernel.org, one run), and faster than Brave's own downloader on servers that are slow per
-connection (96 MB in 10 s against 24 s).
-
-## Built from the source
-
-```
-cargo build --release
-target\release\gamblium.exe install
-```
-
-Needs Rust (stable, MSVC), Python 3.10+ with Pillow and numpy (for the rebranding), and Brave
-installed. `gamblium install` puts the programs in your user folder and makes the rebranded copy
-of Brave by itself.
-
-| Part | What it is |
-|---|---|
-| `crates/gamblium` | Launcher, native helper, installer, rebrander, updater, agent bridge, session packer, pen-test tools |
-| `crates/gamblium-dl` | The downloader: HTTP(S) with adaptive connections and mirrors, torrents and magnets |
-| `crates/gamblium-lyrics` | The synced lyrics strip |
-| `crates/gamblium-pdf` | The PDF engine, built for WebAssembly |
-| `extension/` | The companion extension: freezing, sleeping, Tabs and memory, New Tab, Sessions, Downloads, Settings, the agent commands |
-| `tools/rebrand/` | Puts Gamblium's mark and name into the private copy of Brave |
-| `presets/` | Debloat, new-profile and theme presets |
-| `tools/` | Benchmarks and end-to-end checks against a real browser |
-
-## Credits
-
-Gamblium exists because of other people's work:
-
-- **[Brave](https://brave.com)** by Brave Software, Inc. Gamblium uses the official Brave browser
-  as its engine, including Brave Shields and its Rust ad-block engine. Brave's source is at
-  [brave/brave-core](https://github.com/brave/brave-core) and
-  [brave/brave-browser](https://github.com/brave/brave-browser), licensed MPL-2.0.
-- **[Chromium](https://www.chromium.org)**, the engine underneath Brave, by The Chromium Authors
-  (BSD-3-Clause and others).
-- **[Helium](https://github.com/imputnet/helium)** and
-  **[ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium)**, which shaped
-  the idea of a lean, quiet browser and were measured as alternative bases.
-- **[librqbit](https://github.com/ikatson/rqbit)** (Apache-2.0), the torrent engine.
-- **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** (Unlicense), **[FFmpeg](https://ffmpeg.org)** (LGPL-2.1
-  or later build) and **[QuickJS-NG](https://github.com/quickjs-ng/quickjs)** (MIT), for saving video.
-- **[hayro](https://github.com/LaurenzV/hayro)** and **[lopdf](https://github.com/J-F-Liu/lopdf)**, under the PDF engine.
-- **[aria2](https://aria2.github.io)** (GPL-2.0), used as a yardstick in download benchmarks.
-- **[Simple Icons](https://simpleicons.org)** (CC0 1.0): the outlines of the site marks on the new
-  tab page and the welcome page (`extension/site-icons.js`). The marks themselves are trademarks of
-  their owners and only point at their own sites.
-
-Gamblium is an independent project. It is not affiliated with, endorsed by or sponsored by Brave
-Software. "Brave" is a trademark of Brave Software, Inc. See `NOTICE.md`.
-
-## Licence
-
-Gamblium's own code (the launcher and helper, the downloader, the extension, the presets and the
-tools in this repository) is free software under the
-[GNU General Public License, version 3](LICENSE). You may use, study, change and share it; if you
-pass on a changed version, it must stay under the same licence with its source.
-
-This repository holds none of Brave's or Chromium's source. Their licences (MPL-2.0, BSD-3-Clause
-and others) apply to their programs. Libraries we build on keep their own licences, among them
-librqbit (Apache-2.0).
+Gamblium is independent: not affiliated with or endorsed by Brave Software. "Brave" is a trademark of Brave Software, Inc. Code under [GPL-3.0](LICENSE). Film music: "Startup" by Alex-Productions, CC BY 3.0, shortened.
